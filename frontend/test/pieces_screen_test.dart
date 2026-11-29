@@ -190,7 +190,7 @@ class _FakeApi extends ApiService {
 }
 
 Future<void> _mount(WidgetTester tester, Widget screen,
-    {Size size = const Size(1280, 900), bool receiving = true,
+    {Size size = const Size(1280, 900), bool receiving = true, bool coding = false,
     List<String> permissions = const ['items.view', 'items.edit']}) async {
   SharedPreferences.setMockInitialValues({
     'jwt_token': 'token',
@@ -199,7 +199,7 @@ Future<void> _mount(WidgetTester tester, Widget screen,
       'is_admin': false, 'employee_id': 15, 'effective_permissions': permissions,
       'permissions': null, 'must_change_password': false,
     }).toStorageMap()),
-    'app_settings': jsonEncode({'main_karat': 21, 'receiving_active': receiving}),
+    'app_settings': jsonEncode({'main_karat': 21, 'receiving_active': receiving, 'coding_active': coding}),
   });
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -234,12 +234,20 @@ void main() {
     await cairo.load();
   });
 
-  testWidgets('one door: the items while receiving is off, the pieces once it works', (tester) async {
+  testWidgets('one door: the items while there are no pieces, the pieces once coding or receiving works', (tester) async {
     await _mount(tester, ItemsOrPiecesScreen(api: _FakeApi()), receiving: false);
     expect(find.byType(ItemsScreenEnhanced), findsOneWidget);
     expect(find.byType(PiecesScreen), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await _mount(tester, ItemsOrPiecesScreen(api: _FakeApi()), receiving: true);
+    expect(find.byType(PiecesScreen), findsOneWidget);
+    expect(find.byType(ItemsScreenEnhanced), findsNothing);
+  });
+
+  // the owner, 29 Nov 2026: «لماذا مازالت تظهر لي شاشة قائمة الاصناف القديمه ،اريد ان تظهر لي الجديدة»
+  // -- coding open (2026's stock coded piece by piece), receiving not yet: the pieces, not the items
+  testWidgets('coding open, receiving not yet: the door is the pieces', (tester) async {
+    await _mount(tester, ItemsOrPiecesScreen(api: _FakeApi()), receiving: false, coding: true);
     expect(find.byType(PiecesScreen), findsOneWidget);
     expect(find.byType(ItemsScreenEnhanced), findsNothing);
   });
