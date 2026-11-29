@@ -90,6 +90,28 @@ def remaining(plan) -> float:
     return round(plan.amount - taken(plan), 2)
 
 
+def unplanned(employee) -> float:
+    """What no active plan holds of his advance account -- what a new plan,
+    or an advance keyed in a draft, may take."""
+    planned = sum(remaining(p) for p in employee.advance_plans.filter_by(status='active'))
+    return round(account_balance(employee) - planned, 2)
+
+
+def advance_said(employee, gross: float) -> dict | None:
+    """His advance as a draft line says it, before it is approved: what he
+    owes, what no plan holds of it, and the cap on what is taken from *gross*
+    (art. 92; None while the policy's ratio is not set) -- None, he owes none
+    (29 Nov 2026: صالح's 56,371 showed nowhere until the pay dialog)."""
+    balance = account_balance(employee)
+    if balance <= 0:
+        return None
+    try:
+        cap = cap_of(gross)
+    except PayrollRefused:
+        cap = None
+    return {'balance': balance, 'unplanned': max(unplanned(employee), 0.0), 'cap': cap}
+
+
 def cap_of(gross: float) -> float:
     return round(gross * float(require('advance_cap_ratio')), 2)
 
@@ -102,8 +124,7 @@ def create_plan(employee_id: int, data: dict, *, by: str, today: date) -> Employ
     if not employee.account_id:
         raise PayrollRefused('للموظف حساب سلف غير مربوط: يُربط من شاشة الموظفين')
     amount = _rounded(data.get('amount'), 'مبلغ السلفة')
-    planned = sum(remaining(p) for p in employee.advance_plans.filter_by(status='active'))
-    free = round(account_balance(employee) - planned, 2)
+    free = unplanned(employee)
     if amount > free:
         raise PayrollRefused(f'رصيد سلف الموظف غير المجدول {free:,.2f}: لا تُجدول سلفة أكبر منه. '
                              'تُصرف السلفة بسندها أولًا، ثم تُجدول.')

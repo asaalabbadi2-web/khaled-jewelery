@@ -32,6 +32,8 @@ class _Server extends PayrollService {
           'bonuses': <dynamic>[],
           'earned': {'basic': net},
         },
+        if (id == 1)
+          'advance': {'balance': 56371.0, 'unplanned': 50371.0, 'cap': 700.0},
       };
 
   @override
@@ -154,6 +156,14 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('15,640.00'), findsWidgets);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('prepare-lines')),
+          matching: find.textContaining('56,371.00'),
+        ),
+        findsOneWidget,
+        reason: 'his advance, seen before the draft (29 Nov 2026)',
+      );
 
       await tester.tap(find.byKey(const ValueKey('prepare-month-2026-11')));
       await _settle(tester);
@@ -192,6 +202,14 @@ void main() {
     expect(
       find.descendant(of: find.byKey(const ValueKey('prepare-lines')), matching: find.byType(RecordCard)),
       findsWidgets,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('prepare-line-10')),
+        matching: find.textContaining('56,371.00'),
+      ),
+      findsOneWidget,
+      reason: 'his advance on his card',
     );
     expect(
       find.descendant(of: find.byKey(const ValueKey('prepare-line-20')), matching: find.text('لا طريقة صرف')),

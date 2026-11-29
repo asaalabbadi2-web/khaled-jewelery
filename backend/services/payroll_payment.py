@@ -267,10 +267,9 @@ def advance_room(employee, day) -> dict:
     """What of his advance may be taken from what is owed to him: what no plan
     holds of his advance account, and the policy's cap on his salary in force
     (else his latest) -- above it, with his consent (art. 92)."""
-    from services.payroll_advances import account_balance, cap_of, remaining
+    from services.payroll_advances import cap_of, unplanned
     from services.payroll_policy import structure_on
-    planned = sum(remaining(p) for p in employee.advance_plans.filter_by(status='active'))
-    free = round(max(account_balance(employee) - planned, 0.0), 2) if employee.account_id else 0.0
+    free = round(max(unplanned(employee), 0.0), 2) if employee.account_id else 0.0
     from models import SalaryStructure
     structure = structure_on(employee.id, day) or (SalaryStructure.query.filter_by(employee_id=employee.id)
                                                    .order_by(SalaryStructure.effective_from.desc()).first())

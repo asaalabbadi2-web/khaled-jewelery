@@ -60,6 +60,20 @@ String leftOutWord(String reason, bool isAr) => switch (reason) {
   _ => reason,
 };
 
+/// His advance as a draft line says it -- the card's, the table's, the
+/// preview's (29 Nov 2026: it showed nowhere until the pay dialog).
+String advanceWords(PayrollAdvanceSaid a, bool isAr) {
+  final owed = ltrIsolate(formatAmount(a.balance));
+  final free = ltrIsolate(formatAmount(a.unplanned));
+  return isAr
+      ? (a.unplanned == a.balance
+            ? 'عليه سلفة $owed'
+            : 'عليه سلفة $owed، غير المجدول منها $free')
+      : (a.unplanned == a.balance
+            ? 'Owes an advance of $owed'
+            : 'Owes an advance of $owed, $free not planned');
+}
+
 /// A deduction's kind, said (PAYROLL-3).
 String _deductionWord(String? kind, bool isAr) => switch (kind) {
   'penalty' => isAr ? 'جزاء' : 'Penalty',
@@ -597,7 +611,14 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
               builder: (context, box) => box.maxWidth >= 900
                   ? _LinesTable(
                       lines: run.lines,
+                      totals: run.totals,
                       isAr: isAr,
+                      onEdit: status == 'draft'
+                          ? (line) => _editLine(run, line)
+                          : null,
+                      onRemove: status == 'draft'
+                          ? (line) => _removeLine(run, line)
+                          : null,
                       onOpen: (opened) => showDialog<void>(
                         context: context,
                         builder: (sheet) => Dialog(
@@ -904,16 +925,30 @@ class _Stages extends StatelessWidget {
   }
 }
 
-/// The lines as a table: a wide screen's (HR-UX ر3). A row opens its line.
+/// The lines as a table: a wide screen's (HR-UX ر3). A row opens its line;
+/// a draft's row has its own buttons, the table its total, and the voucher
+/// column comes with the vouchers (29 Nov 2026: the review had no door, and
+/// a draft showed an empty «السند» column).
 class _LinesTable extends StatelessWidget {
   const _LinesTable({
     required this.lines,
+    required this.totals,
     required this.isAr,
     required this.onOpen,
+    this.onEdit,
+    this.onRemove,
   });
   final List<PayrollRunLine> lines;
+
+  /// The run's totals, the server's: basic_salary, allowances, deductions,
+  /// net_salary.
+  final Map<String, double> totals;
   final bool isAr;
   final void Function(PayrollRunLine line) onOpen;
+
+  /// A draft's: its additions and deductions, and its removal.
+  final void Function(PayrollRunLine line)? onEdit;
+  final void Function(PayrollRunLine line)? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -927,10 +962,10 @@ class _LinesTable extends StatelessWidget {
     // cell from the left, under the next column's title).
     Widget figure(Widget child) =>
         Align(alignment: Alignment.centerRight, child: child);
-    Widget money(double v, String key, {bool strong = false}) => figure(
+    Widget money(double v, String? key, {bool strong = false}) => figure(
       Text(
         formatAmount(v),
-        key: ValueKey(key),
+        key: key == null ? null : ValueKey(key),
         textDirection: TextDirection.ltr,
         style: strong
             ? tabular?.copyWith(fontWeight: FontWeight.w800)
@@ -953,11 +988,31 @@ class _LinesTable extends StatelessWidget {
       return null;
     }
 
+    final vouchers = lines.any((l) => l.voucherNumber != null);
+    final actions = onEdit != null || onRemove != null;
+    final heads = [
+      ('employee', isAr ? 'الموظف' : 'Employee'),
+      ('basic', isAr ? 'الأساسي' : 'Basic'),
+      ('allowances', isAr ? 'البدلات والمكافآت' : 'Allowances'),
+      ('deductions', isAr ? 'الخصومات' : 'Deductions'),
+      ('net', isAr ? 'الصافي' : 'Net'),
+      if (vouchers) ('voucher', isAr ? 'السند' : 'Voucher'),
+      if (actions) ('actions', ''),
+    ];
+    Widget cell(Widget child) =>
+        Padding(padding: const EdgeInsets.all(AppSpace.md), child: child);
+    final border = BoxDecoration(
+      border: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
+    );
+
     return Card(
       key: const ValueKey('payroll-lines-table'),
       clipBehavior: Clip.antiAlias,
       child: Table(
-        columnWidths: const {0: FlexColumnWidth(2.4)},
+        columnWidths: {
+          0: const FlexColumnWidth(2.4),
+          if (actions) heads.length - 1: const IntrinsicColumnWidth(),
+        },
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
         children: [
           TableRow(
@@ -965,17 +1020,9 @@ class _LinesTable extends StatelessWidget {
               color: theme.colorScheme.surfaceContainerLow,
             ),
             children: [
-              for (final (key, h) in [
-                ('employee', isAr ? 'الموظف' : 'Employee'),
-                ('basic', isAr ? 'الأساسي' : 'Basic'),
-                ('allowances', isAr ? 'البدلات والمكافآت' : 'Allowances'),
-                ('deductions', isAr ? 'الخصومات' : 'Deductions'),
-                ('net', isAr ? 'الصافي' : 'Net'),
-                ('voucher', isAr ? 'السند' : 'Voucher'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.all(AppSpace.md),
-                  child: Align(
+              for (final (key, h) in heads)
+                cell(
+                  Align(
                     alignment: figures.contains(key)
                         ? Alignment.centerRight
                         : AlignmentDirectional.centerStart,
@@ -991,13 +1038,9 @@ class _LinesTable extends StatelessWidget {
           for (final l in lines)
             TableRow(
               key: ValueKey('payroll-row-${l.employeeId}'),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: theme.colorScheme.outlineVariant),
-                ),
-              ),
+              decoration: border,
               children: [
-                for (final cell in [
+                for (final c in [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1009,6 +1052,13 @@ class _LinesTable extends StatelessWidget {
                             color: l.bonusesHeld != null
                                 ? tones.warning.fg
                                 : null,
+                          ),
+                        ),
+                      if (l.advance case final advance?)
+                        Text(
+                          advanceWords(advance, isAr),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tones.warning.fg,
                           ),
                         ),
                     ],
@@ -1029,22 +1079,63 @@ class _LinesTable extends StatelessWidget {
                     'payroll-cell-${l.employeeId}-net',
                     strong: true,
                   ),
-                  Text(
-                    l.voucherNumber == null
-                        ? '—'
-                        : ltrIsolate(l.voucherNumber!),
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ])
-                  TableRowInkWell(
-                    onTap: () => onOpen(l),
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpace.md),
-                      child: cell,
+                  if (vouchers)
+                    Text(
+                      l.voucherNumber == null
+                          ? '—'
+                          : ltrIsolate(l.voucherNumber!),
+                      style: theme.textTheme.bodySmall,
                     ),
+                ])
+                  TableRowInkWell(onTap: () => onOpen(l), child: cell(c)),
+                if (actions)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (onEdit case final edit?)
+                        IconButton(
+                          key: ValueKey('payroll-row-edit-${l.employeeId}'),
+                          onPressed: () => edit(l),
+                          icon: const Icon(Icons.edit_outlined),
+                          tooltip: isAr ? 'إضافة وخصم' : 'Adjust',
+                        ),
+                      if (onRemove case final remove?)
+                        IconButton(
+                          key: ValueKey('payroll-row-remove-${l.employeeId}'),
+                          onPressed: () => remove(l),
+                          icon: const Icon(Icons.remove_circle_outline),
+                          tooltip: isAr ? 'إزالة من المسودة' : 'Remove',
+                        ),
+                    ],
                   ),
               ],
             ),
+          TableRow(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              border: Border(top: BorderSide(color: theme.colorScheme.outline)),
+            ),
+            children: [
+              cell(
+                Text(
+                  isAr ? 'المجموع' : 'Total',
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              cell(money(totals['basic_salary'] ?? 0, null, strong: true)),
+              cell(money(totals['allowances'] ?? 0, null, strong: true)),
+              cell(money(totals['deductions'] ?? 0, null, strong: true)),
+              cell(
+                money(
+                  totals['net_salary'] ?? 0,
+                  'payroll-total-net',
+                  strong: true,
+                ),
+              ),
+              if (vouchers) const SizedBox.shrink(),
+              if (actions) const SizedBox.shrink(),
+            ],
+          ),
         ],
       ),
     );
@@ -1211,6 +1302,14 @@ class _LineCard extends StatelessWidget {
               Text(
                 '+ ${b['label']} (${isAr ? 'مكافأة' : 'bonus'}) ${ltrIsolate(money(((b['amount'] as num?) ?? 0).toDouble()))}',
                 style: theme.textTheme.bodySmall,
+              ),
+            if (line.advance case final advance?)
+              Text(
+                advanceWords(advance, isAr),
+                key: ValueKey('payroll-line-advance-${line.employeeId}'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppSemanticColors.of(context).warning.fg,
+                ),
               ),
             if (line.bonusBooksCap case final cap?)
               Text(
@@ -1385,6 +1484,27 @@ class _LineDialogState extends State<_LineDialog> {
         ),
   ];
 
+  /// What of his advance may be keyed: the server's figures, said.
+  String _room() {
+    final isAr = widget.isAr;
+    final a = widget.line.advance;
+    if (a == null) {
+      return isAr
+          ? 'لا سلفة عليه في الدفاتر'
+          : 'He owes no advance in the books';
+    }
+    final free = ltrIsolate(formatAmount(a.unplanned));
+    final cap = a.cap;
+    if (!isAr) {
+      return cap == null
+          ? 'Up to $free not planned; the pay cap is not set'
+          : 'Up to $free not planned; ${formatAmount(cap)} a month with his installments';
+    }
+    return cap == null
+        ? 'يُخصم من غير المجدول من سلفه حتى $free، وحدّ الخصم من أجره غير مضبوط في السياسة'
+        : 'يُخصم من غير المجدول من سلفه حتى $free، وحدّ الخصم من أجره مع أقساطه ${ltrIsolate(formatAmount(cap))}';
+  }
+
   Widget _side(
     String title,
     List<_Row> rows,
@@ -1453,7 +1573,17 @@ class _LineDialogState extends State<_LineDialog> {
             ],
           ),
           // an advance not planned: from his advance account; above the cap
-          // with his consent (art. 92) -- the server holds both
+          // with his consent (art. 92) -- the server holds both, and says
+          // what may be taken before it is typed (29 Nov 2026)
+          if (rows[i].kind == 'advance_keyed')
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpace.xs),
+              child: Text(
+                _room(),
+                key: ValueKey('$keyPrefix-room-$i'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           if (rows[i].kind == 'advance_keyed')
             CheckboxListTile(
               key: ValueKey('$keyPrefix-consent-$i'),
@@ -1685,7 +1815,17 @@ class _PayDialogState extends State<_PayDialog> {
     widget.service
         .paymentAccounts()
         .then((a) {
-          if (mounted) setState(() => _accounts = a);
+          if (!mounted) return;
+          setState(() {
+            _accounts = a;
+            // each way's default safe, chosen (29 Nov 2026: none was)
+            int? byDefault(List<Map<String, dynamic>> safes) => safes
+                .where((s) => s['is_default'] == true)
+                .map((s) => s['id'] as int)
+                .firstOrNull;
+            _bank ??= byDefault(_safes(bank: true));
+            _cash ??= byDefault(_safes(bank: false));
+          });
         })
         .catchError((Object e) {
           if (mounted) setState(() => _error = e);
@@ -1700,22 +1840,86 @@ class _PayDialogState extends State<_PayDialog> {
     super.dispose();
   }
 
+  /// A way's own safes: the bank's banks (and cheques), the cash's cash
+  /// boxes -- one the server does not type is offered to both (29 Nov 2026:
+  /// each list offered every safe).
+  List<Map<String, dynamic>> _safes({required bool bank}) => [
+    for (final a in _accounts ?? const <Map<String, dynamic>>[])
+      if (switch (a['type']) {
+        null => true,
+        'cash' => !bank,
+        _ => bank,
+      })
+        a,
+  ];
+
+  /// Why «اصرف» waits -- the first line or account not said; null, nothing.
+  String? get _waiting {
+    final isAr = widget.isAr;
+    var bankNeeded = false;
+    var cashNeeded = false;
+    for (final r in _rows) {
+      final name = r.line.employeeName;
+      final a = r.amounts;
+      if (a == null) {
+        return isAr ? 'اختر طريقة صرف $name' : 'Choose how $name is paid';
+      }
+      if (r.goldOver) {
+        return isAr
+            ? 'خصم ذهب $name يزيد على سلفة الذهب عليه'
+            : '$name: more gold than he owes';
+      }
+      if (r.kept < 0 || r.payable < 0) {
+        return isAr
+            ? 'ما يُصرف لـ $name يزيد على صافيه'
+            : '$name: more than his net';
+      }
+      bankNeeded |= a.bank > 0;
+      cashNeeded |= a.cash > 0;
+    }
+    if (bankNeeded && _bank == null) {
+      return isAr ? 'اختر حساب التحويل البنكي' : 'Choose the bank account';
+    }
+    if (cashNeeded && _cash == null) {
+      return isAr ? 'اختر حساب النقد' : 'Choose the cash account';
+    }
+    return null;
+  }
+
+  /// What leaves by each way, what stays owed, and the gold taken -- the
+  /// sums of what is about to be sent.
+  String _summary() {
+    final isAr = widget.isAr;
+    double sum(double Function(_PayRow r) of) =>
+        _rows.fold(0.0, (s, r) => s + of(r));
+    final bank = sum((r) => r.amounts?.bank ?? 0);
+    final cash = sum((r) => r.amounts?.cash ?? 0);
+    final kept = sum((r) => r.kept);
+    final gold = sum((r) => r.goldAmount);
+    String money(double v) => ltrIsolate(formatAmount(v));
+    return [
+      isAr ? 'تحويل ${money(bank)}' : 'Bank ${money(bank)}',
+      isAr ? 'نقد ${money(cash)}' : 'Cash ${money(cash)}',
+      if (kept > 0)
+        isAr ? 'يبقى في ذممهم ${money(kept)}' : 'Kept owed ${money(kept)}',
+      if (gold > 0)
+        isAr ? 'يُخصم ذهبًا ${money(gold)}' : 'Gold taken ${money(gold)}',
+    ].join(' · ');
+  }
+
   /// Every line said, none paid beyond its net, each way paid from its
   /// account -- else nothing is paid (all or none, the server's too).
   _PayPlan? get _plan {
+    if (_waiting != null) return null;
     final amounts = <int, ({double bank, double cash})>{};
     final gold = <int, ({int karat, double grams})>{};
     for (final r in _rows) {
-      final a = r.amounts;
-      if (a == null || r.kept < 0 || r.goldOver || r.payable < 0) return null;
+      final a = r.amounts!;
       if (r.goldGrams > 0) {
         gold[r.line.id] = (
           karat: int.parse(r.goldKarat!.replaceAll('k', '')),
           grams: r.goldGrams,
         );
-      }
-      if ((a.bank > 0 && _bank == null) || (a.cash > 0 && _cash == null)) {
-        return null;
       }
       amounts[r.line.id] = a;
     }
@@ -1918,14 +2122,15 @@ class _PayDialogState extends State<_PayDialog> {
       String label,
       int? value,
       ValueChanged<int?> set,
-      String key,
-    ) => DropdownButtonFormField<int>(
+      String key, {
+      required bool bank,
+    }) => DropdownButtonFormField<int>(
       key: ValueKey(key),
       initialValue: value,
       isExpanded: true,
       decoration: InputDecoration(labelText: label),
       items: [
-        for (final a in accounts ?? const <Map<String, dynamic>>[])
+        for (final a in _safes(bank: bank))
           DropdownMenuItem(
             value: a['id'] as int,
             child: Text(a['name']?.toString() ?? ''),
@@ -1948,28 +2153,57 @@ class _PayDialogState extends State<_PayDialog> {
               )
             : accounts == null
             ? const LinearProgressIndicator()
-            : SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    accountField(
-                      isAr ? 'حساب التحويل البنكي' : 'Bank account',
-                      _bank,
-                      (v) => setState(() => _bank = v),
-                      'payroll-pay-bank',
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          accountField(
+                            isAr ? 'حساب التحويل البنكي' : 'Bank account',
+                            _bank,
+                            (v) => setState(() => _bank = v),
+                            'payroll-pay-bank',
+                            bank: true,
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          accountField(
+                            isAr ? 'حساب النقد' : 'Cash account',
+                            _cash,
+                            (v) => setState(() => _cash = v),
+                            'payroll-pay-cash',
+                            bank: false,
+                          ),
+                          const SizedBox(height: AppSpace.md),
+                          for (final r in _rows) _row(r),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: AppSpace.sm),
-                    accountField(
-                      isAr ? 'حساب النقد' : 'Cash account',
-                      _cash,
-                      (v) => setState(() => _cash = v),
-                      'payroll-pay-cash',
+                  ),
+                  // what is about to leave, and why it waits -- kept in
+                  // sight under the lines (29 Nov 2026)
+                  const Divider(),
+                  Text(
+                    _summary(),
+                    key: const ValueKey('payroll-pay-summary'),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  if (_waiting case final why?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpace.xs),
+                      child: Text(
+                        why,
+                        key: const ValueKey('payroll-pay-why'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppSemanticColors.of(context).warning.fg,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: AppSpace.md),
-                    for (final r in _rows) _row(r),
-                  ],
-                ),
+                ],
               ),
       ),
       actions: [

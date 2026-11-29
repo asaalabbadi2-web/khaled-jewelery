@@ -98,6 +98,7 @@ class PayrollRunLine {
     this.keptOwed = 0,
     this.goldAdvance = const {},
     this.goldRates = const {},
+    this.advance,
   });
 
   final int id;
@@ -155,6 +156,11 @@ class PayrollRunLine {
   /// each at the closing price today -- the server's.
   final Map<String, double> goldAdvance;
   final Map<String, double> goldRates;
+
+  /// A draft line's: what he owes on his advance account, what no plan holds
+  /// of it, and the cap on what is taken from his pay -- the server's; null,
+  /// he owes none (29 Nov 2026).
+  final PayrollAdvanceSaid? advance;
 
   factory PayrollRunLine.fromJson(Map<String, dynamic> json) {
     final employee = json['employee'] as Map<String, dynamic>? ?? const {};
@@ -229,6 +235,14 @@ class PayrollRunLine {
                 .entries)
           e.key: _num(e.value),
       },
+      advance: switch (json['advance']) {
+        final Map<String, dynamic> said => PayrollAdvanceSaid(
+          balance: _num(said['balance']),
+          unplanned: _num(said['unplanned']),
+          cap: said['cap'] == null ? null : _num(said['cap']),
+        ),
+        _ => null,
+      },
     );
   }
 }
@@ -246,6 +260,25 @@ class PayrollLeftOut {
     json['name'] as String? ?? '',
     json['reason'] as String? ?? '',
   );
+}
+
+/// His advance as a draft line says it (the server's `advance`).
+class PayrollAdvanceSaid {
+  const PayrollAdvanceSaid({
+    required this.balance,
+    required this.unplanned,
+    required this.cap,
+  });
+
+  /// What he owes on his advance account.
+  final double balance;
+
+  /// What no active plan holds of it -- what a keyed advance may take.
+  final double unplanned;
+
+  /// The policy's cap on what is taken from his pay with his installments
+  /// (art. 92); null while the policy's ratio is not set.
+  final double? cap;
 }
 
 class PayrollRun {

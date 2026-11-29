@@ -428,6 +428,12 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                         if (bonuses != 0) RecordField(_isAr ? 'المكافآت' : 'Bonuses', money(bonuses)),
                         if (l.deductions != 0) RecordField(_isAr ? 'الخصومات' : 'Deductions', money(l.deductions)),
                         RecordField(_isAr ? 'الصافي' : 'Net', money(l.net)),
+                        // his advance, seen before the draft (29 Nov 2026)
+                        if (l.advance case final advance?)
+                          RecordField(
+                            _isAr ? 'السلفة' : 'Advance',
+                            advanceWords(advance, _isAr),
+                          ),
                       ],
                     ),
                 ],
@@ -461,6 +467,14 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                                 _isAr ? 'لا طريقة صرف' : 'No way to be paid',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: tones.blocked.fg,
+                                ),
+                              ),
+                            // his advance, seen before the draft (29 Nov 2026)
+                            if (l.advance case final advance?)
+                              Text(
+                                advanceWords(advance, _isAr),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: tones.warning.fg,
                                 ),
                               ),
                           ],

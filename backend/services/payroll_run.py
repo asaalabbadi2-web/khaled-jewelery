@@ -155,6 +155,10 @@ def preview(month, year, *, by: str) -> dict:
                                               for b in (e.get('breakdown') or {}).get('bonuses') or []), 2)
         body['will_not_pay'] = [{'employee_id': e['employee_id'], 'name': (e.get('employee') or {}).get('name')}
                                 for e in body['entries'] if not (e.get('employee') or {}).get('payment_method')]
+        said = {line.id: advance_of(line) for line in run.entries}
+        for row in body['entries']:
+            if said.get(row['id']) is not None:
+                row['advance'] = said[row['id']]
     finally:
         savepoint.rollback()
     body['id'] = None
@@ -164,6 +168,14 @@ def preview(month, year, *, by: str) -> dict:
 def _month_after(key: int) -> int:
     year, month = divmod(key, 100)
     return (year + 1) * 100 + 1 if month == 12 else key + 1
+
+
+def advance_of(line) -> dict | None:
+    """His advance as his draft line says it (payroll_advances.advance_said),
+    the cap on the gross the line earns."""
+    from services.payroll_advances import advance_said
+    earned = (json.loads(line.breakdown or '{}').get('earned') or {})
+    return advance_said(line.employee, round(sum(float(v or 0.0) for v in earned.values()), 2))
 
 
 def months_to_draft(today) -> dict:
@@ -403,7 +415,7 @@ def _labelled(line, *, keyed: bool = False) -> dict:
 def _refuse_advance_beyond(entry, breakdown: dict) -> None:
     """A keyed advance: from his advance account, what no plan holds, within
     the cap with his installments unless he consented (art. 92)."""
-    from services.payroll_advances import account_balance, cap_of, remaining
+    from services.payroll_advances import cap_of, unplanned
     keyed = [row for row in breakdown['deductions'] if kind_of(row) == ADVANCE_KEYED]
     if not keyed:
         return
@@ -411,8 +423,7 @@ def _refuse_advance_beyond(entry, breakdown: dict) -> None:
     if not employee.account_id:
         raise PayrollRefused(f'لا حساب سلف مربوط لـ {employee.name}', 'advance_account_missing')
     amount = round(sum(row['amount'] for row in keyed), 2)
-    planned = sum(remaining(p) for p in employee.advance_plans.filter_by(status='active'))
-    free = round(account_balance(employee) - planned, 2)
+    free = unplanned(employee)
     if amount > free:
         raise PayrollRefused(f'خصم السلفة {amount:,.2f} يزيد على غير المجدول من سلفه ({max(free, 0):,.2f})',
                              'advance_beyond_balance')

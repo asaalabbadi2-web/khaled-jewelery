@@ -909,7 +909,7 @@ def preview_employee_contributions(employee_id):
 def _run_view(run, status=200, left_out=None):
     from services.payroll_advances import gold_owed
     from services.payroll_payment import gold_rates, kept_owed, settled
-    from services.payroll_run import left_out as run_left_out, split_of
+    from services.payroll_run import advance_of, left_out as run_left_out, split_of
     body = run.to_dict(include_entries=True)
     body['left_out'] = left_out if left_out is not None else run_left_out(run)
     # PAY-SPLIT: each unsettled line's way to be paid, as offered (his split),
@@ -920,6 +920,9 @@ def _run_view(run, status=200, left_out=None):
         if line is None:
             continue
         row['kept_owed'] = kept_owed(line)
+        # his advance, said while a deduction may still be keyed (29 Nov 2026)
+        if run.status == 'draft' and (said := advance_of(line)) is not None:
+            row['advance'] = said
         if not settled(line):
             row['offered'] = split_of(line.employee, float(line.net_salary or 0.0))
             # PAY-GOLD: what he owes in gold, and a gram of each at the closing price today
@@ -1073,13 +1076,11 @@ def get_payslip(payroll_id):
 @employees_bp.route('/employees/<int:employee_id>/advance-plans', methods=['GET'])
 @require_permission('employees.payroll')
 def list_advance_plans(employee_id):
-    from services.payroll_advances import account_balance, remaining, to_dict
+    from services.payroll_advances import account_balance, to_dict, unplanned
     employee = Employee.query.get_or_404(employee_id)
     plans = employee.advance_plans.order_by(EmployeeAdvancePlan.id.desc()).all()
-    balance = account_balance(employee)
-    planned = round(sum(remaining(p) for p in plans if p.status == 'active'), 2)
-    return jsonify({'plans': [to_dict(p) for p in plans], 'account_balance': balance,
-                    'unplanned': round(balance - planned, 2)})
+    return jsonify({'plans': [to_dict(p) for p in plans], 'account_balance': account_balance(employee),
+                    'unplanned': unplanned(employee)})
 
 
 @employees_bp.route('/employees/<int:employee_id>/advance-plans', methods=['POST'])

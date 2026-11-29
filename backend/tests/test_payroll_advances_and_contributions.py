@@ -297,3 +297,23 @@ def test_the_setup_tool_makes_the_two_accounts_and_maps_the_three_roles_once():
     assert get_account_id_for_mapping(DEFAULT_MAPPING_OPERATION_TYPE, 'gosi_expense') == expense.id
     again = setup(by='t', under=parent.account_number, contributions_expense=expense.account_number, dry_run=False)
     assert again['made'] == [] and len(again['kept']) == 3
+
+
+def test_the_draft_and_its_preview_say_his_advance_before_it_is_approved(auth_headers, employee):
+    """What he owes on his advance account, what no plan holds of it, and the
+    cap on what is taken from his pay -- on each draft line and in the preview,
+    so a deduction is keyed before the approval, not found at the pay (29 Nov
+    2026: صالح's 56,371 showed nowhere until the pay dialog)."""
+    _plan(auth_headers, employee, amount=2000, installment=500)
+    said = {'balance': 9000.0, 'unplanned': 7000.0, 'cap': 810.0}
+    code, preview = _call('get', f'/api/payroll/runs/preview?month={MONTH}&year={YEAR}', auth_headers)
+    assert code == 200, preview
+    assert _line(preview, employee)['advance'] == said, 'in the preview'
+    run = _run(auth_headers)
+    code, body = _call('get', f"/api/payroll/runs/{run['id']}", auth_headers)
+    assert _line(body, employee)['advance'] == said, 'on the draft line'
+    owes_none = [e for e in body['entries'] if e['employee_id'] != employee]
+    assert all('advance' not in e for e in owes_none), 'nothing said of one who owes none'
+    assert _call('post', f"/api/payroll/runs/{run['id']}/approve", auth_headers)[0] == 200
+    code, body = _call('get', f"/api/payroll/runs/{run['id']}", auth_headers)
+    assert 'advance' not in _line(body, employee), 'approved: nothing more is keyed'

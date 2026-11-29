@@ -30,6 +30,12 @@ class _Server extends PayrollService {
 
   /// The server's refusal of a line's edit, said in its words.
   String? refuseEdit;
+
+  /// مسعد owes on his advance account, as the server says it on a draft line.
+  bool owesAdvance = false;
+
+  /// The accounts as the server sends them: each safe's type and default.
+  bool typedAccounts = false;
   (int?, int?)? paidFrom;
   int? added;
 
@@ -61,6 +67,8 @@ class _Server extends PayrollService {
       'gold_advance': {'21k': 10.0},
       'gold_rates': {'21k': 400.0},
     },
+    if (owesAdvance && id == 1 && status == 'draft')
+      'advance': {'balance': 56371.0, 'unplanned': 50371.0, 'cap': 1250.0},
     if (goldHeld && id == 1 && status == 'approved') ...{
       'gold_advance': {'21k': -104.9},
       'gold_rates': {'21k': 400.0},
@@ -146,10 +154,17 @@ class _Server extends PayrollService {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> paymentAccounts() async => [
-    {'id': 1, 'name': 'بنك الرياض'},
-    {'id': 2, 'name': 'الصندوق'},
-  ];
+  Future<List<Map<String, dynamic>>> paymentAccounts() async => typedAccounts
+      ? [
+          {'id': 1, 'name': 'بنك الرياض', 'type': 'bank', 'is_default': true},
+          {'id': 2, 'name': 'الصندوق', 'type': 'cash', 'is_default': true},
+          {'id': 3, 'name': 'بنك مؤقت', 'type': 'bank', 'is_default': false},
+          {'id': 4, 'name': 'صندوق مؤقت', 'type': 'cash', 'is_default': false},
+        ]
+      : [
+          {'id': 1, 'name': 'بنك الرياض'},
+          {'id': 2, 'name': 'الصندوق'},
+        ];
 
   @override
   Future<PayrollRun> pay(
@@ -702,6 +717,159 @@ void main() {
       await _settle(tester);
       expect(find.byKey(const ValueKey('payroll-line-save')), findsNothing);
       expect(server.deductions.single['amount'], 500.0);
+    },
+  );
+
+  testWidgets(
+    'the pay dialog: each list its own safes, each default chosen, what '
+    'leaves by each said, and why «اصرف» waits (29 Nov 2026)',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server()
+        ..status = 'approved'
+        ..typedAccounts = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('payroll-run-pay')));
+      await _settle(tester);
+      String why() => tester
+          .widget<Text>(find.byKey(const ValueKey('payroll-pay-why')))
+          .data!;
+      expect(
+        why(),
+        contains('مبارك'),
+        reason: 'the button waits on مبارك, who has no way chosen',
+      );
+
+      // the bank list has the banks only, its default chosen
+      await tester.tap(find.byKey(const ValueKey('payroll-pay-bank')));
+      await _settle(tester);
+      expect(find.text('بنك مؤقت'), findsWidgets);
+      expect(find.text('صندوق مؤقت'), findsNothing, reason: 'no cash safe');
+      await tester.tap(find.text('بنك الرياض').last);
+      await _settle(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('payroll-pay-method-2')),
+          matching: find.text('نقد'),
+        ),
+      );
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('payroll-pay-why')), findsNothing);
+      final summary = tester
+          .widget<Text>(find.byKey(const ValueKey('payroll-pay-summary')))
+          .data!;
+      expect(summary, allOf(contains('7,000.00'), contains('7,500.00')));
+      await tester.tap(find.byKey(const ValueKey('payroll-pay-confirm')));
+      await _settle(tester);
+      expect(server.paidFrom, (1, 2), reason: 'each default, unchosen');
+    },
+  );
+
+  testWidgets(
+    'on a wide screen a draft\'s row has its own buttons, the table its '
+    'total, and no voucher column before there are vouchers (29 Nov 2026)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('payroll-head-voucher')), findsNothing);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('payroll-total-net')))
+            .data,
+        '14,500.00',
+        reason: 'the run\'s net, under its column',
+      );
+      expect(
+        find.byKey(const ValueKey('payroll-row-remove-10')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('payroll-row-edit-10')));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('payroll-line-save')),
+        findsOneWidget,
+        reason: 'straight to its additions and deductions',
+      );
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+
+      // approved: nothing to edit; paid: its vouchers
+      server.status = 'paid';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(
+            key: const ValueKey('paid'),
+            api: ApiService(),
+            runId: 9,
+            service: server,
+          ),
+        ),
+      );
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('payroll-row-edit-10')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('payroll-head-voucher')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'a draft line says his advance before it is approved, and the deduction '
+    'dialog what may be taken of it (29 Nov 2026)',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server()..owesAdvance = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      final card = find.byKey(const ValueKey('payroll-line-10'));
+      expect(
+        find.descendant(of: card, matching: find.textContaining('56,371.00')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('payroll-line-20')),
+          matching: find.textContaining('عليه سلفة'),
+        ),
+        findsNothing,
+        reason: 'one who owes none',
+      );
+      await tester.tap(find.byKey(const ValueKey('payroll-line-edit-10')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('deduction-add')));
+      await _settle(tester);
+      await _choose(tester, 'deduction-kind-0', 'سلفة');
+      final room = tester
+          .widget<Text>(find.byKey(const ValueKey('deduction-room-0')))
+          .data!;
+      expect(room, allOf(contains('50,371.00'), contains('1,250.00')));
     },
   );
 }
