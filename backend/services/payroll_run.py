@@ -733,7 +733,7 @@ def pay_run(run, data: dict, *, by: str, now) -> None:
             if (not keyed and not amounts) or any(float(amount or 0.0) > 0 and not by_method.get(way)
                                                    for way, amount in amounts.items()):
                 unpayable.append(line.employee.name)
-            parts = [(by_method.get(way), amount) for way, amount in amounts.items()]
+            parts = [(by_method.get(way), amount, way) for way, amount in amounts.items()]
         plan.append((line, row.get('payment_account_id'), parts, advance, gold))
     if unpayable:
         raise PayrollRefused('لم يُحدَّد حساب الصرف لـ: ' + '، '.join(unpayable)

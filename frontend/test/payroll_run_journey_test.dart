@@ -42,6 +42,9 @@ class _Server extends PayrollService {
 
   /// The payslip refused once, as a dropped connection would.
   bool payslipFails = false;
+
+  /// The payslips read, by line.
+  final slipsRead = <int>[];
   (int?, int?)? paidFrom;
   int? added;
 
@@ -177,6 +180,7 @@ class _Server extends PayrollService {
       payslipFails = false;
       throw const PayrollApiException('تعذّر الاتصال', statusCode: 503);
     }
+    slipsRead.add(lineId);
     return {
       'entry': {'month': 4, 'year': 2041, 'net_salary': 6640.0},
       'employee': {'name': 'مسعد'},
@@ -185,6 +189,12 @@ class _Server extends PayrollService {
         'deductions': [
           {'label': 'المعاشات', 'amount': 360.0},
         ],
+        if (status == 'paid') ...{
+          'paid_by': [
+            {'way': 'bank', 'account': 'بنك الرياض', 'amount': 6140.0},
+          ],
+          'kept_owed': 500.0,
+        },
       },
     };
   }
@@ -1225,6 +1235,60 @@ void main() {
         tester.getSize(find.byKey(const ValueKey('payroll-run-approve'))).width,
         lessThanOrEqualTo(600),
       );
+    },
+  );
+
+  testWidgets(
+    'a paid run: its payslip says how it was paid, and all its payslips print '
+    'as one (the owner, 29 Nov 2026)',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server()..status = 'paid';
+      String? printedName;
+      List<int>? printed;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(
+            api: ApiService(),
+            runId: 9,
+            service: server,
+            printer: (name, build) async {
+              printedName = name;
+              printed = await build();
+            },
+          ),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.text('القسيمة').first);
+      await _settle(tester);
+      final slip = find.byKey(const ValueKey('payslip-paid-by'));
+      expect(slip, findsOneWidget);
+      expect(
+        find.descendant(of: slip, matching: find.textContaining('بنك الرياض')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: slip, matching: find.textContaining('في ذمته')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('إغلاق'));
+      await _settle(tester);
+
+      server.slipsRead.clear();
+      await tester.tap(find.byKey(const ValueKey('payroll-print-all')));
+      await tester.runAsync(() async {
+        for (var i = 0; i < 50 && printed == null; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      });
+      await _settle(tester);
+      expect(server.slipsRead, [1, 2], reason: 'each line\'s payslip');
+      expect(printedName, contains('2041'));
+      expect(String.fromCharCodes(printed!.take(4)), '%PDF');
     },
   );
 }

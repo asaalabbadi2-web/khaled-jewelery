@@ -16,6 +16,7 @@ import '../utils.dart' show normalizeNumber;
 import '../utils/arabic_number_formatter.dart';
 import '../utils/bidi.dart';
 import '../utils/month_names.dart';
+import '../utils/payslip_words.dart';
 import '../utils/currency_utils.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_leave_guard.dart';
@@ -73,23 +74,6 @@ String advanceWords(PayrollAdvanceSaid a, bool isAr) {
       : (a.unplanned == a.balance
             ? 'Owes an advance of $owed'
             : 'Owes an advance of $owed, $free not planned');
-}
-
-/// A bonus with the period it was earned in -- five «الهدف الشهري» on one
-/// line could not be told apart (29 Nov 2026, item 10).
-String bonusWords(Map<String, dynamic> bonus, bool isAr) {
-  final label = '${bonus['label'] ?? ''}';
-  final start = DateTime.tryParse('${bonus['period_start'] ?? ''}');
-  final end = DateTime.tryParse('${bonus['period_end'] ?? ''}');
-  final word = isAr ? 'مكافأة' : 'bonus';
-  if (start == null) return '$label ($word)';
-  String month(DateTime d) =>
-      '${monthName(d.month, isAr: isAr)} ${ltrIsolate('${d.year}')}';
-  final period =
-      end == null || (end.month == start.month && end.year == start.year)
-      ? month(start)
-      : '${month(start)} – ${month(end)}';
-  return isAr ? '$label ($word، $period)' : '$label ($word, $period)';
 }
 
 /// A deduction with its kind -- the kind left out where its label says it
@@ -344,6 +328,7 @@ class PayrollRunScreen extends StatefulWidget {
     this.embedded = false,
     this.onChanged,
     this.reads = 0,
+    this.printer,
   });
   final ApiService api;
   final int runId;
@@ -351,6 +336,10 @@ class PayrollRunScreen extends StatefulWidget {
   /// Inside «الرواتب»: its reads of the runs -- a new one, and the run is
   /// read again (29 Nov 2026: it kept «مسودة» for a run approved elsewhere).
   final int reads;
+
+  /// Where a PDF goes: the print dialog; tests pass their own.
+  final Future<void> Function(String name, Future<Uint8List> Function() pdf)?
+  printer;
   final bool isArabic;
 
   /// For tests: a service that answers without a server.
@@ -570,7 +559,18 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
   List<Widget> _actions(PayrollRun run) {
     final isAr = _isAr;
     final status = run.summary.status;
-    if (status == 'cancelled' || status == 'paid') return const [];
+    if (status == 'cancelled') return const [];
+    if (status == 'paid') {
+      return [
+        if (run.lines.isNotEmpty)
+          OutlinedButton.icon(
+            key: const ValueKey('payroll-print-all'),
+            onPressed: _busy ? null : () => _printAll(run),
+            icon: const Icon(Icons.print_outlined),
+            label: Text(isAr ? 'طباعة كل القسائم' : 'Print all payslips'),
+          ),
+      ];
+    }
     return [
       if (status == 'draft')
         FilledButton.icon(
@@ -587,6 +587,30 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
           label: Text(isAr ? 'صرف' : 'Pay'),
         ),
     ];
+  }
+
+  /// «طباعة كل القسائم» (the owner, 29 Nov 2026): each line's payslip, as
+  /// the server says it, one PDF, a page each.
+  Future<void> _printAll(PayrollRun run) async {
+    setState(() => _busy = true);
+    try {
+      final slips = [
+        for (final line in run.lines) await _service.payslip(line.id),
+      ];
+      final name =
+          'payslips-${run.summary.year}-${'${run.summary.month}'.padLeft(2, '0')}';
+      Future<Uint8List> pdf() => buildPayslipsPdf(slips);
+      final printer = widget.printer;
+      if (printer != null) {
+        await printer(name, pdf);
+      } else {
+        await Printing.layoutPdf(name: name, onLayout: (_) => pdf());
+      }
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   /// Cancelling, kept in a menu -- not a button the size of approving or
@@ -2616,6 +2640,21 @@ class _PayslipDialogState extends State<_PayslipDialog> {
             row('− ${d['label']}', d['amount']),
           const Divider(),
           row(isAr ? 'الصافي' : 'Net', entry['net_salary'], strong: true),
+          // how it was paid (the owner, 29 Nov 2026)
+          if (paidWays(breakdown, isAr: isAr) case final ways
+              when ways.isNotEmpty)
+            Column(
+              key: const ValueKey('payslip-paid-by'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: AppSpace.sm),
+                Text(
+                  isAr ? 'كيف صُرف' : 'How it was paid',
+                  style: theme.textTheme.titleSmall,
+                ),
+                for (final (label, amount) in ways) row(label, amount),
+              ],
+            ),
           if (entry['voucher'] != null)
             Text(
               '${isAr ? 'سند الصرف' : 'Voucher'} ${ltrIsolate('${(entry['voucher'] as Map)['voucher_number']}')}',

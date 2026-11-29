@@ -422,3 +422,36 @@ def test_the_runs_list_says_each_run_s_net_and_its_lines(auth_headers, staff):
     listed = next(r for r in _call('get', '/api/payroll/runs', auth_headers)[1] if r['id'] == run['id'])
     assert listed['net_salary'] == run['totals']['net_salary']
     assert listed['line_count'] == len(run['entries'])
+
+
+def test_a_payslip_says_how_it_was_paid_and_a_cancelled_voucher_unsays_it(auth_headers, staff):
+    """The owner, 29 Nov 2026 («ذكر طريقة الصرف في القسيمة»): each way his pay
+    left by -- transfer or cash, from which account, how much -- is kept on
+    his line when its voucher is made, and said on his payslip; the voucher
+    cancelled, it is not said any more."""
+    from models import Account, Voucher
+    from services.voucher_cancel_documents import reopen
+    cash = _accounts(auth_headers)[0]
+    other = Account(account_number=f'97{uuid.uuid4().int % 10**8:08d}', name='بنك اختبار', type='Asset')
+    db.session.add(other)
+    db.session.commit()                                    # a savepoint under the fence
+    run = _run(auth_headers)[1]
+    _call('post', f"/api/payroll/runs/{run['id']}/approve", auth_headers)
+    full, joined = _line(run, staff['full']), _line(run, staff['joined'])
+    code, body = _call('post', f"/api/payroll/runs/{run['id']}/pay", auth_headers, {
+        'bank_account_id': other.id, 'cash_account_id': cash['id'],
+        'lines': [{'payroll_id': full['id'], 'bank_amount': 5000, 'cash_amount': 2600},
+                  {'payroll_id': joined['id'], 'bank_amount': 0, 'cash_amount': 0}]})
+    assert code == 200, body
+    code, slip = _call('get', f"/api/payroll/{full['id']}/payslip", auth_headers)
+    assert code == 200, slip
+    assert slip['breakdown']['paid_by'] == [
+        {'way': 'bank', 'account': 'بنك اختبار', 'amount': 5000.0},
+        {'way': 'cash', 'account': cash['name'], 'amount': 2600.0}], 'each way, its account, its amount'
+    assert slip['breakdown']['kept_owed'] == 500.0, 'what stayed owed to him, beside them'
+    kept = _call('get', f"/api/payroll/{joined['id']}/payslip", auth_headers)[1]['breakdown']
+    assert 'paid_by' not in kept and kept['kept_owed'] == 2700.0, 'nothing left: kept whole, no way'
+
+    reopen(db.session.get(Voucher, db.session.get(Payroll, full['id']).voucher_id))
+    assert 'paid_by' not in json.loads(db.session.get(Payroll, full['id']).breakdown), \
+        'its voucher cancelled: not paid by any way'
