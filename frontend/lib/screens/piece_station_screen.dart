@@ -93,6 +93,11 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   final _wageFocus = FocusNode();
   bool _wageWhole = false;
 
+  /// «تثبيت الوزن» (the owner, 29 Nov 2026): pieces of one fixed weight -- bars -- coded one after
+  /// another, the weight typed once. Kept for the next piece -- its stones and its wage with it, the
+  /// same piece again -- until it is changed or let go; a new line starts without it.
+  bool _keepWeight = false;
+
   // The model and the size (ADR-093 M2): the model chosen once for the line,
   // the size kept for the next piece; both optional.
   List<Map<String, dynamic>> _models = const [];
@@ -183,6 +188,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       _weight.clear();
       _stones.clear();
       _stonesOpen = false;
+      _keepWeight = false;
       _weighed = null;
       _model = null;
       _sizeId = null;
@@ -679,12 +685,18 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         _last = piece;
         _requestKey = null;
         _saving = false;
-        _weight.clear();
-        _stones.clear();
-        _wage.clear();
         _weighed = null;
+        if (_keepWeight) {
+          // the next piece as this one: a weight typed replaces it at once, Enter codes it again
+          _weight.selection = TextSelection(baseOffset: 0, extentOffset: _weight.text.length);
+        } else {
+          _weight.clear();
+          _stones.clear();
+          _wage.clear();
+        }
       });
       _weightFocus.requestFocus();
+      if (_keepWeight) _askWeigh(); // its rest after it, read again
       // Its label: a job of its own -- printed now, or waiting (ADR-097 law 1).
       _labels.print(context, piece, run: _autoPrint);
     } on ApiException catch (e) {
@@ -967,7 +979,21 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       textDirection: TextDirection.ltr,
       style: theme.textTheme.headlineSmall,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: const InputDecoration(labelText: 'وزن القطعة (جم)', helperText: 'كما يقول الميزان'),
+      decoration: InputDecoration(
+        labelText: 'وزن القطعة (جم)',
+        helperText: _keepWeight ? 'ثابت لكل قطعة حتى تغيّره' : 'كما يقول الميزان',
+        suffixIcon: IconButton(
+          key: const Key('piece-weight-keep'),
+          tooltip: _keepWeight ? 'إلغاء تثبيت الوزن' : 'تثبيت الوزن للقطع التالية',
+          isSelected: _keepWeight,
+          icon: const Icon(Icons.push_pin_outlined),
+          selectedIcon: const Icon(Icons.push_pin),
+          onPressed: () {
+            setState(() => _keepWeight = !_keepWeight);
+            _weightFocus.requestFocus();
+          },
+        ),
+      ),
       onChanged: (_) => _askWeigh(),
       onSubmitted: (_) => _register(),
     );
