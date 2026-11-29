@@ -317,3 +317,28 @@ def test_the_draft_and_its_preview_say_his_advance_before_it_is_approved(auth_he
     assert _call('post', f"/api/payroll/runs/{run['id']}/approve", auth_headers)[0] == 200
     code, body = _call('get', f"/api/payroll/runs/{run['id']}", auth_headers)
     assert 'advance' not in _line(body, employee), 'approved: nothing more is keyed'
+
+
+def test_absence_is_keyed_in_days_and_the_server_reckons_its_riyals(auth_headers, employee):
+    """The owner, 29 Nov 2026 (review item 7, «بالأيام»): the days absent are
+    keyed; a day is his month's structure over the policy's divisor -- as a
+    month not whole is reckoned -- and the draft line says a day's worth."""
+    run = _run(auth_headers)
+    line = _line(run, employee)
+    code, body = _call('get', f"/api/payroll/runs/{run['id']}", auth_headers)
+    assert _line(body, employee)['day_value'] == 270.0, '8,100 / 30, said before a day is keyed'
+    url = f"/api/payroll/runs/{run['id']}/lines/{line['id']}"
+    code, body = _call('put', url, auth_headers, {'deductions': [
+        {'label': 'غياب', 'days': 2.5, 'kind': 'absence'}]})
+    assert code == 200, body
+    row = next(d for d in _line(body, employee)['breakdown']['deductions'] if d['kind'] == 'absence')
+    assert (row['days'], row['amount']) == (2.5, 675.0), 'the riyals are the server\'s, not the keyer\'s'
+    assert _line(body, employee)['net_salary'] == 8100.0 - 675.0
+    for days, word in ((0, 'موجب'), (31, '30'), ('x', 'رقم')):
+        code, body = _call('put', url, auth_headers, {'deductions': [{'label': 'غياب', 'days': days,
+                                                                      'kind': 'absence'}]})
+        assert code == 409 and word in body['error'], (days, body)
+    code, body = _call('put', url, auth_headers, {'deductions': [
+        {'label': 'غياب', 'days': 1, 'amount': 5, 'kind': 'absence'}]})
+    row = next(d for d in _line(body, employee)['breakdown']['deductions'] if d['kind'] == 'absence')
+    assert row['amount'] == 270.0, 'days said: an amount sent with them is not taken'

@@ -149,6 +149,53 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
     }
   }
 
+  /// The picked month, as the server listed it.
+  PayrollRunMonth? get _pickedMonth => _months
+      ?.where((m) => m.month == _picked?.month && m.year == _picked?.year)
+      .firstOrNull;
+
+  /// A month not over, or not begun: said, and its draft asked again -- its
+  /// accrual is dated its last day (the owner, 29 Nov 2026: «تنبيه مع تأكيد»).
+  String? get _notOver {
+    final m = _pickedMonth;
+    if (m == null || !(m.current || m.future)) return null;
+    final name = _monthLabel(m.month, m.year);
+    if (!_isAr) {
+      return m.future
+          ? '$name has not begun: its accrual is dated its last day'
+          : '$name is not over: its accrual is dated its last day';
+    }
+    return m.future
+        ? 'شهر $name لم يبدأ بعد: يُكتب قيد استحقاقه عند الاعتماد بتاريخ آخر يوم فيه، وما يقع فيه بعد الإنشاء من غياب أو تعيين لا يدخله إلا بالمراجعة'
+        : 'شهر $name لم ينتهِ بعد: يُكتب قيد استحقاقه عند الاعتماد بتاريخ آخر يوم فيه، وما يقع في باقيه من غياب أو تعيين لا يدخله إلا بالمراجعة';
+  }
+
+  Future<void> _askThenDraft() async {
+    final warning = _notOver;
+    if (warning != null) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(_isAr ? 'إنشاء مسودة لشهر لم ينتهِ' : 'Draft a month not over'),
+          content: Text(warning),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(_isAr ? 'رجوع' : 'Back'),
+            ),
+            FilledButton(
+              key: const ValueKey('prepare-early-confirm'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(_isAr ? 'أنشئها الآن' : 'Draft it now'),
+            ),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
+    await _draft();
+  }
+
   String _monthLabel(int month, int year) =>
       '${monthName(month, isAr: _isAr)} ${ltrIsolate('$year')}';
 
@@ -162,6 +209,8 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
           ? (_isAr ? 'أول شهر بلا مسير' : 'The first without a run')
           : m.current
           ? (_isAr ? 'الشهر الجاري' : 'This month')
+          : m.future
+          ? (_isAr ? 'لم يبدأ بعد' : 'Not begun')
           : (_isAr ? 'بلا مسير' : 'No run'),
   };
 
@@ -528,6 +577,20 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
           else if (p == null)
             const AppLoadingView(summaryBlocks: 4, rows: 4)
           else ...[
+            if (_notOver case final warning?)
+              Card(
+                key: const ValueKey('prepare-not-over'),
+                color: AppSemanticColors.of(context).warning.container,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.lg),
+                  child: Text(
+                    warning,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: AppSemanticColors.of(context).warning.onContainer,
+                    ),
+                  ),
+                ),
+              ),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.lg),
@@ -591,7 +654,7 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                   key: const ValueKey('prepare-draft'),
                   onPressed: _busy || _preview!.run.lines.isEmpty
                       ? null
-                      : _draft,
+                      : _askThenDraft,
                   child: Text(
                     isAr
                         ? 'أنشئ مسودة ${monthName(picked.month)}'

@@ -179,6 +179,20 @@ def test_the_months_to_draft_offer_the_first_without_a_run(auth_headers, staff):
     assert said['suggested'] == {'month': 5, 'year': 2043}, 'May, not this June'
 
 
+def test_a_month_not_begun_is_said_so_before_its_run_is_made(auth_headers, staff):
+    """The owner, 29 Nov 2026 (review item 9, «تنبيه مع تأكيد»): December was
+    offered on 29 November once November was made, its accrual dated 31
+    December -- each month says whether it has begun and ended, for «مسير
+    جديد» to warn and ask before the draft."""
+    from datetime import date
+    from services.payroll_run import months_to_draft
+    _run(auth_headers, month=6, year=2043)
+    said = months_to_draft(date(2043, 6, 29))
+    rows = {(r['year'], r['month']): (r['current'], r['future']) for r in said['months']}
+    assert rows == {(2043, 6): (True, False), (2043, 7): (False, True)}
+    assert said['suggested'] == {'month': 7, 'year': 2043}, 'July offered, and said not begun'
+
+
 # ── 2. reviewed while a draft ──────────────────────────────────────────────────
 
 def test_a_draft_s_line_takes_additions_and_deductions_each_with_its_reason(auth_headers, staff):

@@ -203,8 +203,11 @@ def months_to_draft(today) -> dict:
         year, month = divmod(key, 100)
         run = open_run(month, year)
         state = run.status if run is not None else ('entries' if key == last_entry else 'open')
+        # current: not over; future: not begun -- «مسير جديد» warns and asks
+        # (the owner, 29 Nov 2026: December was offered on 29 November)
         rows.append({'month': month, 'year': year, 'state': state,
-                     'run_id': run.id if run is not None else None, 'current': key == now})
+                     'run_id': run.id if run is not None else None, 'current': key == now,
+                     'future': key > now})
     first = next((r for r in rows if r['state'] == 'open'), None)
     return {'months': rows, 'suggested': {'month': first['month'], 'year': first['year']} if first else None}
 
@@ -367,7 +370,8 @@ def edit_line(entry, data: dict) -> None:
     if 'deductions' in data:
         # the reckoned ones stay as reckoned; the keyed ones are the reviewer's
         reckoned = [row for row in breakdown['deductions'] if kind_of(row) not in KEYED_DEDUCTIONS]
-        breakdown['deductions'] = reckoned + [_labelled(line, keyed=True) for line in (data.get('deductions') or [])]
+        breakdown['deductions'] = reckoned + [_labelled(line, keyed=True, month=breakdown)
+                                              for line in (data.get('deductions') or [])]
     if 'bonuses' in data:
         # the bonuses kept on the line; the others let go
         kept = {int(i) for i in (data.get('bonuses') or [])}
@@ -391,22 +395,60 @@ def edit_line(entry, data: dict) -> None:
         raise PayrollRefused('الخصومات تزيد على المستحق: الصافي سالب')
 
 
-def _labelled(line, *, keyed: bool = False) -> dict:
+def day_value(breakdown: dict) -> float | None:
+    """A day of his month: its structure over the policy's divisor, as a month
+    not whole is reckoned (the owner, 29 Nov 2026: absence «بالأيام») --
+    None for a line drafted before its structure was kept."""
+    monthly, divisor = breakdown.get('monthly'), breakdown.get('divisor')
+    if not monthly or not divisor:
+        return None
+    return round(sum(float(v or 0.0) for v in monthly.values()) / int(divisor), 2)
+
+
+def _absence_days(line, label: str, month: dict | None) -> tuple[float, float] | None:
+    """An absence keyed in days: its days and the riyals the server reckons
+    for them -- None, keyed in riyals (a row from before the days)."""
+    raw = line.get('days')
+    if raw in (None, ''):
+        return None
+    try:
+        days = round(float(raw), 2)
+    except (TypeError, ValueError):
+        raise PayrollRefused(f'{label}: الأيام رقم') from None
+    if days <= 0:
+        raise PayrollRefused(f'{label}: الأيام موجبة')
+    if month is None or day_value(month) is None:
+        raise PayrollRefused(f'{label}: لا يُعرف أجر يومه في هذا السطر؛ يُكتب الخصم بالمبلغ')
+    divisor = int(month['divisor'])
+    if days > divisor:
+        raise PayrollRefused(f'{label}: لا تزيد أيام الغياب على {divisor}')
+    whole = sum(float(v or 0.0) for v in month['monthly'].values())
+    return days, round(whole * days / divisor, 2)
+
+
+def _labelled(line, *, keyed: bool = False, month: dict | None = None) -> dict:
     label = str((line or {}).get('label') or '').strip()
     if not label:
         raise PayrollRefused('لكل إضافة أو خصم سببه')
-    try:
-        amount = round(float(line.get('amount')), 2)
-    except (TypeError, ValueError):
-        raise PayrollRefused(f'{label}: المبلغ رقم') from None
-    if amount <= 0:
-        raise PayrollRefused(f'{label}: المبلغ موجب')
+    kind = (line.get('kind') or ABSENCE) if keyed else None
+    in_days = _absence_days(line, label, month) if kind == ABSENCE else None
+    if in_days is not None:
+        days, amount = in_days
+    else:
+        days = None
+        try:
+            amount = round(float(line.get('amount')), 2)
+        except (TypeError, ValueError):
+            raise PayrollRefused(f'{label}: المبلغ رقم') from None
+        if amount <= 0:
+            raise PayrollRefused(f'{label}: المبلغ موجب')
     if not keyed:
         return {'label': label, 'amount': amount}
-    kind = line.get('kind') or ABSENCE
     if kind not in KEYED_DEDUCTIONS:
         raise PayrollRefused('الخصم غياب أو جزاء أو سلفة؛ الاشتراكات وأقساط السلف المجدولة تُحسب ولا تُكتب')
     row = {'kind': kind, 'label': label, 'amount': amount}
+    if days is not None:
+        row['days'] = days
     if kind == ADVANCE_KEYED and line.get('consent'):
         row['consent'] = True
     return row

@@ -260,6 +260,9 @@ void main() {
       await _settle(tester);
       await tester.tap(find.byKey(const ValueKey('prepare-draft')));
       await _settle(tester);
+      // November is this month: asked again before its draft (29 Nov 2026)
+      await tester.tap(find.byKey(const ValueKey('prepare-early-confirm')));
+      await _settle(tester);
       server.status = 'approved';
       await tester.pageBack();
       await _settle(tester);

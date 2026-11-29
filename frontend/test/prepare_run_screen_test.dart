@@ -56,6 +56,12 @@ class _Server extends PayrollService {
             'state': 'open',
             'current': true,
           }),
+          PayrollRunMonth.fromJson({
+            'month': 12,
+            'year': 2026,
+            'state': 'open',
+            'future': true,
+          }),
         ],
         (month: 10, year: 2026),
       );
@@ -182,6 +188,48 @@ void main() {
       await _settle(tester);
       expect(server.drafted, (10, 2026));
       expect(find.byType(PayrollRunScreen), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a month not over, or not begun, is said so, and its draft asked again '
+    '(the owner, 29 Nov 2026: «تنبيه مع تأكيد»)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PrepareRunScreen(api: ApiService(), service: server),
+        ),
+      );
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('prepare-not-over')),
+        findsNothing,
+        reason: 'October is over',
+      );
+      await tester.tap(find.byKey(const ValueKey('prepare-month-2026-12')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('prepare-not-over')), findsOneWidget);
+      expect(find.textContaining('لم يبدأ'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('prepare-draft')));
+      await _settle(tester);
+      expect(server.drafted, isNull, reason: 'asked first');
+      await tester.tap(find.text('رجوع'));
+      await _settle(tester);
+      expect(server.drafted, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('prepare-month-2026-11')));
+      await _settle(tester);
+      expect(find.textContaining('لم ينتهِ'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('prepare-draft')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('prepare-early-confirm')));
+      await _settle(tester);
+      expect(server.drafted, (11, 2026));
     },
   );
 

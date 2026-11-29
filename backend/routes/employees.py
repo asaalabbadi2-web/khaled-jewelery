@@ -909,7 +909,7 @@ def preview_employee_contributions(employee_id):
 def _run_view(run, status=200, left_out=None):
     from services.payroll_advances import gold_owed
     from services.payroll_payment import gold_rates, kept_owed, settled
-    from services.payroll_run import advance_of, left_out as run_left_out, split_of
+    from services.payroll_run import advance_of, day_value, left_out as run_left_out, split_of
     body = run.to_dict(include_entries=True)
     body['left_out'] = left_out if left_out is not None else run_left_out(run)
     # PAY-SPLIT: each unsettled line's way to be paid, as offered (his split),
@@ -923,6 +923,9 @@ def _run_view(run, status=200, left_out=None):
         # his advance, said while a deduction may still be keyed (29 Nov 2026)
         if run.status == 'draft' and (said := advance_of(line)) is not None:
             row['advance'] = said
+        # a day of his month, said before an absence is keyed in days (29 Nov 2026)
+        if run.status == 'draft':
+            row['day_value'] = day_value(json.loads(line.breakdown or '{}'))
         if not settled(line):
             row['offered'] = split_of(line.employee, float(line.net_salary or 0.0))
             # PAY-GOLD: what he owes in gold, and a gram of each at the closing price today

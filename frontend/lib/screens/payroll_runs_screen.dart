@@ -1295,7 +1295,11 @@ class _LineCard extends StatelessWidget {
               ),
             for (final d in line.deductionLines)
               Text(
-                '− ${d.label} (${_deductionWord(d.kind, isAr)}) ${ltrIsolate(money(d.amount))}',
+                '− ${d.label} (${_deductionWord(d.kind, isAr)}${d.days == null
+                    ? ''
+                    : isAr
+                    ? '، ${ltrIsolate(_Row._plain(d.days!))} يوم'
+                    : ', ${_Row._plain(d.days!)} days'}) ${ltrIsolate(money(d.amount))}',
                 style: theme.textTheme.bodySmall,
               ),
             for (final b in line.bonuses)
@@ -1395,13 +1399,32 @@ class _LineCard extends StatelessWidget {
 // ── the line's additions and deductions ─────────────────────────────────────
 
 class _Row {
-  _Row(String label, double? amount, {this.kind, this.consent = false})
-    : label = TextEditingController(text: label),
-      amount = TextEditingController(
-        text: amount == null ? '' : formatAmount(amount).replaceAll(',', ''),
-      );
+  _Row(
+    String label,
+    double? amount, {
+    this.kind,
+    this.consent = false,
+    double? days,
+    this.inDays = false,
+  }) : label = TextEditingController(text: label),
+       amount = TextEditingController(
+         text: days != null
+             ? _plain(days)
+             : amount == null
+             ? ''
+             : formatAmount(amount).replaceAll(',', ''),
+       );
   final TextEditingController label;
+
+  /// Its riyals -- or, an absence in days, its days.
   final TextEditingController amount;
+
+  /// An absence keyed in days (the owner, 29 Nov 2026: «بالأيام»); one keyed
+  /// in riyals before stays in riyals.
+  bool inDays;
+
+  static String _plain(double v) =>
+      v == v.roundToDouble() ? '${v.round()}' : '$v';
 
   /// A deduction's: 'absence', 'penalty' or 'advance_keyed'; an addition
   /// has none.
@@ -1470,17 +1493,30 @@ class _LineDialogState extends State<_LineDialog> {
   /// The keyed ones -- absence and penalties; the reckoned are the server's.
   late final List<_Row> _deductions = [
     for (final d in widget.line.deductionLines.where((d) => d.isKeyed))
-      _Row(d.label, d.amount, kind: d.kind ?? 'absence', consent: d.consent),
+      _Row(
+        d.label,
+        d.amount,
+        kind: d.kind ?? 'absence',
+        consent: d.consent,
+        days: d.days,
+        inDays: d.days != null,
+      ),
   ];
+
+  /// A new absence is keyed in days where the line says a day's worth.
+  bool get _daysKnown => widget.line.dayValue != null;
 
   List<PayrollLabelledAmount> _read(List<_Row> rows) => [
     for (final r in rows)
       if (r.label.text.trim().isNotEmpty || r.amount.text.trim().isNotEmpty)
         PayrollLabelledAmount(
           r.label.text.trim(),
-          double.tryParse(normalizeNumber(r.amount.text)) ?? 0,
+          r.inDays ? 0 : double.tryParse(normalizeNumber(r.amount.text)) ?? 0,
           kind: r.kind,
           consent: r.kind == 'advance_keyed' && r.consent,
+          days: r.inDays
+              ? double.tryParse(normalizeNumber(r.amount.text)) ?? 0
+              : null,
         ),
   ];
 
@@ -1534,7 +1570,10 @@ class _LineDialogState extends State<_LineDialog> {
                         child: Text(_deductionWord(k, isAr)),
                       ),
                   ],
-                  onChanged: (v) => setState(() => rows[i].kind = v),
+                  onChanged: (v) => setState(() {
+                    rows[i].kind = v;
+                    rows[i].inDays = v == 'absence' && _daysKnown;
+                  }),
                 ),
               if (kinds) const SizedBox(width: AppSpace.sm),
               Expanded(
@@ -1562,7 +1601,9 @@ class _LineDialogState extends State<_LineDialog> {
                     FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
                   ],
                   decoration: InputDecoration(
-                    labelText: isAr ? 'المبلغ' : 'Amount',
+                    labelText: rows[i].inDays
+                        ? (isAr ? 'الأيام' : 'Days')
+                        : (isAr ? 'المبلغ' : 'Amount'),
                   ),
                 ),
               ),
@@ -1572,6 +1613,18 @@ class _LineDialogState extends State<_LineDialog> {
               ),
             ],
           ),
+          // a day's worth, the server's; the riyals reckoned on saving
+          if (rows[i].inDays)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpace.xs),
+              child: Text(
+                isAr
+                    ? 'أجر يومه ${ltrIsolate(formatAmount(widget.line.dayValue ?? 0))} (راتبه الشهري على قاسم السياسة)، ويُحسب المبلغ عند الحفظ'
+                    : 'A day is ${formatAmount(widget.line.dayValue ?? 0)}; the riyals are reckoned on saving',
+                key: ValueKey('$keyPrefix-day-$i'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           // an advance not planned: from his advance account; above the cap
           // with his consent (art. 92) -- the server holds both, and says
           // what may be taken before it is typed (29 Nov 2026)
@@ -1601,7 +1654,14 @@ class _LineDialogState extends State<_LineDialog> {
         TextButton.icon(
           key: ValueKey('$keyPrefix-add'),
           onPressed: () => setState(
-            () => rows.add(_Row('', null, kind: kinds ? 'absence' : null)),
+            () => rows.add(
+              _Row(
+                '',
+                null,
+                kind: kinds ? 'absence' : null,
+                inDays: kinds && _daysKnown,
+              ),
+            ),
           ),
           icon: const Icon(Icons.add),
           label: Text(isAr ? 'سطر' : 'Line'),

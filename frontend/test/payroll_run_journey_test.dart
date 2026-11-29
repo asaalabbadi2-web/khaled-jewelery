@@ -67,6 +67,7 @@ class _Server extends PayrollService {
       'gold_advance': {'21k': 10.0},
       'gold_rates': {'21k': 400.0},
     },
+    if (status == 'draft') 'day_value': id == 1 ? 233.33 : 250.0,
     if (owesAdvance && id == 1 && status == 'draft')
       'advance': {'balance': 56371.0, 'unplanned': 50371.0, 'cap': 1250.0},
     if (goldHeld && id == 1 && status == 'approved') ...{
@@ -105,7 +106,10 @@ class _Server extends PayrollService {
   };
 
   PayrollRun get _run {
-    final cut = deductions.fold<double>(0, (s, d) => s + (d['amount'] as num));
+    final cut = deductions.fold<double>(
+      0,
+      (s, d) => s + ((d['amount'] as num?) ?? 0),
+    );
     return PayrollRun.fromJson({
       'id': 9,
       'month': 4,
@@ -647,6 +651,7 @@ void main() {
         find.byKey(const ValueKey('deduction-amount-0')),
         '200',
       );
+      await _choose(tester, 'deduction-kind-0', 'جزاء');
       await tester.tap(find.byKey(const ValueKey('payroll-line-save')));
       await _settle(tester);
       final sheet = find.byKey(const ValueKey('payroll-line-10'));
@@ -692,6 +697,7 @@ void main() {
         find.byKey(const ValueKey('deduction-amount-0')),
         '50000',
       );
+      await _choose(tester, 'deduction-kind-0', 'سلفة');
       await tester.tap(find.byKey(const ValueKey('payroll-line-save')));
       await _settle(tester);
       expect(
@@ -870,6 +876,53 @@ void main() {
           .widget<Text>(find.byKey(const ValueKey('deduction-room-0')))
           .data!;
       expect(room, allOf(contains('50,371.00'), contains('1,250.00')));
+    },
+  );
+
+  testWidgets(
+    'absence is keyed in days, a day\'s worth said, the riyals the server\'s '
+    '(the owner, 29 Nov 2026: «بالأيام»)',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('payroll-line-edit-10')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('deduction-add')));
+      await _settle(tester);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('deduction-day-0'))).data,
+        contains('233.33'),
+        reason: 'a day of his month, the server\'s',
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('deduction-amount-0')),
+          matching: find.text('الأيام'),
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('deduction-label-0')),
+        'غياب',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('deduction-amount-0')),
+        '٢',
+      );
+      await tester.tap(find.byKey(const ValueKey('payroll-line-save')));
+      await _settle(tester);
+      expect(server.deductions, [
+        {'label': 'غياب', 'kind': 'absence', 'days': 2.0},
+      ], reason: 'the days, not riyals');
     },
   );
 }
