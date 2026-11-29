@@ -412,3 +412,13 @@ def test_an_accrual_dated_its_approval_is_put_on_its_month_s_last_day(auth_heade
     assert accrual.date.date() == datetime(YEAR, MONTH, 30).date()
     assert AuditLog.query.filter_by(action='repair_payroll_accrual_dates').count() >= 1
     assert redate_accruals(by='t')['redated'] == [], 'once'
+
+
+def test_the_runs_list_says_each_run_s_net_and_its_lines(auth_headers, staff):
+    """«المسيرات السابقة» said a run's number, not its money (29 Nov 2026,
+    review item 18): each run its net and how many it pays."""
+    code, run = _run(auth_headers)
+    assert code == 201, run
+    listed = next(r for r in _call('get', '/api/payroll/runs', auth_headers)[1] if r['id'] == run['id'])
+    assert listed['net_salary'] == run['totals']['net_salary']
+    assert listed['line_count'] == len(run['entries'])

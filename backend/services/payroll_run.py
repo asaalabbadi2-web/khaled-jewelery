@@ -296,7 +296,10 @@ def _draft_line(run, employee, period, structure, first: date, last: date, divis
         bonus.payroll_id = entry.id
         breakdown['bonuses'].append({'bonus_id': bonus.id, 'label': _bonus_label(bonus),
                                      'amount': shares[bonus.id] if shares is not None
-                                     else round(float(bonus.amount or 0.0), 2)})
+                                     else round(float(bonus.amount or 0.0), 2),
+                                     # its period: five «الهدف الشهري» told apart (29 Nov 2026)
+                                     'period_start': bonus.period_start.isoformat() if bonus.period_start else None,
+                                     'period_end': bonus.period_end.isoformat() if bonus.period_end else None})
     _apply(entry, breakdown)
 
 

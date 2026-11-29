@@ -234,6 +234,13 @@ void main() {
     await _settle(tester);
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('hr-employee-16')), findsOneWidget);
+    // the four tabs in sight, «الإعدادات» not off the edge (29 Nov 2026,
+    // item 23)
+    final settings = tester.getRect(
+      find.byKey(const ValueKey('hr-tab-settings')),
+    );
+    expect(settings.left, greaterThanOrEqualTo(0));
+    expect(settings.right, lessThanOrEqualTo(390));
   });
 
   testWidgets(
@@ -279,7 +286,7 @@ void main() {
       await tester.tap(find.byTooltip('تحديث'));
       await _settle(tester);
       expect(find.byKey(const ValueKey('payroll-run-pay')), findsNothing);
-      expect(find.text('مصروف'), findsWidgets);
+      expect(find.text('صُرف'), findsWidgets);
     },
   );
 }

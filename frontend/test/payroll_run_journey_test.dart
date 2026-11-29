@@ -36,6 +36,12 @@ class _Server extends PayrollService {
 
   /// The accounts as the server sends them: each safe's type and default.
   bool typedAccounts = false;
+
+  /// مسعد's month's installment of a planned advance, reckoned.
+  bool installment = false;
+
+  /// The payslip refused once, as a dropped connection would.
+  bool payslipFails = false;
   (int?, int?)? paidFrom;
   int? added;
 
@@ -85,12 +91,20 @@ class _Server extends PayrollService {
       'deductions': id == 1
           ? [
               {'kind': 'contribution', 'label': 'المعاشات', 'amount': 360.0},
+              if (installment)
+                {'kind': 'advance', 'label': 'خصم من السلف', 'amount': 100.0},
               ...deductions,
             ]
           : <dynamic>[],
       'bonuses': id == 2
           ? [
-              {'bonus_id': 55, 'label': 'هدف الشهر', 'amount': 500.0},
+              {
+                'bonus_id': 55,
+                'label': 'هدف الشهر',
+                'amount': 500.0,
+                'period_start': '2041-03-01',
+                'period_end': '2041-03-31',
+              },
             ]
           : <dynamic>[],
       if (id == 2)
@@ -155,6 +169,24 @@ class _Server extends PayrollService {
   Future<PayrollRun> approve(int runId) async {
     status = 'approved';
     return _run;
+  }
+
+  @override
+  Future<Map<String, dynamic>> payslip(int lineId) async {
+    if (payslipFails) {
+      payslipFails = false;
+      throw const PayrollApiException('تعذّر الاتصال', statusCode: 503);
+    }
+    return {
+      'entry': {'month': 4, 'year': 2041, 'net_salary': 6640.0},
+      'employee': {'name': 'مسعد'},
+      'breakdown': {
+        'earned': {'basic': 7000.0, 'housing': 0.0, 'transport': 0.0},
+        'deductions': [
+          {'label': 'المعاشات', 'amount': 360.0},
+        ],
+      },
+    };
   }
 
   @override
@@ -258,7 +290,7 @@ void main() {
       );
       expect(find.textContaining('(اشتراك)'), findsOneWidget);
       expect(find.textContaining('حصة المنشأة من الاشتراكات'), findsOneWidget);
-      expect(find.textContaining('(مكافأة)'), findsOneWidget);
+      expect(find.textContaining('(مكافأة،'), findsOneWidget);
       expect(find.textContaining('لم تدخل: الدفاتر تقول'), findsOneWidget);
       expect(find.textContaining('تُصرف بما تقوله الدفاتر'), findsOneWidget);
       expect(find.textContaining('مخصص نهاية الخدمة للشهر'), findsOneWidget);
@@ -481,7 +513,7 @@ void main() {
         await _settle(tester);
       }
 
-      await mode(1, 'مقسّم');
+      await mode(1, 'تحويل ونقد');
       await tester.enterText(
         find.byKey(const ValueKey('payroll-pay-bank-amount-1')),
         '5000',
@@ -497,7 +529,7 @@ void main() {
             .data,
         allOf(contains('يبقى في ذمته'), contains('1,000.00')),
       );
-      await mode(2, 'يبقى');
+      await mode(2, 'يُؤجَّل');
       expect(
         tester
             .widget<Text>(find.byKey(const ValueKey('payroll-pay-kept-2')))
@@ -925,4 +957,298 @@ void main() {
       ], reason: 'the days, not riyals');
     },
   );
+
+  testWidgets(
+    'a paid run says its month by name, «صُرف», and what was paid -- not '
+    '«الصافي للصرف» (29 Nov 2026, review items 12-14)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server()..status = 'paid';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      expect(find.textContaining('أبريل'), findsWidgets);
+      expect(find.textContaining('4/2041'), findsNothing);
+      expect(find.text('صُرف'), findsOneWidget);
+      expect(find.text('مصروف'), findsNothing);
+      expect(find.text('الصافي المصروف'), findsOneWidget);
+      expect(find.text('الصافي للصرف'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the approval says what it does, and a missing hire date is said once '
+    'for the run, not under each line (29 Nov 2026, items 16-17)',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      final note = find.byKey(const ValueKey('payroll-run-eos-note'));
+      expect(note, findsOneWidget);
+      expect(
+        find.descendant(of: note, matching: find.textContaining('مبارك')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('payroll-line-20')),
+          matching: find.textContaining('لا تاريخ تعيين'),
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('payroll-run-approve')));
+      await _settle(tester);
+      expect(find.text('اعتمد واكتب القيد'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a line\'s details: a bonus says its month, allowances and bonuses named '
+    'so, an installment not said twice (29 Nov 2026, item 10)',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server()..installment = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('payroll-line-20')),
+          matching: find.textContaining('مارس'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('بدلات ومكافآت'), findsWidgets);
+      expect(find.textContaining('خصم من السلف'), findsOneWidget);
+      expect(find.textContaining('(قسط سلفة)'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'on a wide screen a line\'s sheet closes by its own button, its payslip '
+    'opens alone, hides empty allowances, and is read again on a failure '
+    '(29 Nov 2026, items 10, 11, 26)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server()..payslipFails = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.text('مسعد'));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('payroll-sheet-close')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('payroll-line-10')), findsNothing);
+
+      await tester.tap(find.text('مسعد'));
+      await _settle(tester);
+      await tester.tap(find.text('القسيمة'));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('payroll-line-10')),
+        findsNothing,
+        reason: 'the payslip alone, not over the sheet',
+      );
+      expect(find.text('تعذّر الاتصال'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('payslip-retry')));
+      await _settle(tester);
+      final slip = find.byType(AlertDialog);
+      expect(
+        find.descendant(of: slip, matching: find.text('الأساسي')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: slip, matching: find.text('السكن')),
+        findsNothing,
+        reason: 'none earned',
+      );
+      expect(
+        find.descendant(of: slip, matching: find.text('النقل')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    '«المسيرات السابقة»: each run by its month, its net and how many it '
+    'pays; a cancelled one without them (29 Nov 2026, items 12, 18)',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunsScreen(api: ApiService(), service: _Listed()),
+        ),
+      );
+      await _settle(tester);
+      final paid = find.byKey(const ValueKey('payroll-run-11'));
+      expect(
+        find.descendant(of: paid, matching: find.textContaining('أكتوبر')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: paid, matching: find.textContaining('48,535.00')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('مسير رقم'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('payroll-run-3')),
+          matching: find.textContaining('الصافي'),
+        ),
+        findsNothing,
+        reason: 'a cancelled run pays nothing',
+      );
+    },
+  );
+
+  testWidgets(
+    'on a phone: the stages in one row, cancelling in the menu -- not beside '
+    'the money, the deduction\'s amount wide enough to read, the pay dialog '
+    'the screen\'s width (29 Nov 2026, items 19-22)',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      expect(
+        top('payroll-stage-3'),
+        top('payroll-stage-0'),
+        reason: 'the four stages in one row',
+      );
+      expect(
+        find.byKey(const ValueKey('payroll-run-cancel')),
+        findsNothing,
+        reason: 'not beside approving',
+      );
+      await tester.tap(find.byKey(const ValueKey('payroll-run-more')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('payroll-run-cancel')), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await _settle(tester);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('payroll-line-edit-10')),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('payroll-line-edit-10')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('deduction-add')));
+      await _settle(tester);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('deduction-amount-0'))).width,
+        greaterThanOrEqualTo(120),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+
+      server.status = 'approved';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(
+            key: const ValueKey('approved'),
+            api: ApiService(),
+            runId: 9,
+            service: server,
+          ),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('payroll-run-pay')));
+      await _settle(tester);
+      expect(
+        tester.getSize(find.byType(AlertDialog)).width,
+        greaterThanOrEqualTo(360),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'on a wide screen the main button keeps a reading width, not the screen\'s '
+    '(29 Nov 2026, item 27)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(
+            api: ApiService(),
+            runId: 9,
+            service: _Server(),
+          ),
+        ),
+      );
+      await _settle(tester);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('payroll-run-approve'))).width,
+        lessThanOrEqualTo(600),
+      );
+    },
+  );
+}
+
+class _Listed extends PayrollService {
+  _Listed() : super(ApiService());
+
+  @override
+  Future<List<PayrollRunSummary>> listRuns() async => [
+    PayrollRunSummary.fromJson({
+      'id': 11,
+      'month': 10,
+      'year': 2026,
+      'status': 'paid',
+      'net_salary': 48535.0,
+      'line_count': 5,
+    }),
+    PayrollRunSummary.fromJson({
+      'id': 3,
+      'month': 10,
+      'year': 2026,
+      'status': 'cancelled',
+      'net_salary': 45000.0,
+      'line_count': 5,
+    }),
+  ];
 }

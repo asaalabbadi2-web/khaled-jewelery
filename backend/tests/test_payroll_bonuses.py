@@ -200,3 +200,11 @@ def test_several_bonuses_the_books_owe_in_part_are_paid_at_what_they_owe_newest_
     assert db.session.get(EmployeeBonus, october).payroll_id is None
     assert _call('post', f"/api/payroll/runs/{run['id']}/approve", auth_headers)[0] == 200
 
+
+
+def test_a_bonus_on_a_line_says_its_period(auth_headers, employee):
+    """Five «الهدف الشهري» on one line could not be told apart (29 Nov 2026,
+    review item 10): each says the period it was earned in."""
+    bonus = _approved_bonus(auth_headers, employee, month=3)
+    row = next(b for b in _line(_run(auth_headers), employee)['breakdown']['bonuses'] if b['bonus_id'] == bonus)
+    assert (row['period_start'], row['period_end']) == (f'{YEAR}-03-01', f'{YEAR}-03-28')

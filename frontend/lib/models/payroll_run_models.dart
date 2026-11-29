@@ -10,6 +10,8 @@ class PayrollRunSummary {
     required this.month,
     required this.year,
     required this.status,
+    this.netSalary,
+    this.lineCount,
   });
 
   final int id;
@@ -19,12 +21,18 @@ class PayrollRunSummary {
   /// draft, approved, paid, cancelled
   final String status;
 
+  /// The list's: its net and how many it pays -- the server's (29 Nov 2026).
+  final double? netSalary;
+  final int? lineCount;
+
   factory PayrollRunSummary.fromJson(Map<String, dynamic> json) =>
       PayrollRunSummary(
         id: json['id'] as int,
         month: json['month'] as int,
         year: json['year'] as int,
         status: json['status'] as String? ?? 'draft',
+        netSalary: json['net_salary'] == null ? null : _num(json['net_salary']),
+        lineCount: json['line_count'] as int?,
       );
 }
 

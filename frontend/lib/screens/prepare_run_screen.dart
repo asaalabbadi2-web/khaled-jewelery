@@ -45,6 +45,10 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
   ({int month, int year})? _picked;
   PayrollRunPreview? _preview;
   Object? _error;
+
+  /// The preview's failure, said with a way to read it again (29 Nov 2026,
+  /// item 25: a snack, then a skeleton for ever).
+  Object? _previewError;
   bool _busy = false;
 
   bool get _isAr => widget.isArabic;
@@ -73,7 +77,10 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
   Future<void> _see() async {
     final picked = _picked;
     if (picked == null) return;
-    setState(() => _preview = null);
+    setState(() {
+      _preview = null;
+      _previewError = null;
+    });
     try {
       final preview = await _service.previewRun(
         month: picked.month,
@@ -81,7 +88,7 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
       );
       if (mounted && _picked == picked) setState(() => _preview = preview);
     } catch (e) {
-      if (mounted) AppFeedback.error(context, e);
+      if (mounted && _picked == picked) setState(() => _previewError = e);
     }
   }
 
@@ -200,7 +207,7 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
       '${monthName(month, isAr: _isAr)} ${ltrIsolate('$year')}';
 
   String _stateWord(PayrollRunMonth m, bool offered) => switch (m.state) {
-    'paid' => _isAr ? 'مسيره مصروف' : 'Paid',
+    'paid' => _isAr ? 'صُرف مسيره' : 'Paid',
     'approved' => _isAr ? 'مسيره معتمد' : 'Approved',
     'draft' => _isAr ? 'مسودته قائمة' : 'Drafted',
     'entries' => _isAr ? 'سجلات قبل المسيرات' : 'Entered before the runs',
@@ -297,7 +304,6 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
   Widget _tile(String label, String value, {bool strong = false}) {
     final theme = Theme.of(context);
     return Container(
-      constraints: const BoxConstraints(minWidth: 180),
       padding: const EdgeInsets.all(AppSpace.md),
       decoration: BoxDecoration(
         color: strong
@@ -489,9 +495,12 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
               ),
             )
           else
-          SingleChildScrollView(
+          // the card's width, not the table's own (29 Nov 2026, item 27)
+          LayoutBuilder(builder: (context, box) => SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: DataTable(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: box.maxWidth),
+              child: DataTable(
               // figures keep to their column's right edge under their titles,
               // as in the run's table: numeric's end edge is the left in Arabic
               columns: [
@@ -541,7 +550,8 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                   ),
               ],
             ),
-          ),
+            ),
+          )),
         ],
       ),
     );
@@ -574,6 +584,12 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                   ? 'كل شهر إلى اليوم له مسيره'
                   : 'Every month to now has its run',
             )
+          else if (p == null && _previewError != null)
+            AppErrorView(
+              title: isAr ? 'تعذّر عرض المسير قبل إنشائه' : 'Could not preview the run',
+              error: _previewError!,
+              onRetry: _see,
+            )
           else if (p == null)
             const AppLoadingView(summaryBlocks: 4, rows: 4)
           else ...[
@@ -594,10 +610,17 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.lg),
-                child: Wrap(
+                // two to a row on a phone, four on a wide screen -- one to a
+                // row at half its width before (29 Nov 2026, item 24)
+                child: LayoutBuilder(builder: (context, box) {
+                  final columns = box.maxWidth >= 700 ? 4 : 2;
+                  final width =
+                      (box.maxWidth - AppSpace.md * (columns - 1)) / columns;
+                  return Wrap(
                   spacing: AppSpace.md,
                   runSpacing: AppSpace.md,
                   children: [
+                    for (final (n, tile) in [
                     _tile(
                       isAr ? 'يدخلون المسير' : 'In the run',
                       isAr
@@ -624,8 +647,15 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                       ltrIsolate(formatAmount(p.run.totals['net_salary'] ?? 0)),
                       strong: true,
                     ),
+                    ].indexed)
+                      SizedBox(
+                        key: ValueKey('prepare-tile-$n'),
+                        width: width,
+                        child: tile,
+                      ),
                   ],
-                ),
+                );
+                }),
               ),
             ),
             _attention(p),
@@ -650,7 +680,14 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.md),
-                child: FilledButton(
+                // a reading width on a wide screen (29 Nov 2026, item 27)
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
                   key: const ValueKey('prepare-draft'),
                   onPressed: _busy || _preview!.run.lines.isEmpty
                       ? null
@@ -659,6 +696,9 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                     isAr
                         ? 'أنشئ مسودة ${monthName(picked.month)}'
                         : 'Draft ${monthName(picked.month, isAr: false)}',
+                  ),
+                  ),
+                  ),
                   ),
                 ),
               ),

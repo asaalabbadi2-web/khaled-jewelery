@@ -269,7 +269,7 @@ class EmployeeOverview extends StatelessWidget {
         ((l['net_salary'] as num?) ?? 0).toDouble();
     final top = last.fold<double>(0, (m, l) => net(l) > m ? net(l) : m);
     String status(Object? s) => switch (s) {
-      'paid' => isAr ? 'مصروف' : 'paid',
+      'paid' => isAr ? 'صُرف' : 'paid',
       'approved' => isAr ? 'معتمد' : 'approved',
       _ => isAr ? 'مسودة' : 'draft',
     };

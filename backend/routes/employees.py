@@ -953,7 +953,17 @@ def list_payroll_runs():
     if request.args.get('year'):
         query = query.filter(PayrollRun.year == int(request.args['year']))
     runs = query.order_by(PayrollRun.year.desc(), PayrollRun.month.desc(), PayrollRun.id.desc()).all()
-    return jsonify([run.to_dict() for run in runs])
+    # each run's net and how many it pays, beside its month (29 Nov 2026)
+    from sqlalchemy import func
+    sums = dict(((run_id, (net, count)) for run_id, net, count in db.session.query(
+        Payroll.payroll_run_id, func.sum(Payroll.net_salary), func.count(Payroll.id))
+        .filter(Payroll.payroll_run_id.in_([run.id for run in runs]))
+        .group_by(Payroll.payroll_run_id))) if runs else {}
+    rows = []
+    for run in runs:
+        net, count = sums.get(run.id, (0.0, 0))
+        rows.append({**run.to_dict(), 'net_salary': round(float(net or 0.0), 2), 'line_count': int(count)})
+    return jsonify(rows)
 
 
 @employees_bp.route('/payroll/runs', methods=['POST'])

@@ -31,7 +31,8 @@ import '../widgets/employee_salary_panel.dart';
 String _runStatusWord(String status, bool isAr) => switch (status) {
   'draft' => isAr ? 'مسودة' : 'Draft',
   'approved' => isAr ? 'معتمد' : 'Approved',
-  'paid' => isAr ? 'مصروف' : 'Paid',
+  // «مصروف» reads as an expense in the books (29 Nov 2026, item 14)
+  'paid' => isAr ? 'صُرف' : 'Paid',
   'cancelled' => isAr ? 'ملغى' : 'Cancelled',
   _ => status,
 };
@@ -72,6 +73,44 @@ String advanceWords(PayrollAdvanceSaid a, bool isAr) {
       : (a.unplanned == a.balance
             ? 'Owes an advance of $owed'
             : 'Owes an advance of $owed, $free not planned');
+}
+
+/// A bonus with the period it was earned in -- five «الهدف الشهري» on one
+/// line could not be told apart (29 Nov 2026, item 10).
+String bonusWords(Map<String, dynamic> bonus, bool isAr) {
+  final label = '${bonus['label'] ?? ''}';
+  final start = DateTime.tryParse('${bonus['period_start'] ?? ''}');
+  final end = DateTime.tryParse('${bonus['period_end'] ?? ''}');
+  final word = isAr ? 'مكافأة' : 'bonus';
+  if (start == null) return '$label ($word)';
+  String month(DateTime d) =>
+      '${monthName(d.month, isAr: isAr)} ${ltrIsolate('${d.year}')}';
+  final period =
+      end == null || (end.month == start.month && end.year == start.year)
+      ? month(start)
+      : '${month(start)} – ${month(end)}';
+  return isAr ? '$label ($word، $period)' : '$label ($word, $period)';
+}
+
+/// A deduction with its kind -- the kind left out where its label says it
+/// already («خصم من السلف (قسط سلفة)», 29 Nov 2026, item 10).
+String deductionWords(PayrollLabelledAmount d, bool isAr) {
+  final kind = _deductionWord(d.kind, isAr);
+  final noun = switch (d.kind) {
+    'advance' || 'advance_keyed' => 'سلف',
+    'penalty' => 'جزاء',
+    'contribution' => 'اشتراك',
+    _ => 'غياب',
+  };
+  final days = d.days == null
+      ? ''
+      : isAr
+      ? '، ${ltrIsolate(_Row._plain(d.days!))} يوم'
+      : ', ${_Row._plain(d.days!)} days';
+  if (isAr && d.label.contains(noun)) {
+    return days.isEmpty ? d.label : '${d.label} (${days.substring(2)})';
+  }
+  return '${d.label} ($kind$days)';
 }
 
 /// A deduction's kind, said (PAYROLL-3).
@@ -214,17 +253,29 @@ class _PayrollRunsScreenState extends State<PayrollRunsScreen> {
           separatorBuilder: (_, _) => const SizedBox(height: AppSpace.sm),
           itemBuilder: (_, i) {
             final run = runs[i];
-            return Card(
-              child: ListTile(
-                key: ValueKey('payroll-run-${run.id}'),
-                leading: const Icon(Icons.event_note_outlined),
-                title: Text(
-                  ltrIsolate('${run.month}/${run.year}'),
-                  style: Theme.of(context).textTheme.titleMedium,
+            final cancelled = run.status == 'cancelled';
+            // the month by its name, its net and how many it pays; a
+            // cancelled one quieter (29 Nov 2026, items 12, 18)
+            return Opacity(
+              opacity: cancelled ? 0.6 : 1,
+              child: Card(
+                child: ListTile(
+                  key: ValueKey('payroll-run-${run.id}'),
+                  leading: const Icon(Icons.event_note_outlined),
+                  title: Text(
+                    '${monthName(run.month, isAr: isAr)} ${ltrIsolate('${run.year}')}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  subtitle: cancelled || run.netSalary == null
+                      ? null
+                      : Text(
+                          isAr
+                              ? 'الصافي ${ltrIsolate(formatAmount(run.netSalary!))} · الموظفون ${ltrIsolate('${run.lineCount ?? 0}')}'
+                              : 'Net ${formatAmount(run.netSalary!)} · ${run.lineCount ?? 0} employees',
+                        ),
+                  trailing: _StatusChip(run.status, isAr),
+                  onTap: () => _open(run.id),
                 ),
-                subtitle: Text(isAr ? 'مسير رقم ${run.id}' : 'Run #${run.id}'),
-                trailing: _StatusChip(run.status, isAr),
-                onTap: () => _open(run.id),
               ),
             );
           },
@@ -373,13 +424,13 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
       widget.onChanged?.call();
       AppFeedback.success(context, done);
     } catch (e) {
-      if (mounted) AppFeedback.error(context, e.toString());
+      if (mounted) AppFeedback.error(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<bool> _confirm(String title, String body) async =>
+  Future<bool> _confirm(String title, String body, {String? confirm}) async =>
       await showDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(
@@ -393,7 +444,7 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
             FilledButton(
               key: const ValueKey('payroll-run-confirm'),
               onPressed: () => Navigator.pop(context, true),
-              child: Text(_isAr ? 'تأكيد' : 'Confirm'),
+              child: Text(confirm ?? (_isAr ? 'تأكيد' : 'Confirm')),
             ),
           ],
         ),
@@ -407,6 +458,8 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
       _isAr
           ? 'يُكتب قيد استحقاق واحد بصافي $net ر.س، ولا يُعدَّل المسير بعده.'
           : 'One accrual of $net is written; the run is not edited after.',
+      // the button says what it does (29 Nov 2026, item 16)
+      confirm: _isAr ? 'اعتمد واكتب القيد' : 'Approve and book',
     )) {
       return;
     }
@@ -519,16 +572,6 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
     final status = run.summary.status;
     if (status == 'cancelled' || status == 'paid') return const [];
     return [
-      OutlinedButton.icon(
-        key: const ValueKey('payroll-run-cancel'),
-        onPressed: _busy ? null : () => _cancel(run),
-        icon: const Icon(Icons.block),
-        label: Text(
-          status == 'draft'
-              ? (isAr ? 'إلغاء المسودة' : 'Cancel the draft')
-              : (isAr ? 'إلغاء المسير' : 'Cancel run'),
-        ),
-      ),
       if (status == 'draft')
         FilledButton.icon(
           key: const ValueKey('payroll-run-approve'),
@@ -546,6 +589,36 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
     ];
   }
 
+  /// Cancelling, kept in a menu -- not a button the size of approving or
+  /// paying, beside it (29 Nov 2026, item 21); null when it may not be.
+  Widget? _more(PayrollRun run) {
+    final isAr = _isAr;
+    final status = run.summary.status;
+    if (status != 'draft' && status != 'approved') return null;
+    return PopupMenuButton<String>(
+      key: const ValueKey('payroll-run-more'),
+      enabled: !_busy,
+      tooltip: isAr ? 'المزيد' : 'More',
+      icon: const Icon(Icons.more_vert),
+      onSelected: (_) => _cancel(run),
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          key: const ValueKey('payroll-run-cancel'),
+          value: 'cancel',
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.block),
+            title: Text(
+              status == 'draft'
+                  ? (isAr ? 'إلغاء المسودة' : 'Cancel the draft')
+                  : (isAr ? 'إلغاء المسير' : 'Cancel run'),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAr = _isAr;
@@ -561,37 +634,46 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
       body = const AppLoadingView(summaryBlocks: 4, rows: 5);
     } else {
       final status = run.summary.status;
-      Widget card(PayrollRunLine line, {VoidCallback? beforeRemove}) =>
-          _LineCard(
-            line: line,
-            isAr: isAr,
-            onEdit: status == 'draft' ? () => _editLine(run, line) : null,
-            onRemove: status == 'draft'
-                ? () {
-                    beforeRemove?.call();
-                    _removeLine(run, line);
-                  }
-                : null,
-            onEmployee: () => _employeeData(line.employeeId, line.employeeName),
-            onPayslip: () => showDialog<void>(
-              context: context,
-              builder: (_) => _PayslipDialog(
-                service: _service,
-                lineId: line.id,
-                isAr: isAr,
-              ),
-            ),
+      // [leave]: the sheet it sits in, closed before what opens over the page
+      // (29 Nov 2026, item 11: the payslip opened over the sheet over the page)
+      Widget card(PayrollRunLine line, {VoidCallback? leave}) => _LineCard(
+        line: line,
+        isAr: isAr,
+        onEdit: status == 'draft' ? () => _editLine(run, line) : null,
+        onRemove: status == 'draft'
+            ? () {
+                leave?.call();
+                _removeLine(run, line);
+              }
+            : null,
+        onEmployee: () => _employeeData(line.employeeId, line.employeeName),
+        onPayslip: () {
+          leave?.call();
+          showDialog<void>(
+            context: context,
+            builder: (_) =>
+                _PayslipDialog(service: _service, lineId: line.id, isAr: isAr),
           );
+        },
+      );
       body = ListView(
         padding: const EdgeInsets.all(AppSpace.lg),
         children: [
           if (widget.embedded) ...[
-            _EmbeddedHead(run: run, isAr: isAr, actions: _actions(run)),
+            _EmbeddedHead(
+              run: run,
+              isAr: isAr,
+              actions: [..._actions(run), ?_more(run)],
+            ),
             const SizedBox(height: AppSpace.md),
           ],
           _Stages(status: status, isAr: isAr),
           const SizedBox(height: AppSpace.md),
           _Totals(run: run, isAr: isAr),
+          if (_EosNote.of(run, isAr) case final note?) ...[
+            const SizedBox(height: AppSpace.md),
+            note,
+          ],
           if (run.leftOut.isNotEmpty) ...[
             const SizedBox(height: AppSpace.md),
             _LeftOut(
@@ -633,10 +715,30 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
                                         .firstOrNull ??
                                     opened;
                                 return SingleChildScrollView(
-                                  child: card(
-                                    line,
-                                    beforeRemove: () =>
-                                        Navigator.of(sheet).pop(),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      // its own way out (29 Nov 2026, item 10)
+                                      Align(
+                                        alignment:
+                                            AlignmentDirectional.centerEnd,
+                                        child: IconButton(
+                                          key: const ValueKey(
+                                            'payroll-sheet-close',
+                                          ),
+                                          onPressed: () =>
+                                              Navigator.of(sheet).pop(),
+                                          icon: const Icon(Icons.close),
+                                          tooltip: isAr ? 'إغلاق' : 'Close',
+                                        ),
+                                      ),
+                                      card(
+                                        line,
+                                        leave: () => Navigator.of(sheet).pop(),
+                                      ),
+                                    ],
                                   ),
                                 );
                               },
@@ -672,32 +774,33 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
         title: Text(
           run == null
               ? (isAr ? 'المسير' : 'Run')
-              : '${isAr ? 'مسير' : 'Run'} ${ltrIsolate('${run.summary.month}/${run.summary.year}')}',
+              : '${isAr ? 'مسير' : 'Run'} ${monthName(run.summary.month, isAr: isAr)} ${ltrIsolate('${run.summary.year}')}',
         ),
         actions: [
           if (status != null)
             Padding(
-              padding: const EdgeInsetsDirectional.only(end: AppSpace.md),
+              padding: const EdgeInsetsDirectional.only(end: AppSpace.sm),
               child: Center(child: _StatusChip(status, isAr)),
             ),
+          if (run != null) ?_more(run),
         ],
       ),
       body: body,
+      // the one step forward, a reading width on a wide screen (item 27)
       bottomNavigationBar: run == null || _actions(run).isEmpty
           ? null
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.md),
-                child: Row(
-                  children: [
-                    for (final (n, action) in _actions(run).reversed.indexed)
-                      if (n == 0)
-                        Expanded(child: action)
-                      else ...[
-                        const SizedBox(width: AppSpace.md),
-                        action,
-                      ],
-                  ],
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: _actions(run).first,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -758,6 +861,52 @@ class _EmbeddedHead extends StatelessWidget {
   }
 }
 
+/// Why no end-of-service provision is booked, said once for the run: the
+/// policy not set, or who has no hire date (29 Nov 2026, item 17: the same
+/// warning stood under every line of every run).
+class _EosNote extends StatelessWidget {
+  const _EosNote._(this.words);
+  final String words;
+
+  static Widget? of(PayrollRun run, bool isAr) {
+    if (run.lines.any((l) => l.eosPolicyNotSet)) {
+      return _EosNote._(
+        isAr
+            ? 'سياسة نهاية الخدمة غير مضبوطة: لا يُحسب مخصصها في هذا المسير'
+            : 'End-of-service policy not set: no provision in this run',
+      );
+    }
+    final names = [
+      for (final l in run.lines)
+        if (l.eosWithoutHireDate) l.employeeName,
+    ];
+    if (names.isEmpty) return null;
+    return _EosNote._(
+      isAr
+          ? 'لا تاريخ تعيين لـ ${names.join('، ')}: لا يُحسب مخصص نهاية الخدمة لهم حتى يُكتب في ملفاتهم'
+          : 'No hire date for ${names.join(', ')}: no end-of-service provision for them',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = AppSemanticColors.of(context).warning;
+    return Card(
+      key: const ValueKey('payroll-run-eos-note'),
+      color: tone.container,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.md),
+        child: Text(
+          words,
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: tone.onContainer),
+        ),
+      ),
+    );
+  }
+}
+
 class _Totals extends StatelessWidget {
   const _Totals({required this.run, required this.isAr});
   final PayrollRun run;
@@ -799,7 +948,18 @@ class _Totals extends StatelessWidget {
       tile(isAr ? 'الأساسي' : 'Basic', 'basic_salary'),
       tile(isAr ? 'البدلات والمكافآت' : 'Allowances & bonuses', 'allowances'),
       tile(isAr ? 'الخصومات' : 'Deductions', 'deductions'),
-      tile(isAr ? 'الصافي للصرف' : 'Net to pay', 'net_salary', strong: true),
+      // paid, it says what was paid (29 Nov 2026, item 13)
+      run.summary.status == 'paid'
+          ? tile(
+              isAr ? 'الصافي المصروف' : 'Net paid',
+              'net_salary',
+              strong: true,
+            )
+          : tile(
+              isAr ? 'الصافي للصرف' : 'Net to pay',
+              'net_salary',
+              strong: true,
+            ),
     ];
     return LayoutBuilder(
       builder: (context, box) {
@@ -908,10 +1068,50 @@ class _Stages extends StatelessWidget {
       );
     }
 
+    // on a phone the four in one row, their names only: two rows of cards
+    // took half the screen before the first employee (29 Nov 2026, item 20)
+    Widget compact(int index) {
+      final done = index < reached;
+      final current = index == reached;
+      final tone = done ? tones.ready : (current ? tones.gold : null);
+      return Column(
+        key: ValueKey('payroll-stage-$index'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(
+            radius: 12,
+            backgroundColor: tone?.fg ?? theme.colorScheme.outlineVariant,
+            foregroundColor: theme.colorScheme.surface,
+            child: done
+                ? const Icon(Icons.check, size: 14)
+                : Text(ltrIsolate('${index + 1}')),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            // its short name: «أُنشئت المسودة» was cut on a phone
+            index == 0 ? (isAr ? 'المسودة' : 'Draft') : stages[index].$1,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: current ? FontWeight.w800 : null,
+            ),
+          ),
+        ],
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, box) {
-        final columns = box.maxWidth >= 700 ? 4 : 2;
-        final width = (box.maxWidth - AppSpace.sm * (columns - 1)) / columns;
+        if (box.maxWidth < 700) {
+          return Row(
+            children: [
+              for (var i = 0; i < stages.length; i++)
+                Expanded(child: compact(i)),
+            ],
+          );
+        }
+        final width = (box.maxWidth - AppSpace.sm * 3) / 4;
         return Wrap(
           spacing: AppSpace.sm,
           runSpacing: AppSpace.sm,
@@ -1173,16 +1373,18 @@ class _LeftOut extends StatelessWidget {
                 color: tone.onContainer,
               ),
             ),
+            // the name and why, its buttons wrapping under it on a phone (29
+            // Nov 2026: in one row it overflowed a phone by 86 pixels)
             for (final row in run.leftOut)
-              Row(
+              Wrap(
                 key: ValueKey('payroll-left-out-${row.employeeId}'),
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      '${row.name} — ${leftOutWord(row.reason, isAr)}',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: tone.onContainer,
-                      ),
+                  Text(
+                    '${row.name} — ${leftOutWord(row.reason, isAr)}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tone.onContainer,
                     ),
                   ),
                   if (row.reason == 'no_structure' && onAddStructure != null)
@@ -1269,7 +1471,7 @@ class _LineCard extends StatelessWidget {
                   style: tabular,
                 ),
                 Text(
-                  '${isAr ? 'بدلات' : 'Allowances'} ${ltrIsolate(money(line.allowances))}',
+                  '${isAr ? 'بدلات ومكافآت' : 'Allowances & bonuses'} ${ltrIsolate(money(line.allowances))}',
                   style: tabular,
                 ),
                 if (line.deductions > 0)
@@ -1295,16 +1497,12 @@ class _LineCard extends StatelessWidget {
               ),
             for (final d in line.deductionLines)
               Text(
-                '− ${d.label} (${_deductionWord(d.kind, isAr)}${d.days == null
-                    ? ''
-                    : isAr
-                    ? '، ${ltrIsolate(_Row._plain(d.days!))} يوم'
-                    : ', ${_Row._plain(d.days!)} days'}) ${ltrIsolate(money(d.amount))}',
+                '− ${deductionWords(d, isAr)} ${ltrIsolate(money(d.amount))}',
                 style: theme.textTheme.bodySmall,
               ),
             for (final b in line.bonuses)
               Text(
-                '+ ${b['label']} (${isAr ? 'مكافأة' : 'bonus'}) ${ltrIsolate(money(((b['amount'] as num?) ?? 0).toDouble()))}',
+                '+ ${bonusWords(b, isAr)} ${ltrIsolate(money(((b['amount'] as num?) ?? 0).toDouble()))}',
                 style: theme.textTheme.bodySmall,
               ),
             if (line.advance case final advance?)
@@ -1331,29 +1529,13 @@ class _LineCard extends StatelessWidget {
                   color: AppSemanticColors.of(context).warning.fg,
                 ),
               ),
+            // no hire date, or the policy not set: said once for the run
+            // (_EosNote), not under each line (29 Nov 2026, item 17)
             if (line.eosProvision != 0)
               Text(
                 '${isAr ? 'مخصص نهاية الخدمة للشهر' : 'End-of-service provision'} '
                 '${ltrIsolate(money(line.eosProvision))}',
                 style: theme.textTheme.bodySmall,
-              )
-            else if (line.eosPolicyNotSet)
-              Text(
-                isAr
-                    ? 'سياسة نهاية الخدمة غير مضبوطة: لا يُحسب المخصص'
-                    : 'End-of-service policy not set: no provision',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppSemanticColors.of(context).warning.fg,
-                ),
-              )
-            else if (line.eosWithoutHireDate)
-              Text(
-                isAr
-                    ? 'لا تاريخ تعيين: لا يُحسب مخصص نهاية الخدمة'
-                    : 'No hire date: no end-of-service provision',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppSemanticColors.of(context).warning.fg,
-                ),
               ),
             if (line.employerContributions > 0)
               Text(
@@ -1395,6 +1577,14 @@ class _LineCard extends StatelessWidget {
     );
   }
 }
+
+/// A dialog's margin: a phone's dialogs take its width, less a little (29
+/// Nov 2026, items 19, 22: the pay dialog and the deduction's were a third
+/// narrower than the screen).
+EdgeInsets _dialogInset(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < 600
+    ? const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.lg)
+    : const EdgeInsets.symmetric(horizontal: 40, vertical: 24);
 
 // ── the line's additions and deductions ─────────────────────────────────────
 
@@ -1541,6 +1731,82 @@ class _LineDialogState extends State<_LineDialog> {
         : 'يُخصم من غير المجدول من سلفه حتى $free، وحدّ الخصم من أجره مع أقساطه ${ltrIsolate(formatAmount(cap))}';
   }
 
+  /// One addition or deduction: its kind, its reason, its amount (or days),
+  /// its removal -- in one row on a wide dialog; on a narrow one the kind
+  /// and the removal above, the reason and the amount below (29 Nov 2026,
+  /// item 19: on a phone the amount showed «ال...», the row overflowed).
+  Widget _rowFields(
+    List<_Row> rows,
+    int i,
+    String keyPrefix, {
+    required bool kinds,
+    required bool narrow,
+  }) {
+    final isAr = widget.isAr;
+    final kind = DropdownButton<String>(
+      key: ValueKey('$keyPrefix-kind-$i'),
+      value: rows[i].kind,
+      items: [
+        for (final k in const ['absence', 'penalty', 'advance_keyed'])
+          DropdownMenuItem(value: k, child: Text(_deductionWord(k, isAr))),
+      ],
+      onChanged: (v) => setState(() {
+        rows[i].kind = v;
+        rows[i].inDays = v == 'absence' && _daysKnown;
+      }),
+    );
+    final reason = TextField(
+      key: ValueKey('$keyPrefix-label-$i'),
+      controller: rows[i].label,
+      decoration: InputDecoration(labelText: isAr ? 'السبب' : 'Reason'),
+    );
+    final amount = TextField(
+      key: ValueKey('$keyPrefix-amount-$i'),
+      controller: rows[i].amount,
+      textDirection: TextDirection.ltr,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [
+        ArabicNumberTextInputFormatter(),
+        FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+      ],
+      decoration: InputDecoration(
+        labelText: rows[i].inDays
+            ? (isAr ? 'الأيام' : 'Days')
+            : (isAr ? 'المبلغ' : 'Amount'),
+      ),
+    );
+    final remove = IconButton(
+      onPressed: () => setState(() => rows.removeAt(i)),
+      icon: const Icon(Icons.close),
+      tooltip: isAr ? 'حذف السطر' : 'Remove the line',
+    );
+    if (narrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [if (kinds) kind, const Spacer(), remove]),
+          Row(
+            children: [
+              Expanded(flex: 3, child: reason),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(flex: 2, child: amount),
+            ],
+          ),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        if (kinds) kind,
+        if (kinds) const SizedBox(width: AppSpace.sm),
+        Expanded(flex: 3, child: reason),
+        const SizedBox(width: AppSpace.sm),
+        Expanded(flex: 2, child: amount),
+        remove,
+      ],
+    );
+  }
+
   Widget _side(
     String title,
     List<_Row> rows,
@@ -1553,65 +1819,14 @@ class _LineDialogState extends State<_LineDialog> {
       children: [
         Text(title, style: Theme.of(context).textTheme.titleSmall),
         for (var i = 0; i < rows.length; i++) ...[
-          Row(
-            children: [
-              if (kinds)
-                DropdownButton<String>(
-                  key: ValueKey('$keyPrefix-kind-$i'),
-                  value: rows[i].kind,
-                  items: [
-                    for (final k in const [
-                      'absence',
-                      'penalty',
-                      'advance_keyed',
-                    ])
-                      DropdownMenuItem(
-                        value: k,
-                        child: Text(_deductionWord(k, isAr)),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() {
-                    rows[i].kind = v;
-                    rows[i].inDays = v == 'absence' && _daysKnown;
-                  }),
-                ),
-              if (kinds) const SizedBox(width: AppSpace.sm),
-              Expanded(
-                flex: 3,
-                child: TextField(
-                  key: ValueKey('$keyPrefix-label-$i'),
-                  controller: rows[i].label,
-                  decoration: InputDecoration(
-                    labelText: isAr ? 'السبب' : 'Reason',
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpace.sm),
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  key: ValueKey('$keyPrefix-amount-$i'),
-                  controller: rows[i].amount,
-                  textDirection: TextDirection.ltr,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    ArabicNumberTextInputFormatter(),
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  ],
-                  decoration: InputDecoration(
-                    labelText: rows[i].inDays
-                        ? (isAr ? 'الأيام' : 'Days')
-                        : (isAr ? 'المبلغ' : 'Amount'),
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: () => setState(() => rows.removeAt(i)),
-                icon: const Icon(Icons.close),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, box) => _rowFields(
+              rows,
+              i,
+              keyPrefix,
+              kinds: kinds,
+              narrow: box.maxWidth < 420,
+            ),
           ),
           // a day's worth, the server's; the riyals reckoned on saving
           if (rows[i].inDays)
@@ -1674,6 +1889,7 @@ class _LineDialogState extends State<_LineDialog> {
   Widget build(BuildContext context) {
     final isAr = widget.isAr;
     return AlertDialog(
+      insetPadding: _dialogInset(context),
       title: Text(widget.line.employeeName),
       content: SizedBox(
         width: 480,
@@ -1693,9 +1909,7 @@ class _LineDialogState extends State<_LineDialog> {
                         ? _kept.add(b['bonus_id'] as int)
                         : _kept.remove(b['bonus_id'] as int),
                   ),
-                  title: Text(
-                    '${b['label']} (${isAr ? 'مكافأة معتمدة' : 'approved bonus'})',
-                  ),
+                  title: Text(bonusWords(b, isAr)),
                   secondary: Text(
                     formatAmount((b['amount'] as num?) ?? 0),
                     textDirection: TextDirection.ltr,
@@ -2042,11 +2256,19 @@ class _PayDialogState extends State<_PayDialog> {
                 label: Text(isAr ? 'تحويل' : 'Bank'),
               ),
               ButtonSegment(value: 'cash', label: Text(isAr ? 'نقد' : 'Cash')),
+              // «مقسّم» broke in two on a phone, «يبقى» said not what stays
+              // (29 Nov 2026, item 15)
               ButtonSegment(
                 value: 'split',
-                label: Text(isAr ? 'مقسّم' : 'Split'),
+                label: Text(isAr ? 'تحويل ونقد' : 'Bank + cash'),
               ),
-              ButtonSegment(value: 'keep', label: Text(isAr ? 'يبقى' : 'Keep')),
+              ButtonSegment(
+                value: 'keep',
+                label: Text(isAr ? 'يُؤجَّل' : 'Later'),
+                tooltip: isAr
+                    ? 'يبقى صافيه في ذمّته ويُصرف لاحقًا من صفحته'
+                    : 'Kept owed to him, paid later from his page',
+              ),
             ],
             selected: {?r.mode},
             onSelectionChanged: (s) =>
@@ -2137,7 +2359,7 @@ class _PayDialogState extends State<_PayDialog> {
                       setState(() => r.goldKarat = s.first),
                 ),
               SizedBox(
-                width: 200,
+                width: 260,
                 child: TextField(
                   key: ValueKey('payroll-pay-gold-$id'),
                   controller: r.gold,
@@ -2151,9 +2373,10 @@ class _PayDialogState extends State<_PayDialog> {
                     FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
                   ],
                   decoration: InputDecoration(
+                    // the label read whole (item 19: «يُخصم من سلفة الذهب (ج...»)
                     labelText: isAr
-                        ? 'يُخصم من سلفة الذهب (جم $karat)'
-                        : 'From his gold advance (g ${karat}k)',
+                        ? 'يُخصم ذهبًا: جرامات عيار $karat'
+                        : 'Gold taken: grams of ${karat}k',
                   ),
                 ),
               ),
@@ -2200,6 +2423,7 @@ class _PayDialogState extends State<_PayDialog> {
     );
     final plan = _plan;
     return AlertDialog(
+      insetPadding: _dialogInset(context),
       title: Text(isAr ? 'صرف المسير' : 'Pay the run'),
       content: SizedBox(
         width: 560,
@@ -2283,7 +2507,9 @@ class _PayDialogState extends State<_PayDialog> {
 
 // ── the payslip ─────────────────────────────────────────────────────────────
 
-class _PayslipDialog extends StatelessWidget {
+/// A line's payslip, read once -- and again on a failure, said in its words
+/// (29 Nov 2026, item 26: a raw error, and no way to try again).
+class _PayslipDialog extends StatefulWidget {
   const _PayslipDialog({
     required this.service,
     required this.lineId,
@@ -2294,124 +2520,161 @@ class _PayslipDialog extends StatelessWidget {
   final bool isAr;
 
   @override
-  Widget build(BuildContext context) {
+  State<_PayslipDialog> createState() => _PayslipDialogState();
+}
+
+class _PayslipDialogState extends State<_PayslipDialog> {
+  Map<String, dynamic>? _slip;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _error = null;
+      _slip = null;
+    });
+    try {
+      final slip = await widget.service.payslip(widget.lineId);
+      if (mounted) setState(() => _slip = slip);
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Widget _body(BuildContext context, Map<String, dynamic> slip) {
+    final isAr = widget.isAr;
     final theme = Theme.of(context);
+    final entry = slip['entry'] as Map<String, dynamic>;
+    final employee = slip['employee'] as Map<String, dynamic>;
+    final breakdown = slip['breakdown'] as Map<String, dynamic>?;
+    final earned = breakdown?['earned'] as Map<String, dynamic>? ?? const {};
+    Widget row(String label, Object? value, {bool strong = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          Text(
+            formatAmount((value as num?) ?? 0),
+            textDirection: TextDirection.ltr,
+            style:
+                (strong
+                        ? theme.textTheme.titleMedium
+                        : theme.textTheme.bodyMedium)
+                    ?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+          ),
+        ],
+      ),
+    );
+    // an allowance none earned is not a line of his payslip (item 11)
+    bool some(Object? v) => ((v as num?) ?? 0) != 0;
+    List<Map<String, dynamic>> lines(String key) =>
+        ((breakdown?[key] as List?) ?? const []).cast<Map<String, dynamic>>();
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            employee['name']?.toString() ?? '',
+            style: theme.textTheme.titleMedium,
+          ),
+          Text(
+            '${isAr ? 'شهر' : 'Month'} ${monthName(entry['month'] as int, isAr: isAr)} ${ltrIsolate('${entry['year']}')}',
+          ),
+          if (breakdown != null && breakdown['whole_month'] == false)
+            Text(
+              isAr
+                  ? '${ltrIsolate('${breakdown['days']}')} يومًا من ${ltrIsolate('${breakdown['divisor']}')}'
+                  : '${breakdown['days']} of ${breakdown['divisor']} days',
+            ),
+          const Divider(),
+          row(
+            isAr ? 'الأساسي' : 'Basic',
+            earned['basic'] ?? entry['basic_salary'],
+          ),
+          if (earned.isNotEmpty) ...[
+            if (some(earned['housing']))
+              row(isAr ? 'السكن' : 'Housing', earned['housing']),
+            if (some(earned['transport']))
+              row(isAr ? 'النقل' : 'Transport', earned['transport']),
+            if (some(earned['other_allowances']))
+              row(isAr ? 'بدلات أخرى' : 'Other', earned['other_allowances']),
+          ] else if (some(entry['allowances']))
+            row(isAr ? 'البدلات' : 'Allowances', entry['allowances']),
+          for (final a in lines('additions'))
+            row('+ ${a['label']}', a['amount']),
+          for (final b in lines('bonuses'))
+            row('+ ${bonusWords(b, isAr)}', b['amount']),
+          for (final d in lines('deductions'))
+            row('− ${d['label']}', d['amount']),
+          const Divider(),
+          row(isAr ? 'الصافي' : 'Net', entry['net_salary'], strong: true),
+          if (entry['voucher'] != null)
+            Text(
+              '${isAr ? 'سند الصرف' : 'Voucher'} ${ltrIsolate('${(entry['voucher'] as Map)['voucher_number']}')}',
+            ),
+          if (employee['payment_method'] == 'bank' && employee['iban'] != null)
+            Text(ltrIsolate('${employee['iban']}')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAr = widget.isAr;
+    final slip = _slip;
     return AlertDialog(
       title: Text(isAr ? 'قسيمة الراتب' : 'Payslip'),
       content: SizedBox(
         width: 420,
-        child: FutureBuilder<Map<String, dynamic>>(
-          future: service.payslip(lineId),
-          builder: (context, snap) {
-            if (snap.hasError) return Text(snap.error.toString());
-            if (!snap.hasData) return const LinearProgressIndicator();
-            final slip = snap.data!;
-            final entry = slip['entry'] as Map<String, dynamic>;
-            final employee = slip['employee'] as Map<String, dynamic>;
-            final breakdown = slip['breakdown'] as Map<String, dynamic>?;
-            final earned =
-                breakdown?['earned'] as Map<String, dynamic>? ?? const {};
-            Widget row(String label, Object? value, {bool strong = false}) =>
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(label)),
-                      Text(
-                        formatAmount((value as num?) ?? 0),
-                        textDirection: TextDirection.ltr,
-                        style:
-                            (strong
-                                    ? theme.textTheme.titleMedium
-                                    : theme.textTheme.bodyMedium)
-                                ?.copyWith(
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                      ),
-                    ],
-                  ),
-                );
-            List<Map<String, dynamic>> lines(String key) =>
-                ((breakdown?[key] as List?) ?? const [])
-                    .cast<Map<String, dynamic>>();
-            return SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: _error != null
+            ? Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    employee['name']?.toString() ?? '',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  Text(
-                    '${isAr ? 'شهر' : 'Month'} ${ltrIsolate('${entry['month']}/${entry['year']}')}',
-                  ),
-                  if (breakdown != null && breakdown['whole_month'] == false)
-                    Text(
-                      isAr
-                          ? '${ltrIsolate('${breakdown['days']}')} يومًا من ${ltrIsolate('${breakdown['divisor']}')}'
-                          : '${breakdown['days']} of ${breakdown['divisor']} days',
+                    AppFeedback.messageOf(_error!),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppSemanticColors.of(context).blocked.fg,
                     ),
-                  const Divider(),
-                  row(
-                    isAr ? 'الأساسي' : 'Basic',
-                    earned['basic'] ?? entry['basic_salary'],
                   ),
-                  if (earned.isNotEmpty) ...[
-                    row(isAr ? 'السكن' : 'Housing', earned['housing']),
-                    row(isAr ? 'النقل' : 'Transport', earned['transport']),
-                    if (((earned['other_allowances'] as num?) ?? 0) > 0)
-                      row(
-                        isAr ? 'بدلات أخرى' : 'Other',
-                        earned['other_allowances'],
-                      ),
-                  ] else
-                    row(isAr ? 'البدلات' : 'Allowances', entry['allowances']),
-                  for (final a in lines('additions'))
-                    row('+ ${a['label']}', a['amount']),
-                  for (final b in lines('bonuses'))
-                    row(
-                      '+ ${b['label']} (${isAr ? 'مكافأة' : 'bonus'})',
-                      b['amount'],
-                    ),
-                  for (final d in lines('deductions'))
-                    row('− ${d['label']}', d['amount']),
-                  const Divider(),
-                  row(
-                    isAr ? 'الصافي' : 'Net',
-                    entry['net_salary'],
-                    strong: true,
+                  const SizedBox(height: AppSpace.sm),
+                  OutlinedButton.icon(
+                    key: const ValueKey('payslip-retry'),
+                    onPressed: _load,
+                    icon: const Icon(Icons.refresh),
+                    label: Text(isAr ? 'إعادة المحاولة' : 'Try again'),
                   ),
-                  if (entry['voucher'] != null)
-                    Text(
-                      '${isAr ? 'سند الصرف' : 'Voucher'} ${ltrIsolate('${(entry['voucher'] as Map)['voucher_number']}')}',
-                    ),
-                  if (employee['payment_method'] == 'bank' &&
-                      employee['iban'] != null)
-                    Text(ltrIsolate('${employee['iban']}')),
                 ],
-              ),
-            );
-          },
-        ),
+              )
+            : slip == null
+            ? const LinearProgressIndicator()
+            : _body(context, slip),
       ),
       actions: [
-        // HR-UX ر3: the payslip on paper
+        // HR-UX ر3: the payslip on paper -- the one read, not read again
         TextButton.icon(
           key: const ValueKey('payslip-print'),
-          onPressed: () async {
-            try {
-              final slip = await service.payslip(lineId);
-              await Printing.layoutPdf(
-                name: 'payslip-$lineId',
-                onLayout: (_) => buildPayslipPdf(slip),
-              );
-            } catch (e) {
-              if (context.mounted) AppFeedback.error(context, e.toString());
-            }
-          },
+          onPressed: slip == null
+              ? null
+              : () async {
+                  try {
+                    await Printing.layoutPdf(
+                      name: 'payslip-${widget.lineId}',
+                      onLayout: (_) => buildPayslipPdf(slip),
+                    );
+                  } catch (e) {
+                    if (context.mounted) AppFeedback.error(context, e);
+                  }
+                },
           icon: const Icon(Icons.print_outlined),
           label: Text(isAr ? 'طباعة' : 'Print'),
         ),
