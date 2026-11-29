@@ -278,9 +278,14 @@ class PayrollRunScreen extends StatefulWidget {
     this.service,
     this.embedded = false,
     this.onChanged,
+    this.reads = 0,
   });
   final ApiService api;
   final int runId;
+
+  /// Inside «الرواتب»: its reads of the runs -- a new one, and the run is
+  /// read again (29 Nov 2026: it kept «مسودة» for a run approved elsewhere).
+  final int reads;
   final bool isArabic;
 
   /// For tests: a service that answers without a server.
@@ -304,6 +309,11 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
   Object? _error;
   bool _busy = false;
 
+  /// The run as last read, for a line's sheet open over the table: it shows
+  /// what was just saved on the line, not what it was opened with (29 Nov
+  /// 2026: the sheet kept 7,500 while the table behind it said 7,250).
+  final _live = ValueNotifier<PayrollRun?>(null);
+
   bool get _isAr => widget.isArabic;
 
   @override
@@ -312,11 +322,28 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
     _load();
   }
 
+  @override
+  void didUpdateWidget(covariant PayrollRunScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reads != widget.reads) _load();
+  }
+
+  @override
+  void dispose() {
+    _live.dispose();
+    super.dispose();
+  }
+
+  void _show(PayrollRun run) {
+    setState(() => _run = run);
+    _live.value = run;
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
     try {
       final run = await _service.getRun(widget.runId);
-      if (mounted) setState(() => _run = run);
+      if (mounted) _show(run);
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -328,7 +355,7 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
     try {
       final run = await action();
       if (!mounted) return;
-      setState(() => _run = run);
+      _show(run);
       widget.onChanged?.call();
       AppFeedback.success(context, done);
     } catch (e) {
@@ -414,26 +441,29 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
     );
   }
 
+  /// The dialog closes only once the server has taken the line; refused, it
+  /// stays with what was typed, the refusal said in it (29 Nov 2026: it
+  /// closed first, and a refusal lost every line typed).
   Future<void> _editLine(PayrollRun run, PayrollRunLine line) async {
-    final edited =
-        await showDialog<
-          (List<PayrollLabelledAmount>, List<PayrollLabelledAmount>, List<int>)
-        >(
-          context: context,
-          builder: (_) => _LineDialog(line: line, isAr: _isAr),
-        );
-    if (edited == null) return;
-    await _act(
-      () => _service.editLine(
-        run.summary.id,
-        line.id,
-        additions: edited.$1,
-        deductions: edited.$2,
-        keptBonuses: line.bonuses.isEmpty ? null : edited.$3,
-        notes: line.notes,
+    final saved = await showDialog<PayrollRun>(
+      context: context,
+      builder: (_) => _LineDialog(
+        line: line,
+        isAr: _isAr,
+        save: (additions, deductions, kept) => _service.editLine(
+          run.summary.id,
+          line.id,
+          additions: additions,
+          deductions: deductions,
+          keptBonuses: line.bonuses.isEmpty ? null : kept,
+          notes: line.notes,
+        ),
       ),
-      _isAr ? 'حُفظ السطر' : 'Saved',
     );
+    if (saved == null || !mounted) return;
+    _show(saved);
+    widget.onChanged?.call();
+    AppFeedback.success(context, _isAr ? 'حُفظ السطر' : 'Saved');
   }
 
   Future<void> _removeLine(PayrollRun run, PayrollRunLine line) async {
@@ -517,18 +547,27 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
       body = const AppLoadingView(summaryBlocks: 4, rows: 5);
     } else {
       final status = run.summary.status;
-      Widget card(PayrollRunLine line) => _LineCard(
-        line: line,
-        isAr: isAr,
-        onEdit: status == 'draft' ? () => _editLine(run, line) : null,
-        onRemove: status == 'draft' ? () => _removeLine(run, line) : null,
-        onEmployee: () => _employeeData(line.employeeId, line.employeeName),
-        onPayslip: () => showDialog<void>(
-          context: context,
-          builder: (_) =>
-              _PayslipDialog(service: _service, lineId: line.id, isAr: isAr),
-        ),
-      );
+      Widget card(PayrollRunLine line, {VoidCallback? beforeRemove}) =>
+          _LineCard(
+            line: line,
+            isAr: isAr,
+            onEdit: status == 'draft' ? () => _editLine(run, line) : null,
+            onRemove: status == 'draft'
+                ? () {
+                    beforeRemove?.call();
+                    _removeLine(run, line);
+                  }
+                : null,
+            onEmployee: () => _employeeData(line.employeeId, line.employeeName),
+            onPayslip: () => showDialog<void>(
+              context: context,
+              builder: (_) => _PayslipDialog(
+                service: _service,
+                lineId: line.id,
+                isAr: isAr,
+              ),
+            ),
+          );
       body = ListView(
         padding: const EdgeInsets.all(AppSpace.lg),
         children: [
@@ -559,12 +598,28 @@ class _PayrollRunScreenState extends State<PayrollRunScreen> {
                   ? _LinesTable(
                       lines: run.lines,
                       isAr: isAr,
-                      onOpen: (line) => showDialog<void>(
+                      onOpen: (opened) => showDialog<void>(
                         context: context,
-                        builder: (_) => Dialog(
+                        builder: (sheet) => Dialog(
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 560),
-                            child: SingleChildScrollView(child: card(line)),
+                            child: ValueListenableBuilder<PayrollRun?>(
+                              valueListenable: _live,
+                              builder: (_, live, _) {
+                                final line =
+                                    live?.lines
+                                        .where((l) => l.id == opened.id)
+                                        .firstOrNull ??
+                                    opened;
+                                return SingleChildScrollView(
+                                  child: card(
+                                    line,
+                                    beforeRemove: () =>
+                                        Navigator.of(sheet).pop(),
+                                  ),
+                                );
+                              },
+                            ),
                           ),
                         ),
                       ),
@@ -1258,15 +1313,52 @@ class _Row {
 }
 
 class _LineDialog extends StatefulWidget {
-  const _LineDialog({required this.line, required this.isAr});
+  const _LineDialog({
+    required this.line,
+    required this.isAr,
+    required this.save,
+  });
   final PayrollRunLine line;
   final bool isAr;
+
+  /// The line to the server: its run as the server returns it, or its
+  /// refusal thrown.
+  final Future<PayrollRun> Function(
+    List<PayrollLabelledAmount> additions,
+    List<PayrollLabelledAmount> deductions,
+    List<int> keptBonuses,
+  )
+  save;
 
   @override
   State<_LineDialog> createState() => _LineDialogState();
 }
 
 class _LineDialogState extends State<_LineDialog> {
+  bool _saving = false;
+
+  /// The server's refusal of the last save, in its words.
+  String? _refused;
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _refused = null;
+    });
+    try {
+      final run = await widget.save(
+        _read(_additions),
+        _read(_deductions),
+        _kept.toList(),
+      );
+      if (mounted) Navigator.pop(context, run);
+    } catch (e) {
+      if (mounted) setState(() => _refused = AppFeedback.messageOf(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   /// The bonuses kept on the line; one unticked is let go (PAYROLL-4).
   late final Set<int> _kept = {
     for (final b in widget.line.bonuses) b['bonus_id'] as int,
@@ -1441,22 +1533,29 @@ class _LineDialogState extends State<_LineDialog> {
                     textDirection: TextDirection.ltr,
                   ),
                 ),
+              if (_refused case final words?)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.md),
+                  child: Text(
+                    words,
+                    key: const ValueKey('payroll-line-refused'),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppSemanticColors.of(context).blocked.fg,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _saving ? null : () => Navigator.pop(context),
           child: Text(isAr ? 'إلغاء' : 'Cancel'),
         ),
         FilledButton(
           key: const ValueKey('payroll-line-save'),
-          onPressed: () => Navigator.pop(context, (
-            _read(_additions),
-            _read(_deductions),
-            _kept.toList(),
-          )),
+          onPressed: _saving ? null : _save,
           child: Text(isAr ? 'حفظ' : 'Save'),
         ),
       ],
@@ -1505,7 +1604,11 @@ class _PayRow {
 
   double get goldGrams => goldKarat == null ? 0 : _read(gold);
   double get goldOwed => line.goldAdvance[goldKarat] ?? 0;
-  bool get goldOver => goldGrams > goldOwed + 0.0005;
+
+  /// Grams typed beyond what he owes -- none typed is never beyond it, even
+  /// where his gold account is in credit (29 Nov 2026: صالح's −104.900 g with
+  /// an empty field read as «beyond», and the whole batch pay stopped).
+  bool get goldOver => goldGrams > 0 && goldGrams > goldOwed + 0.0005;
 
   /// The grams at the server's price per gram, as the server rounds it.
   double get goldAmount =>

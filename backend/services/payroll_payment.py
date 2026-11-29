@@ -50,9 +50,9 @@ def gold_rates(employee, day) -> dict:
     """Each karat he owes in gold: its closing price per gram on *day* (the
     office's, ADR-048 decision 5) -- what a gram of it is taken at."""
     from pricing.gold_price_service import get_main_karat
-    from services.payroll_advances import gold_balance
+    from services.payroll_advances import gold_owed
     from services.weight_position import office_prices
-    owed = gold_balance(employee)
+    owed = gold_owed(employee)
     if not owed:
         return {}
     price, _ = office_prices(day)(day)
@@ -63,7 +63,7 @@ def gold_rates(employee, day) -> dict:
 def gold_deduction_of(employee, asked, day) -> dict | None:
     """The grams asked of a karat he owes, at its closing price on *day*:
     {'karat', 'grams', 'price', 'amount'} -- or None, none asked."""
-    from services.payroll_advances import gold_balance
+    from services.payroll_advances import gold_owed
     if not asked:
         return None
     try:
@@ -74,7 +74,7 @@ def gold_deduction_of(employee, asked, day) -> dict | None:
         raise PayrollRefused('خصم سلفة الذهب لا يكون سالبًا')
     if grams == 0:
         return None
-    owed = gold_balance(employee).get(f'{karat}k', 0.0)
+    owed = gold_owed(employee).get(f'{karat}k', 0.0)
     if round(grams - owed, 3) > 0:
         raise PayrollRefused(f'خصم {grams:g} جم عيار {karat} يزيد على سلفة الذهب عليه ({owed:g} جم)',
                              'gold_beyond_owed')

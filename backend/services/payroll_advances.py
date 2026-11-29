@@ -41,7 +41,8 @@ def _rounded(value, label: str) -> float:
 
 
 def gold_balance(employee) -> dict:
-    """What gold he owes on his advance account, by karat, from the books --
+    """His gold advance account's balance, by karat, from the books -- owed
+    when above zero, held for him when below ([gold_owed] is what he owes);
     the weight its parallel (memo) account holds (the owner, 2 Nov 2026:
     «السلف الوزنية لم تُعتمد»: 18.64 g 21k for صالح on the 2 Nov copy)."""
     from models import Account
@@ -52,6 +53,13 @@ def gold_balance(employee) -> dict:
         return {}
     balance = live_balances_by_account_ids([memo_id]).get(memo_id, {})
     return {karat: round(grams, 3) for karat, grams in balance.items() if karat != 'cash' and round(grams, 3)}
+
+
+def gold_owed(employee) -> dict:
+    """The karats of [gold_balance] he owes -- a karat in credit is gold the
+    shop holds for him, nothing to take from his salary (29 Nov 2026: صالح's
+    −104.900 g 21k was offered as «owed» and stopped the whole batch pay)."""
+    return {karat: grams for karat, grams in gold_balance(employee).items() if grams > 0}
 
 
 def account_balance(employee) -> float:

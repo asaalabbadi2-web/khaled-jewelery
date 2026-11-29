@@ -82,6 +82,72 @@ class _Server extends PayrollService {
   Future<List<PayrollRunSummary>> listRuns() async => [];
 }
 
+/// November's run, changed where the hub does not see it: approved on its
+/// own page, or elsewhere.
+class _RunServer extends _Server {
+  String status = 'draft';
+  bool drafted = false;
+
+  Map<String, dynamic> get _json => {
+    'id': 15,
+    'month': 11,
+    'year': 2026,
+    'status': status,
+    'entries': <dynamic>[],
+    'totals': {'net_salary': status == 'draft' ? 45000.0 : 44750.0},
+  };
+
+  @override
+  Future<List<PayrollRunSummary>> listRuns() async =>
+      drafted ? [PayrollRunSummary.fromJson(_json)] : [];
+
+  @override
+  Future<PayrollRun> getRun(int id) async => PayrollRun.fromJson(_json);
+
+  @override
+  Future<(List<PayrollRunMonth>, ({int month, int year})?)> runMonths() async =>
+      (
+        [
+          PayrollRunMonth.fromJson({
+            'month': 11,
+            'year': 2026,
+            'state': 'open',
+            'current': true,
+          }),
+        ],
+        (month: 11, year: 2026),
+      );
+
+  @override
+  Future<PayrollRunPreview> previewRun({
+    required int month,
+    required int year,
+  }) async => PayrollRunPreview.fromJson({
+    ..._json,
+    'entries': [
+      {
+        'id': 1,
+        'employee_id': 15,
+        'basic_salary': 45000.0,
+        'allowances': 0.0,
+        'deductions': 0.0,
+        'net_salary': 45000.0,
+        'status': 'pending',
+        'employee': {'name': 'صالح', 'payment_method': 'bank'},
+        'breakdown': {'bonuses': <dynamic>[]},
+      },
+    ],
+    'left_out': <dynamic>[],
+    'will_not_pay': <dynamic>[],
+  });
+
+  @override
+  Future<PayrollRun> generate({required int month, required int year}) async {
+    drafted = true;
+    return PayrollRun.fromJson(_json);
+  }
+}
+
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 100));
@@ -169,4 +235,48 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('hr-employee-16')), findsOneWidget);
   });
+
+  testWidgets(
+    'الرواتب shows the month\'s run as it is now -- after it was drafted and '
+    'approved on its own page, and after the hub is refreshed (29 Nov 2026: '
+    'it kept «مسودة» and its approve button for a run approved and paid)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _RunServer();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: HrHubScreen(api: ApiService(), service: server),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('hr-tab-payroll')));
+      await _settle(tester);
+
+      // drafted from «مسير جديد», approved on its page, then back
+      await tester.tap(find.byKey(const ValueKey('hr-payroll-new-run')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('prepare-draft')));
+      await _settle(tester);
+      server.status = 'approved';
+      await tester.pageBack();
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('hr-payroll-run-15')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('payroll-run-approve')),
+        findsNothing,
+        reason: 'approved: no approve button',
+      );
+      expect(find.byKey(const ValueKey('payroll-run-pay')), findsOneWidget);
+
+      // paid elsewhere; the hub's refresh reads it again
+      server.status = 'paid';
+      await tester.tap(find.byTooltip('تحديث'));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('payroll-run-pay')), findsNothing);
+      expect(find.text('مصروف'), findsWidgets);
+    },
+  );
 }

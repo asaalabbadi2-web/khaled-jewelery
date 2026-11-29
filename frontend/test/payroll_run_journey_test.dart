@@ -24,6 +24,12 @@ class _Server extends PayrollService {
 
   /// PAY-GOLD: مسعد owes 10 g of 21k, a gram at 400 today (the server's).
   bool goldOwed = false;
+
+  /// مسعد's gold account in credit, as a server before 29 Nov 2026 sent it.
+  bool goldHeld = false;
+
+  /// The server's refusal of a line's edit, said in its words.
+  String? refuseEdit;
   (int?, int?)? paidFrom;
   int? added;
 
@@ -53,6 +59,10 @@ class _Server extends PayrollService {
     if (status == 'paid') 'voucher': {'voucher_number': 'PAY-2041-04-000$id'},
     if (goldOwed && id == 1 && status == 'approved') ...{
       'gold_advance': {'21k': 10.0},
+      'gold_rates': {'21k': 400.0},
+    },
+    if (goldHeld && id == 1 && status == 'approved') ...{
+      'gold_advance': {'21k': -104.9},
       'gold_rates': {'21k': 400.0},
     },
     'breakdown': {
@@ -116,6 +126,9 @@ class _Server extends PayrollService {
     List<int>? keptBonuses,
     String? notes,
   }) async {
+    if (refuseEdit case final words?) {
+      throw PayrollApiException(words, statusCode: 409);
+    }
     this.deductions = deductions.map((d) => d.toJson()).toList();
     return _run;
   }
@@ -548,6 +561,147 @@ void main() {
         cash: 0.0,
       ), reason: 'his net less the gold taken');
       expect(server.goldWith, {1: (karat: 21, grams: 4.0)});
+    },
+  );
+
+  testWidgets(
+    'a gold account in credit stops nobody\'s pay: an empty field is never '
+    'more than he owes (29 Nov 2026: صالح\'s −104.900 g kept «اصرف» grey)',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server()
+        ..status = 'approved'
+        ..goldHeld = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('payroll-run-pay')));
+      await _settle(tester);
+      await _choose(tester, 'payroll-pay-bank', 'بنك الرياض');
+      await _choose(tester, 'payroll-pay-cash', 'الصندوق');
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('payroll-pay-method-2')),
+          matching: find.text('نقد'),
+        ),
+      );
+      await _settle(tester);
+      expect(find.textContaining('يزيد على سلفة الذهب'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('payroll-pay-confirm')));
+      await _settle(tester);
+      expect(server.paidWith, {
+        1: (bank: 7000.0, cash: 0.0),
+        2: (bank: 0.0, cash: 7500.0),
+      });
+      expect(server.goldWith, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'on a wide screen a line\'s sheet shows what was just saved on it, not '
+    'what it was opened with (29 Nov 2026)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.text('مسعد'));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('payroll-line-edit-10')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('deduction-add')));
+      await _settle(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('deduction-label-0')),
+        'غياب يوم',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('deduction-amount-0')),
+        '200',
+      );
+      await tester.tap(find.byKey(const ValueKey('payroll-line-save')));
+      await _settle(tester);
+      final sheet = find.byKey(const ValueKey('payroll-line-10'));
+      expect(sheet, findsOneWidget, reason: 'the sheet stays open');
+      expect(
+        find.descendant(of: sheet, matching: find.textContaining('غياب يوم')),
+        findsOneWidget,
+        reason: 'the deduction just saved, on the sheet',
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('6,800.00')),
+        findsOneWidget,
+        reason: 'its net as the server says it now',
+      );
+    },
+  );
+
+  testWidgets(
+    'a refused edit keeps the dialog and what was typed in it, the refusal '
+    'said there (29 Nov 2026)',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server()
+        ..refuseEdit = 'خصم السلفة 50,000.00 يزيد على غير المجدول من سلفه';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LightTheme.theme,
+          home: PayrollRunScreen(api: ApiService(), runId: 9, service: server),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('payroll-line-edit-10')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('deduction-add')));
+      await _settle(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('deduction-label-0')),
+        'سلفة نوفمبر',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('deduction-amount-0')),
+        '50000',
+      );
+      await tester.tap(find.byKey(const ValueKey('payroll-line-save')));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('payroll-line-save')),
+        findsOneWidget,
+        reason: 'the dialog is still open',
+      );
+      expect(find.text('سلفة نوفمبر'), findsOneWidget, reason: 'kept');
+      expect(
+        find.byKey(const ValueKey('payroll-line-refused')),
+        findsOneWidget,
+        reason: 'the refusal said in the dialog',
+      );
+      expect(find.textContaining('غير المجدول من سلفه'), findsWidgets);
+
+      // put right, it saves and closes
+      server.refuseEdit = null;
+      await tester.enterText(
+        find.byKey(const ValueKey('deduction-amount-0')),
+        '500',
+      );
+      await tester.tap(find.byKey(const ValueKey('payroll-line-save')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('payroll-line-save')), findsNothing);
+      expect(server.deductions.single['amount'], 500.0);
     },
   );
 }

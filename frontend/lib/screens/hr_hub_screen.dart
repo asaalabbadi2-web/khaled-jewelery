@@ -952,10 +952,22 @@ class _PayrollTabState extends State<_PayrollTab> {
   List<PayrollRunSummary>? _runs;
   Object? _error;
 
+  /// Each read of the runs: the month's run under it is read again with them
+  /// (29 Nov 2026: it kept what it first read, «مسودة», through the hub's
+  /// refresh and back from its own page).
+  int _reads = 0;
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PayrollTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // the hub read again -- its refresh, or back from a page it opened
+    if (!identical(oldWidget.overview, widget.overview)) _load();
   }
 
   Future<void> _load() async {
@@ -965,6 +977,7 @@ class _PayrollTabState extends State<_PayrollTab> {
         setState(() {
           _error = null;
           _runs = runs;
+          _reads++;
         });
       }
     } catch (e) {
@@ -1102,10 +1115,9 @@ class _PayrollTabState extends State<_PayrollTab> {
                   isArabic: isAr,
                   service: widget.service,
                   embedded: true,
-                  onChanged: () {
-                    _load();
-                    widget.onChanged();
-                  },
+                  reads: _reads,
+                  // the hub reads again, and this tab with it
+                  onChanged: widget.onChanged,
                 ),
         ),
       ],

@@ -142,3 +142,28 @@ def test_the_weight_close_reads_it_as_a_sale_at_its_price(auth_headers, staff, g
     main = get_main_karat()
     assert lot.cash == round(4 * _rate(21), 2) and lot.grams == pytest.approx(4 * 21 / main, abs=1e-6)
     assert lot.price_at_sale == pytest.approx(_rate(main), abs=0.01)
+
+
+def test_gold_held_for_him_is_no_advance_to_take(auth_headers, staff, gold):
+    """His weight account in credit is gold the shop holds for him, not gold
+    he owes: the run offers none to take, and asks no price for it (29 Nov
+    2026: صالح's −104.900 g 21k was read as «owed» and the batch pay stopped)."""
+    from dual_system_helpers import create_dual_journal_entry
+    returned = JournalEntry(date=dt.datetime(2041, 3, 2, 10), description='ردّ ذهب يزيد على سلفته',
+                            entry_type='سند قبض', is_posted=True, posted_at=dt.datetime(2041, 3, 2, 10),
+                            posted_by='t', created_by='t')
+    db.session.add(returned)
+    db.session.flush()
+    create_dual_journal_entry(journal_entry_id=returned.id, account_id=gold['memo'], credit_21k=15.0,
+                              apply_golden_rule=False)
+    create_dual_journal_entry(journal_entry_id=returned.id, account_id=gold['returns'].memo_account_id,
+                              debit_21k=15.0, apply_golden_rule=False)
+    db.session.commit()                                    # a savepoint under the fence
+    run = _approved(auth_headers)
+    code, body = _call('get', f"/api/payroll/runs/{run['id']}", auth_headers)
+    row = _line(body, staff['full'])
+    assert (row['gold_advance'], row['gold_rates']) == ({}, {}), \
+        'he owes no gold: 5 g are held for him'
+    view = _line(run, staff['full'])
+    _, (code, body) = _pay(auth_headers, run, {'payroll_id': view['id'], 'gold_deduction': {'karat': 21, 'grams': 1}})
+    assert (code, body.get('code')) == (409, 'gold_beyond_owed'), body

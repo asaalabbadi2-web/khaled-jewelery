@@ -126,7 +126,12 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
         year: picked.year,
       );
       if (!mounted) return;
-      await Navigator.of(context).pushReplacement(
+      // its page over this one, and back past this one when it is left: who
+      // opened «مسير جديد» reads the run again then, not when it was drafted
+      // (29 Nov 2026: a replacement told the hub at the draft, and it kept
+      // showing «مسودة» for the run approved on its page)
+      final navigator = Navigator.of(context);
+      await navigator.push(
         MaterialPageRoute(
           builder: (_) => PayrollRunScreen(
             api: widget.api,
@@ -136,6 +141,7 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
           ),
         ),
       );
+      if (mounted) navigator.pop();
     } catch (e) {
       if (mounted) AppFeedback.error(context, e);
     } finally {
