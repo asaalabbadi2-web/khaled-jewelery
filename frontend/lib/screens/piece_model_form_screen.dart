@@ -362,8 +362,9 @@ class _PieceModelFormScreenState extends State<PieceModelFormScreen> {
         if (model != null) {
           _name.text = '${model['name'] ?? ''}';
           _code.text = '${model['supplier_code'] ?? ''}';
-          final wage = model['expected_wage_per_gram'];
-          _wage.text = wage == null ? '' : '$wage';
+          final wage = model['expected_wage_per_gram'] as num?;
+          // as it would be typed: 39, not 39.0
+          _wage.text = wage == null ? '' : (wage == wage.roundToDouble() ? '${wage.toInt()}' : '$wage');
           _stones = model['has_stones'] == true;
           _categoryId = (model['category'] as Map)['id'] as int;
           _sizeIds
@@ -606,6 +607,16 @@ class _PieceModelFormScreenState extends State<PieceModelFormScreen> {
                     _sizeIds.clear();
                   }),
         ),
+        // locked, it says why -- a field greyed with no word was a dead end (the owner's tour, 30 Nov 2026)
+        if ((_model?['pieces'] as int? ?? 0) > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xs),
+            child: Text(
+              'له قطع مسجَّلة: لا يتغيّر تصنيفه. لتصنيف آخر أنشئ موديلًا جديدًا.',
+              key: const Key('model-category-locked'),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
         const SizedBox(height: AppSpace.md),
         TextFormField(
           key: const Key('model-code'),
@@ -620,11 +631,18 @@ class _PieceModelFormScreenState extends State<PieceModelFormScreen> {
           textDirection: TextDirection.ltr,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: 'الأجرة المتوقّعة للجرام (اختياري)'),
+          validator: (v) {
+            final t = (v ?? '').trim();
+            if (t.isEmpty) return null;
+            final n = double.tryParse(t.replaceAll(',', '.'));
+            return n == null || n < 0 ? 'اكتب رقمًا، أو اتركها فارغة' : null;
+          },
         ),
         const SizedBox(height: AppSpace.xs),
         Text(
-          'أجرة القطعة من فاتورة المورد وحدها. هذه الأجرة للمقارنة: ينبّه الاستلام '
-          'إذا اختلفت الفاتورة عنها، وتعديلها لا يغيّر أجرة أي قطعة.',
+          'أجرة قطعة الاستلام من فاتورة المورد وحدها: هذه للمقارنة، ينبّه الاستلام إذا اختلفت الفاتورة عنها. '
+          'وفي ترميز المخزون الموجود تُعبَّأ منها أجرة القطعة في المحطة، وتُعدَّل هناك. '
+          'وتعديلها هنا لا يغيّر أجرة قطعة مسجَّلة.',
           key: const Key('model-wage-note'),
           style: theme.textTheme.bodySmall,
         ),
@@ -638,7 +656,13 @@ class _PieceModelFormScreenState extends State<PieceModelFormScreen> {
         ),
       ],
     );
-    return ListView(
+    // a width the eye follows on a wide screen; on a phone the name first, the photo after -- the
+    // name is asked, the photo is not (the owner's tour, 30 Nov 2026)
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 960),
+        child: ListView(
       padding: const EdgeInsets.all(AppSpace.lg),
       children: [
         LayoutBuilder(
@@ -653,7 +677,7 @@ class _PieceModelFormScreenState extends State<PieceModelFormScreen> {
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [photo, const SizedBox(height: AppSpace.lg), fields],
+                  children: [fields, const SizedBox(height: AppSpace.lg), photo],
                 ),
         ),
         const SizedBox(height: AppSpace.lg),
@@ -667,6 +691,8 @@ class _PieceModelFormScreenState extends State<PieceModelFormScreen> {
           ),
         ],
       ],
+    ),
+      ),
     );
   }
 
@@ -691,7 +717,24 @@ class _PieceModelFormScreenState extends State<PieceModelFormScreen> {
                 style: theme.textTheme.bodySmall,
               )
             else ...[
-              Text('من نظام «${system['name']}»', style: theme.textTheme.bodySmall),
+              Row(
+                children: [
+                  Expanded(child: Text('من نظام «${system['name']}»', style: theme.textTheme.bodySmall)),
+                  // all at once, and none again: a bangle comes in most of its sizes
+                  TextButton(
+                    key: const Key('model-sizes-all'),
+                    onPressed: () => setState(() {
+                      final all = {for (final s in system['sizes'] as List) (s as Map)['id'] as int};
+                      _sizeIds.containsAll(all) ? _sizeIds.removeAll(all) : _sizeIds.addAll(all);
+                    }),
+                    child: Text(_sizeIds.containsAll({
+                      for (final s in system['sizes'] as List) (s as Map)['id'] as int,
+                    })
+                        ? 'إلغاء الكل'
+                        : 'تحديد الكل'),
+                  ),
+                ],
+              ),
               const SizedBox(height: AppSpace.sm),
               Wrap(
                 spacing: AppSpace.sm,

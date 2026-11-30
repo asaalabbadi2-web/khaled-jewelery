@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api_service.dart';
+import '../theme/app_button_styles.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
@@ -169,6 +170,7 @@ class _SizeSystemsScreenState extends State<SizeSystemsScreen> {
               padding: const EdgeInsetsDirectional.only(end: AppSpace.sm),
               child: TextButton.icon(
                 key: const Key('size-system-new'),
+                style: appBarInk(context),
                 onPressed: _busy ? null : _newSystem,
                 icon: const Icon(Icons.add),
                 label: const Text('نظام جديد'),

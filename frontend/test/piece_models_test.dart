@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api_service.dart';
 import 'package:frontend/screens/piece_model_form_screen.dart';
 import 'package:frontend/screens/piece_models_screen.dart';
+import 'package:frontend/theme/app_theme.dart';
 import 'package:image/image.dart' as img;
 
 Uint8List _png(int w, int h) => Uint8List.fromList(img.encodePng(img.Image(width: w, height: h)));
@@ -44,6 +45,7 @@ class _FakeApi extends ApiService {
 
   final List<Map<String, dynamic>> models;
   final Map<String, dynamic>? model;
+  final asked = <String?>[];
   final created = <Map<String, dynamic>>[];
   final updated = <Map<String, dynamic>>[];
   final sent = <String>[];
@@ -83,8 +85,10 @@ class _FakeApi extends ApiService {
       ];
 
   @override
-  Future<List<Map<String, dynamic>>> getPieceModels({int? categoryId, String? q, bool includeInactive = false}) async =>
-      models;
+  Future<List<Map<String, dynamic>>> getPieceModels({int? categoryId, String? q, bool includeInactive = false}) async {
+    asked.add(q);
+    return models;
+  }
 
   @override
   Future<Map<String, dynamic>> getPieceModel(int id) async => model!;
@@ -132,7 +136,7 @@ void main() {
 
   testWidgets('a model card: its name, wage, pieces and sizes; a stopped one says so', (tester) async {
     await _pump(tester, PieceModelsScreen(api: _FakeApi(models: [_sun(), {..._sun(), 'id': 9, 'is_active': false}])));
-    expect(find.text('أجرة متوقّعة 39.0 للجرام · 9 قطعة'), findsNWidgets(2));
+    expect(find.text('أجرة متوقّعة 39.00 للجرام · 9 قطعة'), findsNWidgets(2), reason: 'a figure as money is written');
     expect(find.text('17'), findsNWidgets(2));
     expect(find.text('موقوف'), findsOneWidget);
   });
@@ -238,5 +242,76 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.read, [62]);
     expect(find.byType(Image), findsNWidgets(2));
+  });
+
+  // The owner, 30 Nov 2026: «ما رأيك ان تآخذ جولة في الموديلات واضافة موديل». Drawn light and dark at
+  // three widths -- what it found:
+  testWidgets('«موديل جديد» reads on the light bar: the bar\'s ink, not its gold', (tester) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: LightTheme.theme,
+      home: Directionality(textDirection: TextDirection.rtl, child: PieceModelsScreen(api: _FakeApi())),
+    ));
+    await tester.pumpAndSettle();
+    final button = tester.widget<TextButton>(find.byKey(const Key('models-new')));
+    expect(button.style?.foregroundColor?.resolve({}), LightTheme.theme.appBarTheme.foregroundColor);
+  });
+
+  testWidgets('searched as it is typed, no Enter needed', (tester) async {
+    final api = _FakeApi(models: [_sun()]);
+    await _pump(tester, PieceModelsScreen(api: api));
+    api.asked.clear();
+    await tester.enterText(find.byKey(const Key('models-search')), 'شمس');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(api.asked, ['شمس']);
+  });
+
+  testWidgets('the expected wage said: a comparison, and the station\'s figure for a batch\'s piece', (tester) async {
+    await _pump(tester, PieceModelFormScreen(api: _FakeApi(), categoryId: 3));
+    expect(tester.widget<Text>(find.byKey(const Key('model-wage-note'))).data, contains('المحطة'));
+    await tester.enterText(find.byKey(const Key('model-wage')), 'abc');
+    await tester.tap(find.byKey(const Key('model-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('اكتب رقمًا، أو اتركها فارغة'), findsOneWidget, reason: 'refused before it is sent');
+  });
+
+  testWidgets('its wage shown as written: 39, not 39.0', (tester) async {
+    await _pump(tester, PieceModelFormScreen(api: _FakeApi(model: _sun()), modelId: 7));
+    expect(tester.widget<TextFormField>(find.byKey(const Key('model-wage'))).controller!.text, '39');
+  });
+
+  testWidgets('a category locked by its pieces says why', (tester) async {
+    await _pump(tester, PieceModelFormScreen(api: _FakeApi(model: _sun()), modelId: 7));
+    expect(find.byKey(const Key('model-category-locked')), findsOneWidget);
+  });
+
+  testWidgets('all its category\'s sizes at once, and none again', (tester) async {
+    final api = _FakeApi();
+    await _pump(tester, PieceModelFormScreen(api: api, categoryId: 3));
+    await tester.tap(find.byKey(const Key('model-sizes-all')));
+    await tester.pumpAndSettle();
+    bool on(int id) => tester.widget<FilterChip>(find.byKey(Key('model-size-$id'))).selected;
+    expect([on(11), on(12), on(13)], [true, true, true]);
+    await tester.tap(find.byKey(const Key('model-sizes-all')));
+    await tester.pumpAndSettle();
+    expect([on(11), on(12), on(13)], [false, false, false]);
+  });
+
+  testWidgets('on a phone the name first, the photo after; on a wide screen a width the eye follows', (tester) async {
+    tester.view.physicalSize = const Size(390, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: Directionality(textDirection: TextDirection.rtl, child: PieceModelFormScreen(api: _FakeApi(), categoryId: 3)),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byKey(const Key('model-name'))).top,
+        lessThan(tester.getRect(find.byKey(const Key('model-photo'))).top));
+    tester.view.physicalSize = const Size(1600, 1000);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byKey(const Key('model-name'))).width, lessThanOrEqualTo(700));
   });
 }

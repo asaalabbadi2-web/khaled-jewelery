@@ -61,3 +61,9 @@ abstract final class AppButtonStyles {
     );
   }
 }
+
+/// A text or outlined button in an app bar: the bar's ink (the owner, 30 Nov 2026: «اضافة موديل في
+/// الوضع الفاتح غير ظاهره»). A text button's colour is the theme's primary -- the light bar's own
+/// gold -- so on the bar it was gold on gold. app_bar_actions_ink_test holds every bar to it.
+ButtonStyle appBarInk(BuildContext context) =>
+    TextButton.styleFrom(foregroundColor: Theme.of(context).appBarTheme.foregroundColor);

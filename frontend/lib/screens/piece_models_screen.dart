@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api_service.dart';
+import '../theme/app_button_styles.dart';
 import '../theme/app_tokens.dart';
+import '../utils/currency_utils.dart' show formatAmount;
 import '../widgets/app_state_views.dart';
 import 'model_stock_grid_screen.dart';
 import 'piece_model_form_screen.dart';
@@ -37,8 +41,17 @@ class _PieceModelsScreenState extends State<PieceModelsScreen> {
     _load();
   }
 
+  /// Searched as it is typed (the owner's tour, 30 Nov 2026): asked a moment after the last key.
+  Timer? _searchTimer;
+
+  void _searchTyped(String _) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(const Duration(milliseconds: 350), _load);
+  }
+
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -62,12 +75,13 @@ class _PieceModelsScreenState extends State<PieceModelsScreen> {
       final categoryId = _categoryId;
       if (categoryId != null) {
         final board = await widget.api.getModelsBoard(categoryId);
-        final text = _search.text.trim();
+        // as the server searches: the name or the supplier's code, letters' case aside
+        final text = _search.text.trim().toLowerCase();
         final models = [
           for (final m in board['models'] as List)
             if (text.isEmpty ||
-                '${(m as Map)['name']}'.contains(text) ||
-                '${m['supplier_code'] ?? ''}'.contains(text))
+                '${(m as Map)['name']}'.toLowerCase().contains(text) ||
+                '${m['supplier_code'] ?? ''}'.toLowerCase().contains(text))
               if (_stopped || m['is_active'] != false) Map<String, dynamic>.from(m),
         ];
         if (mounted) {
@@ -114,6 +128,7 @@ class _PieceModelsScreenState extends State<PieceModelsScreen> {
             padding: const EdgeInsetsDirectional.only(end: AppSpace.sm),
             child: TextButton.icon(
               key: const Key('models-new'),
+              style: appBarInk(context),
               onPressed: () => _open(),
               icon: const Icon(Icons.add),
               label: const Text('موديل جديد'),
@@ -140,6 +155,7 @@ class _PieceModelsScreenState extends State<PieceModelsScreen> {
                       hintText: 'اسم الموديل أو رمز المورد',
                       prefixIcon: Icon(Icons.search),
                     ),
+                    onChanged: _searchTyped,
                     onSubmitted: (_) => _load(),
                   ),
                 ),
@@ -420,7 +436,8 @@ class _ModelCard extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpace.xs),
                     Text(
-                      '${wage == null ? 'بلا أجرة متوقّعة' : 'أجرة متوقّعة $wage للجرام'} · ${model['pieces'] ?? 0} قطعة',
+                      '${wage == null ? 'بلا أجرة متوقّعة' : 'أجرة متوقّعة ${formatAmount((wage as num).toDouble())} للجرام'}'
+                      ' · ${model['pieces'] ?? 0} قطعة',
                       style: theme.textTheme.bodyMedium,
                     ),
                     const SizedBox(height: AppSpace.sm),

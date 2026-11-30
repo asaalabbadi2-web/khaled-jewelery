@@ -4423,6 +4423,7 @@ class _AddVoucherScreenState extends State<AddVoucherScreen> {
                 if (widget.existingVoucher == null)
                   TextButton.icon(
                     key: const Key('voucher-later'),
+                    style: appBarInk(context),
                     onPressed: _isSaving
                         ? null
                         : () async {

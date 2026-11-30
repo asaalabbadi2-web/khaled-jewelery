@@ -351,6 +351,7 @@ class _SafeBoxHeroDetailsScreenState extends State<SafeBoxHeroDetailsScreen> {
         title: Text(widget.isArabic ? 'تفاصيل الخزنة' : 'Safe Box Details'),
         actions: [
           TextButton(
+            style: appBarInk(context),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
