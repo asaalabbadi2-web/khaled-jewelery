@@ -3638,6 +3638,14 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
     if not invoice_type:
         return jsonify({'error': 'invoice_type or transaction_type is required'}), 400
 
+    # Each document its own kind of gold, said by its line (ADR-107 §2) --
+    # first: a piece in a scrap sale is refused for its kind, not its state.
+    from services.gold_kinds import KindRefused, refuse_kind_mixing
+    try:
+        refuse_kind_mixing(invoice_type, gold_type, data.get('items'))
+    except KindRefused as refused:
+        return jsonify({'error': refused.code, 'message': refused.message}), 400
+
     # A piece is sold once, by its weight, its wage known (ADR-087 R3.2) --
     # said first: a piece refused is refused for what it is.
     from services.pieces import PieceRefused, refuse_inline_items, refuse_piece_sales

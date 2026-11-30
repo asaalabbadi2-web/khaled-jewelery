@@ -32,7 +32,7 @@ def _moved_out(box, grams, karat=21):
 
 def _custody_emptied():
     """20 g of «كسر 21» bought into a location, then all of it moved out."""
-    box, scrap = _safe('custody'), _category()
+    box, scrap = _safe('custody'), _category(scrap=True)
     _stock(box, 20.0, scrap)
     _moved_out(box, 20.0)
     return box, scrap

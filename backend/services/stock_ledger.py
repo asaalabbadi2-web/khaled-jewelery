@@ -42,15 +42,71 @@ def _stock_safe_ids_by_account() -> dict:
             .filter(SafeBox.stock_location.isnot(None)).all()}
 
 
+def _karat_of(category):
+    from services.categories import latin
+    try:
+        return int(round(float(latin(category.karat or '').strip())))
+    except (TypeError, ValueError):
+        return None
+
+
+def _piece_on_account(item_id: int, account_id: int) -> float:
+    """A piece's grams on one account: its allocations on that account's counted lines."""
+    from accounting.balances import counted_line_filters
+    grams = (db.session.query(func.coalesce(func.sum(StockLineAllocation.grams), 0.0))
+             .join(JournalEntryLine, JournalEntryLine.id == StockLineAllocation.journal_entry_line_id)
+             .join(JournalEntry, JournalEntry.id == JournalEntryLine.journal_entry_id)
+             .filter(StockLineAllocation.item_id == int(item_id), JournalEntryLine.account_id == int(account_id),
+                     *counted_line_filters())
+             .scalar())
+    return round(float(grams or 0.0), 6)
+
+
+def _is_piece(item_id: int) -> bool:
+    """A coded piece -- not a catalogue item of before (I-), sold by its name with no place held."""
+    from services.pieces import is_piece
+    return is_piece(db.session.get(Item, int(item_id)))
+
+
+def kind_of(category) -> str:
+    """Gold is worked or scrap by its category (ADR-107)."""
+    return 'scrap' if category.is_scrap else 'worked'
+
+
+def _refuse_mixing(line, safe: SafeBox, karat: int, category_id: int, grams: float, item_id) -> None:
+    """ADR-107 §1: a category of its place's kind, of its own karat; a piece out only from where it is.
+    A mixed balance of before moves toward nothing only (as a group account, ADR-095)."""
+    from models import COST_POOL_OF_LOCATION, Category
+    category = db.session.get(Category, int(category_id))
+    if category is None:
+        raise StockAllocationError(f'التصنيف {category_id} غير موجود')
+    own = _karat_of(category)
+    if own is not None and own != int(karat):
+        raise StockAllocationError(f'«{category.name}» عيار {own}: لا يوزَّع عليه ذهب عيار {karat}')
+    pool = COST_POOL_OF_LOCATION.get(safe.stock_location)
+    if pool is not None and kind_of(category) != pool:
+        held = category_held(safe, karat, category.id)
+        if not (held * grams < 0 and abs(grams) <= abs(held) + TOLERANCE):
+            words = 'كسر' if pool == 'scrap' else 'مشغول'
+            raise StockAllocationError(f'«{safe.name}» تحمل ذهبًا {words}: لا يوزَّع فيها على «{category.name}»')
+    if item_id is not None and grams < 0 and _is_piece(item_id):
+        here = _piece_on_account(item_id, line.account_id)
+        if here + grams < -TOLERANCE:
+            raise StockAllocationError(f'القطعة {item_id} ليست في «{safe.name}»: لا تخرج منها')
+
+
 def allocate(line, karat: int, category_id: int, grams: float, *, now, item_id=None, by=None):
     """Allocate grams of a stock line's karat to a category -- or refuse."""
-    if int(line.account_id) not in _stock_safe_ids_by_account():
+    safes = _stock_safe_ids_by_account()
+    if int(line.account_id) not in safes:
         raise StockAllocationError(f'السطر {line.id} ليس على خزينة مخزون')
     net = line_grams(line, int(karat))
     if abs(net) <= TOLERANCE:
         raise StockAllocationError(f'السطر {line.id} لا يحمل عيار {karat}')
     if grams * net < 0:
         raise StockAllocationError(f'التوزيع بعكس إشارة السطر {line.id}')
+    _refuse_mixing(line, db.session.get(SafeBox, safes[int(line.account_id)]), int(karat), category_id, grams,
+                   item_id)
     taken = float(db.session.query(func.coalesce(func.sum(StockLineAllocation.grams), 0.0))
                   .filter(StockLineAllocation.journal_entry_line_id == line.id,
                           StockLineAllocation.karat == int(karat)).scalar() or 0.0)
@@ -98,9 +154,37 @@ def allocate_invoice(invoice: Invoice, *, now, by=None) -> list:
 
     written = []
     for karat, items in by_karat.items():
-        written += spread(lines, karat, items, now=now, by=by,
+        written += spread(lines, karat, _scrap_as_far_as_held(lines, karat, items, safes), now=now, by=by,
                           what=f'أوزان أصناف الفاتورة {invoice.id}')
     return written
+
+
+def _scrap_as_far_as_held(lines, karat: int, parts, safes: dict) -> list:
+    """Scrap leaving a scrap holder takes its scrap category as far as the holder holds it, the rest
+    unclassified -- one rule for all gold out of the scrap (ADR-107 §2a; the owner, 10 Nov 2026 for
+    a voucher, 30 Nov 2026 for a scrap sale and a scrap purchase's return). Parts kept as they are
+    when the karat's lines do not all take gold out of the scrap pool."""
+    from models import COST_POOL_OF_LOCATION, Category
+    carrying = [l for l in lines if abs(line_grams(l, karat)) > TOLERANCE]
+    boxes = {safes[int(l.account_id)] for l in carrying}
+    if not carrying or any(line_grams(l, karat) > 0 for l in carrying):
+        return parts
+    holders = [db.session.get(SafeBox, box_id) for box_id in boxes]
+    if any(COST_POOL_OF_LOCATION.get(h.stock_location) != 'scrap' for h in holders):
+        return parts
+    room, kept = {}, []
+    for category_id, item_id, grams in parts:
+        category = db.session.get(Category, int(category_id)) if category_id is not None else None
+        if category is None or not category.is_scrap or item_id is not None:
+            kept.append((category_id, item_id, grams))
+            continue
+        if category_id not in room:
+            room[category_id] = max(sum(category_held(h, karat, category_id) for h in holders), 0.0)
+        take = min(grams, room[category_id])
+        room[category_id] -= take
+        if take > TOLERANCE:
+            kept.append((category_id, None, round(take, 6)))
+    return kept
 
 
 def spread(lines, karat: int, parts, *, now, by=None, what: str) -> list:

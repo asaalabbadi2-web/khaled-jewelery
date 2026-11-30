@@ -175,6 +175,24 @@ class InventoryCountService:
 
     # ── Record ────────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _refuse_other_kind(safe_box_id: int, category_id: int, karat) -> None:
+        """A count line of a category not of its place's kind or karat -- ValueError, said at the
+        count: its approval would be refused by the stock's law (ADR-107 §1) with nothing written."""
+        from models import COST_POOL_OF_LOCATION, Category, SafeBox, db
+        from services.stock_ledger import _karat_of, kind_of
+        category = db.session.get(Category, category_id)
+        if category is None:
+            raise ValueError('التصنيف غير موجود')
+        own = _karat_of(category)
+        if own is not None and own != int(round(float(karat))):
+            raise ValueError(f'«{category.name}» عيار {own}، لا {float(karat):g}')
+        box = db.session.get(SafeBox, safe_box_id)
+        pool = COST_POOL_OF_LOCATION.get(getattr(box, 'stock_location', None))
+        if pool is not None and kind_of(category) != pool:
+            words = 'كسر' if pool == 'scrap' else 'مشغول'
+            raise ValueError(f'«{box.name}» تحمل ذهبًا {words}: لا يُعدّ فيها «{category.name}»')
+
     @classmethod
     def record_count(cls, session, category_id, karat: float, counted_weight: float, counted_by: str = '',
                      *, now, safe_box_id=None) -> 'InventoryCountLine':
@@ -193,6 +211,8 @@ class InventoryCountService:
         classifying = (session.session_type or 'periodic') == CLASSIFY
         if classifying and category_id is None:
             raise ValueError('في جرد التصنيف يُؤخذ «بلا تصنيف» تلقائيًا: زِن التصنيف وحده')
+        if category_id is not None:
+            cls._refuse_other_kind(int(safe_box_id), int(category_id), karat)
         weight = float(counted_weight)
         if weight < 0:
             raise ValueError('الوزن المعدود لا يكون سالبًا')

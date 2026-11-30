@@ -78,12 +78,13 @@ def test_a_piece_named_moves_with_its_category(auth_headers):
 
 
 def test_by_its_number_alone_too_and_with_more_gold_than_its_pieces(auth_headers):
-    showroom, custody = _safe('showroom'), _safe('custody')
+    # a piece is moved between places of worked gold only (ADR-107 §3): the branch's showroom
+    showroom, branch = _safe('showroom'), _safe('showroom', 'معرض الفرع')
     category = _bangles()
     a, = _pieces(showroom, category, 14.37)
-    r = _transfer(auth_headers, showroom, custody, 20.0, [str(int(a.item_code[3:]))])   # its number alone, as typed
+    r = _transfer(auth_headers, showroom, branch, 20.0, [str(int(a.item_code[3:]))])   # its number alone, as typed
     assert r.status_code == 201, r.get_data(as_text=True)[:400]
-    assert piece_location(a).id == custody.id
+    assert piece_location(a).id == branch.id
 
 
 @pytest.mark.parametrize('case', ['elsewhere', 'lighter', 'twice', 'unknown', 'sold'])

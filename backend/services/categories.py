@@ -9,8 +9,8 @@ karat for customer scrap purchases; what is used is stopped, never deleted.
   ValueError -- Latin digits, a known karat, the name ending in it.
 - group_name(name, karat): the name without its karat (and «عيار»).
 - is_used(category): invoice lines, items or stock allocations point at it.
-- assign_scrap_categories(invoice): a customer scrap purchase's lines without
-  a category get their karat's scrap category.
+- assign_scrap_categories(invoice): a scrap document's lines without a
+  category get their karat's scrap category (ADR-045 B; ADR-107 §2a).
 """
 from __future__ import annotations
 
@@ -71,11 +71,20 @@ def scrap_category(karat):
     return Category.query.filter_by(is_scrap=True, karat=k).filter(Category.is_active.isnot(False)).first()
 
 
+def is_scrap_document(invoice) -> bool:
+    """A document of scrap gold: a customer's scrap purchase and its return, a scrap sale and its
+    return (ADR-107 §2a) -- its lines are its karat's scrap."""
+    kind = (invoice.invoice_type or '').strip()
+    scrap = str(getattr(invoice, 'gold_type', '') or '').strip().lower() == 'scrap'
+    return kind == CUSTOMER_SCRAP_PURCHASE or (scrap and kind in ('مرتجع شراء', 'بيع', 'مرتجع بيع'))
+
+
 def assign_scrap_categories(invoice) -> int:
-    """A customer scrap purchase's lines without a category get their karat's
-    scrap category; the number given. Any other invoice is left as it is."""
+    """A scrap document's lines without a category get their karat's scrap
+    category -- the seller chooses none (ADR-107 §2a); the number given. Any
+    other invoice is left as it is."""
     from models import InvoiceItem, db
-    if (invoice.invoice_type or '').strip() != CUSTOMER_SCRAP_PURCHASE:
+    if not is_scrap_document(invoice):
         return 0
     given = 0
     for line in InvoiceItem.query.filter_by(invoice_id=invoice.id, category_id=None).all():

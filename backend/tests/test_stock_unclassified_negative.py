@@ -24,7 +24,7 @@ def _facts(box):
 
 def test_a_category_left_behind_is_reported(app):
     box = _safe('custody')
-    _stock(box, 20.0, _category())
+    _stock(box, 20.0, _category(scrap=True))       # a custody holds scrap (ADR-107)
     _moved_out(box, 20.0)
     facts = _facts(box)
     assert [(f.subject_key, f.metric) for f in facts] == [(f'safe_box:{box.id}:21k', -20.0)]
@@ -40,7 +40,7 @@ def test_a_karat_itself_below_zero_says_so(app):
 
 def test_a_location_whose_split_holds_is_not(app):
     box = _safe('custody')
-    _stock(box, 20.0, _category())
+    _stock(box, 20.0, _category(scrap=True))       # a custody holds scrap (ADR-107)
     _stock(box, 5.0)               # unclassified, positive
     _moved_out(box, 5.0)           # out of the unclassified: zero, not below
     assert _facts(box) == []

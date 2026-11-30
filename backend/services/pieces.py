@@ -938,9 +938,11 @@ def open_coding(*, safe_box_id, category_id, weight, note=None, by: str, now) ->
         category = db.session.get(Category, int(category_id))
     except (TypeError, ValueError):
         safe = category = None
-    # an office's deposit is its gold held for it, not ours to code (ADR-052)
-    if safe is None or getattr(safe, 'stock_location', None) in (None, '', 'deposit'):
-        raise PieceRefused('coding_location_invalid', 'اختر خزينة مخزون')
+    # a piece is worked gold, coded where worked gold is held (ADR-107 §3): not the scrap, a
+    # custody (it holds scrap), nor an office's deposit (its gold held for it, ADR-052)
+    from models import COST_POOL_OF_LOCATION
+    if safe is None or COST_POOL_OF_LOCATION.get(getattr(safe, 'stock_location', None)) != 'worked':
+        raise PieceRefused('coding_location_invalid', 'اختر خزينة ذهب مشغول: المعروض')
     if category is None or category.is_active is False or (category.tracking or 'weight') != 'piece':
         raise PieceRefused('piece_category_by_weight', 'التصنيف غير موجود أو موقوف أو يُتابَع بالوزن')
     karat = int(round(float(category.karat or 0)))
@@ -1136,8 +1138,8 @@ def pieces_grams_at(safe_box: SafeBox, karat: int) -> float:
 
 def refuse_piece_transfer(from_safe: SafeBox, to_safe: SafeBox, refs, weights: dict, held: dict = None) -> list:
     """The pieces a transfer names -- or PieceRefused: each a piece, named
-    once, in the stock and in the source; into a stock location that is not
-    an office's deposit; each karat's weight at least its pieces'. And what
+    once, in the stock and in the source; into a place of worked gold (ADR-107
+    §3) -- not a custody, the scrap, nor an office's deposit; each karat's weight at least its pieces'. And what
     stays in the source of a karat (*held*, its balance, less what moves)
     covers the pieces left there: pieces moved unnamed would stay «in» a
     location their gold has left."""
@@ -1156,8 +1158,10 @@ def refuse_piece_transfer(from_safe: SafeBox, to_safe: SafeBox, refs, weights: d
             raise PieceRefused('piece_not_here', f'القطعة {piece.item_code} ليست في «{from_safe.name}»'
                                                  + (f' بل في «{where.name}»' if where is not None else ''))
         pieces.append(piece)
-    if pieces and getattr(to_safe, 'stock_location', None) in (None, '', 'deposit'):
-        raise PieceRefused('piece_destination_invalid', 'القطعة تُنقل إلى خزينة مخزون، لا إلى وديعة مكتب')
+    from models import COST_POOL_OF_LOCATION
+    if pieces and COST_POOL_OF_LOCATION.get(getattr(to_safe, 'stock_location', None)) != 'worked':
+        raise PieceRefused('piece_destination_invalid',
+                           'القطعة ذهب مشغول: تُنقل إلى المعروض أو الصائغ أو قيد النقل، لا إلى عهدة ولا كسر ولا وديعة')
     by_karat = {}
     for piece in pieces:
         k = int(round(float(piece.karat)))

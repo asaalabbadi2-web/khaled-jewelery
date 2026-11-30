@@ -82,8 +82,9 @@ def _safe(location='showroom'):
     return box
 
 
-def _category():
-    c = Category(name=f'تصنيف {_uid()}', karat='21')
+def _category(*, scrap=False):
+    """A category of 21 -- worked, or scrap: a place holds its own kind only (ADR-107)."""
+    c = Category(name=f'تصنيف {_uid()}', karat='21', is_scrap=scrap)
     db.session.add(c)
     db.session.flush()
     return c

@@ -137,13 +137,29 @@ def test_the_allocation_laws(app, books, pools_on):
         spread(_hand_entry(5.0), [], now=NOW, what='بلا أصناف')                     # no item to lay it on
 
 
+def _worked_held_before(box, grams, category):
+    """Worked grams allocated on a deposit as data of before ADR-107 -- the law refuses writing
+    them now, the pool must still not count them."""
+    from models import JournalEntry, JournalEntryLine, StockLineAllocation
+    je = JournalEntry(entry_number=f'JE-D-{uuid.uuid4().hex[:8]}', date=datetime(2026, 12, 1), description='رصيد',
+                      entry_type='عادي', is_posted=True, is_draft=False, created_by='t')
+    db.session.add(je)
+    db.session.flush()
+    line = JournalEntryLine(journal_entry_id=je.id, account_id=box.account_id, description='رصيد', debit_21k=grams)
+    db.session.add(line)
+    db.session.flush()
+    db.session.add(StockLineAllocation(journal_entry_line_id=line.id, karat=21, category_id=category.id,
+                                       grams=grams, created_by='before', created_at=NOW))
+    db.session.flush()
+
+
 def test_a_pool_is_its_riyals_here_and_its_grams_in_the_stock(app, books, pools_on):
     from tests.test_stock_count import _safe, _stock
     _settings('inventory')
     bangles = _category()
     showroom, deposit = _safe('showroom'), _safe('deposit')
     _stock(showroom, 40.0, bangles)
-    _stock(deposit, 7.0, bangles)                 # an office's deposit is not ours to sell
+    _worked_held_before(deposit, 7.0, bangles)    # an office's deposit is not ours to sell
     spread(_hand_entry(800.0), [(21, bangles.id, None, 1.0)], now=NOW, what='تجربة')
     assert pools()[(21, bangles.id)] == {'riyals': 800.0, 'grams': 40.0}, '20 a gram'
 
