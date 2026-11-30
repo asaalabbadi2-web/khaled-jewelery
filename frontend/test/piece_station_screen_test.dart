@@ -299,6 +299,36 @@ void main() {
     expect(api.sent.single.containsKey('wage'), isFalse);
   });
 
+  // the owner, 29 Nov 2026: pieces of one fixed weight -- bars -- coded one after another, the weight
+  // typed once: «تثبيت الوزن» keeps it for the next piece, until it is changed or let go
+  testWidgets('«تثبيت الوزن»: the weight kept for the next piece, Enter codes it again; let go, cleared',
+      (tester) async {
+    final api = _Api();
+    await _open(tester, api);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '10');
+    await tester.tap(find.byKey(const Key('piece-weight-keep')));
+    await tester.pumpAndSettle();
+    expect(find.text('ثابت لكل قطعة حتى تغيّره'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('piece-register')));
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(find.byKey(const Key('piece-weight')));
+    expect(field.controller!.text, '10', reason: 'kept for the next piece');
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(field.controller!.selection, const TextSelection(baseOffset: 0, extentOffset: 2),
+        reason: 'a weight typed replaces it at once');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(api.sent.map((b) => b['weight']), [10, 10]);
+    expect(api.sent[0]['request_key'], isNot(api.sent[1]['request_key']), reason: 'two pieces, two keys');
+    await tester.tap(find.byKey(const Key('piece-weight-keep')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('piece-register')));
+    await tester.pumpAndSettle();
+    expect(api.sent.length, 3);
+    expect(tester.widget<TextField>(find.byKey(const Key('piece-weight'))).controller!.text, isEmpty,
+        reason: 'let go: each piece its own weight again');
+  });
+
   testWidgets('the scale\'s drift left after the pieces: closed with its reason, the line done', (tester) async {
     final api = _Api()..restClosable = true;
     await _open(tester, api);

@@ -26,7 +26,7 @@ const _roles = {
 const _statuses = {
   'pending': ('معلّق', 'Pending'),
   'approved': ('معتمد', 'Approved'),
-  'paid': ('مصروف', 'Paid'),
+  'paid': ('صُرف', 'Paid'),
   'cancelled': ('ملغى', 'Cancelled'),
 };
 

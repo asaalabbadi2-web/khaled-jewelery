@@ -306,7 +306,6 @@ class _TabPills extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tones = AppSemanticColors.of(context);
     return Container(
       padding: const EdgeInsets.all(AppSpace.xs),
       decoration: BoxDecoration(
@@ -314,61 +313,97 @@ class _TabPills extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
-      child: AnimatedBuilder(
-        animation: controller,
-        builder: (context, _) => SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final (tab, label, key) in tabs)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: AppSpace.xs),
-                  child: Semantics(
-                    selected: controller.index == tab.index,
-                    button: true,
-                    child: InkWell(
-                      key: ValueKey(key),
-                      borderRadius: BorderRadius.circular(AppRadius.control),
-                      onTap: () => controller.animateTo(tab.index),
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 44),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpace.xl,
-                          vertical: AppSpace.sm,
-                        ),
-                        decoration: BoxDecoration(
-                          color: controller.index == tab.index
-                              ? tones.gold.container
-                              : null,
-                          borderRadius: BorderRadius.circular(
-                            AppRadius.control,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              label,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: controller.index == tab.index
-                                    ? FontWeight.w700
-                                    : FontWeight.w600,
-                                color: controller.index == tab.index
-                                    ? tones.gold.onContainer
-                                    : theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            if (tab == HrTab.followup && followupCount > 0) ...[
-                              const SizedBox(width: AppSpace.sm),
-                              _Count(followupCount),
-                            ],
-                          ],
-                        ),
+      // on a phone the four share the width: «الإعدادات» was off the edge,
+      // nothing saying the bar slides (29 Nov 2026, item 23)
+      child: LayoutBuilder(
+        builder: (context, box) => AnimatedBuilder(
+          animation: controller,
+          builder: (context, _) => box.maxWidth < 560
+              ? Row(
+                  children: [
+                    // each its label's share, the follow-up's count with it
+                    for (final (tab, label, key) in tabs)
+                      Expanded(
+                        flex:
+                            label.length +
+                            (tab == HrTab.followup && followupCount > 0
+                                ? 4
+                                : 0),
+                        child: _pill(context, tab, label, key, true),
                       ),
+                  ],
+                )
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final (tab, label, key) in tabs)
+                        _pill(context, tab, label, key, false),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(
+    BuildContext context,
+    HrTab tab,
+    String label,
+    String key,
+    bool compact,
+  ) {
+    final theme = Theme.of(context);
+    final tones = AppSemanticColors.of(context);
+    final chosen = controller.index == tab.index;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: AppSpace.xs),
+      child: Semantics(
+        selected: chosen,
+        button: true,
+        child: InkWell(
+          key: ValueKey(key),
+          borderRadius: BorderRadius.circular(AppRadius.control),
+          onTap: () => controller.animateTo(tab.index),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            alignment: compact ? Alignment.center : null,
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? AppSpace.xs : AppSpace.xl,
+              vertical: AppSpace.sm,
+            ),
+            decoration: BoxDecoration(
+              color: chosen ? tones.gold.container : null,
+              borderRadius: BorderRadius.circular(AppRadius.control),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    // a smaller size where the four share a phone's width
+                    style:
+                        (compact
+                                ? theme.textTheme.labelMedium
+                                : theme.textTheme.titleSmall)
+                            ?.copyWith(
+                      fontWeight: chosen ? FontWeight.w700 : FontWeight.w600,
+                      color: chosen
+                          ? tones.gold.onContainer
+                          : theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
-            ],
+                if (tab == HrTab.followup && followupCount > 0) ...[
+                  SizedBox(width: compact ? AppSpace.xs : AppSpace.sm),
+                  _Count(followupCount),
+                ],
+              ],
+            ),
           ),
         ),
       ),
@@ -495,7 +530,7 @@ class _EmployeesTabState extends State<_EmployeesTab> {
                   cost == null ? '—' : _money(cost['net']),
                   cost == null
                       ? (isAr ? 'لا مسير بعد' : 'No run yet')
-                      : '${isAr ? 'مسير ${monthName(cost['month'] as int)}' : monthName(cost['month'] as int, isAr: false)} · ${cost['paid'] == true ? (isAr ? 'مصروف' : 'paid') : (isAr ? 'معتمد' : 'approved')}',
+                      : '${isAr ? 'مسير ${monthName(cost['month'] as int)}' : monthName(cost['month'] as int, isAr: false)} · ${cost['paid'] == true ? (isAr ? 'صُرف' : 'paid') : (isAr ? 'معتمد' : 'approved')}',
                 ),
                 kpi(
                   isAr ? 'وثائق تنتهي قريبًا' : 'Documents ending',
@@ -789,7 +824,7 @@ class _EmployeesTable extends StatelessWidget {
                         const TextSpan(text: ' · '),
                         TextSpan(
                           text: switch (last['status']) {
-                            'paid' => isAr ? 'مصروف' : 'paid',
+                            'paid' => isAr ? 'صُرف' : 'paid',
                             'approved' => isAr ? 'معتمد' : 'approved',
                             _ => isAr ? 'مسودة' : 'draft',
                           },
@@ -952,10 +987,22 @@ class _PayrollTabState extends State<_PayrollTab> {
   List<PayrollRunSummary>? _runs;
   Object? _error;
 
+  /// Each read of the runs: the month's run under it is read again with them
+  /// (29 Nov 2026: it kept what it first read, «مسودة», through the hub's
+  /// refresh and back from its own page).
+  int _reads = 0;
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PayrollTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // the hub read again -- its refresh, or back from a page it opened
+    if (!identical(oldWidget.overview, widget.overview)) _load();
   }
 
   Future<void> _load() async {
@@ -965,6 +1012,7 @@ class _PayrollTabState extends State<_PayrollTab> {
         setState(() {
           _error = null;
           _runs = runs;
+          _reads++;
         });
       }
     } catch (e) {
@@ -1102,10 +1150,9 @@ class _PayrollTabState extends State<_PayrollTab> {
                   isArabic: isAr,
                   service: widget.service,
                   embedded: true,
-                  onChanged: () {
-                    _load();
-                    widget.onChanged();
-                  },
+                  reads: _reads,
+                  // the hub reads again, and this tab with it
+                  onChanged: widget.onChanged,
                 ),
         ),
       ],

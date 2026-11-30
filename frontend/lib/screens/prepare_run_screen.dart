@@ -45,6 +45,10 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
   ({int month, int year})? _picked;
   PayrollRunPreview? _preview;
   Object? _error;
+
+  /// The preview's failure, said with a way to read it again (29 Nov 2026,
+  /// item 25: a snack, then a skeleton for ever).
+  Object? _previewError;
   bool _busy = false;
 
   bool get _isAr => widget.isArabic;
@@ -73,7 +77,10 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
   Future<void> _see() async {
     final picked = _picked;
     if (picked == null) return;
-    setState(() => _preview = null);
+    setState(() {
+      _preview = null;
+      _previewError = null;
+    });
     try {
       final preview = await _service.previewRun(
         month: picked.month,
@@ -81,7 +88,7 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
       );
       if (mounted && _picked == picked) setState(() => _preview = preview);
     } catch (e) {
-      if (mounted) AppFeedback.error(context, e);
+      if (mounted && _picked == picked) setState(() => _previewError = e);
     }
   }
 
@@ -126,7 +133,12 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
         year: picked.year,
       );
       if (!mounted) return;
-      await Navigator.of(context).pushReplacement(
+      // its page over this one, and back past this one when it is left: who
+      // opened «مسير جديد» reads the run again then, not when it was drafted
+      // (29 Nov 2026: a replacement told the hub at the draft, and it kept
+      // showing «مسودة» for the run approved on its page)
+      final navigator = Navigator.of(context);
+      await navigator.push(
         MaterialPageRoute(
           builder: (_) => PayrollRunScreen(
             api: widget.api,
@@ -136,6 +148,7 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
           ),
         ),
       );
+      if (mounted) navigator.pop();
     } catch (e) {
       if (mounted) AppFeedback.error(context, e);
     } finally {
@@ -143,11 +156,58 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
     }
   }
 
+  /// The picked month, as the server listed it.
+  PayrollRunMonth? get _pickedMonth => _months
+      ?.where((m) => m.month == _picked?.month && m.year == _picked?.year)
+      .firstOrNull;
+
+  /// A month not over, or not begun: said, and its draft asked again -- its
+  /// accrual is dated its last day (the owner, 29 Nov 2026: «تنبيه مع تأكيد»).
+  String? get _notOver {
+    final m = _pickedMonth;
+    if (m == null || !(m.current || m.future)) return null;
+    final name = _monthLabel(m.month, m.year);
+    if (!_isAr) {
+      return m.future
+          ? '$name has not begun: its accrual is dated its last day'
+          : '$name is not over: its accrual is dated its last day';
+    }
+    return m.future
+        ? 'شهر $name لم يبدأ بعد: يُكتب قيد استحقاقه عند الاعتماد بتاريخ آخر يوم فيه، وما يقع فيه بعد الإنشاء من غياب أو تعيين لا يدخله إلا بالمراجعة'
+        : 'شهر $name لم ينتهِ بعد: يُكتب قيد استحقاقه عند الاعتماد بتاريخ آخر يوم فيه، وما يقع في باقيه من غياب أو تعيين لا يدخله إلا بالمراجعة';
+  }
+
+  Future<void> _askThenDraft() async {
+    final warning = _notOver;
+    if (warning != null) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(_isAr ? 'إنشاء مسودة لشهر لم ينتهِ' : 'Draft a month not over'),
+          content: Text(warning),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(_isAr ? 'رجوع' : 'Back'),
+            ),
+            FilledButton(
+              key: const ValueKey('prepare-early-confirm'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(_isAr ? 'أنشئها الآن' : 'Draft it now'),
+            ),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
+    await _draft();
+  }
+
   String _monthLabel(int month, int year) =>
       '${monthName(month, isAr: _isAr)} ${ltrIsolate('$year')}';
 
   String _stateWord(PayrollRunMonth m, bool offered) => switch (m.state) {
-    'paid' => _isAr ? 'مسيره مصروف' : 'Paid',
+    'paid' => _isAr ? 'صُرف مسيره' : 'Paid',
     'approved' => _isAr ? 'مسيره معتمد' : 'Approved',
     'draft' => _isAr ? 'مسودته قائمة' : 'Drafted',
     'entries' => _isAr ? 'سجلات قبل المسيرات' : 'Entered before the runs',
@@ -156,6 +216,8 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
           ? (_isAr ? 'أول شهر بلا مسير' : 'The first without a run')
           : m.current
           ? (_isAr ? 'الشهر الجاري' : 'This month')
+          : m.future
+          ? (_isAr ? 'لم يبدأ بعد' : 'Not begun')
           : (_isAr ? 'بلا مسير' : 'No run'),
   };
 
@@ -242,7 +304,6 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
   Widget _tile(String label, String value, {bool strong = false}) {
     final theme = Theme.of(context);
     return Container(
-      constraints: const BoxConstraints(minWidth: 180),
       padding: const EdgeInsets.all(AppSpace.md),
       decoration: BoxDecoration(
         color: strong
@@ -422,15 +483,24 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                         if (bonuses != 0) RecordField(_isAr ? 'المكافآت' : 'Bonuses', money(bonuses)),
                         if (l.deductions != 0) RecordField(_isAr ? 'الخصومات' : 'Deductions', money(l.deductions)),
                         RecordField(_isAr ? 'الصافي' : 'Net', money(l.net)),
+                        // his advance, seen before the draft (29 Nov 2026)
+                        if (l.advance case final advance?)
+                          RecordField(
+                            _isAr ? 'السلفة' : 'Advance',
+                            advanceWords(advance, _isAr),
+                          ),
                       ],
                     ),
                 ],
               ),
             )
           else
-          SingleChildScrollView(
+          // the card's width, not the table's own (29 Nov 2026, item 27)
+          LayoutBuilder(builder: (context, box) => SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: DataTable(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: box.maxWidth),
+              child: DataTable(
               // figures keep to their column's right edge under their titles,
               // as in the run's table: numeric's end edge is the left in Arabic
               columns: [
@@ -457,6 +527,14 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                                   color: tones.blocked.fg,
                                 ),
                               ),
+                            // his advance, seen before the draft (29 Nov 2026)
+                            if (l.advance case final advance?)
+                              Text(
+                                advanceWords(advance, _isAr),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: tones.warning.fg,
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -472,7 +550,8 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                   ),
               ],
             ),
-          ),
+            ),
+          )),
         ],
       ),
     );
@@ -505,16 +584,43 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                   ? 'كل شهر إلى اليوم له مسيره'
                   : 'Every month to now has its run',
             )
+          else if (p == null && _previewError != null)
+            AppErrorView(
+              title: isAr ? 'تعذّر عرض المسير قبل إنشائه' : 'Could not preview the run',
+              error: _previewError!,
+              onRetry: _see,
+            )
           else if (p == null)
             const AppLoadingView(summaryBlocks: 4, rows: 4)
           else ...[
+            if (_notOver case final warning?)
+              Card(
+                key: const ValueKey('prepare-not-over'),
+                color: AppSemanticColors.of(context).warning.container,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.lg),
+                  child: Text(
+                    warning,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: AppSemanticColors.of(context).warning.onContainer,
+                    ),
+                  ),
+                ),
+              ),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.lg),
-                child: Wrap(
+                // two to a row on a phone, four on a wide screen -- one to a
+                // row at half its width before (29 Nov 2026, item 24)
+                child: LayoutBuilder(builder: (context, box) {
+                  final columns = box.maxWidth >= 700 ? 4 : 2;
+                  final width =
+                      (box.maxWidth - AppSpace.md * (columns - 1)) / columns;
+                  return Wrap(
                   spacing: AppSpace.md,
                   runSpacing: AppSpace.md,
                   children: [
+                    for (final (n, tile) in [
                     _tile(
                       isAr ? 'يدخلون المسير' : 'In the run',
                       isAr
@@ -541,8 +647,15 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
                       ltrIsolate(formatAmount(p.run.totals['net_salary'] ?? 0)),
                       strong: true,
                     ),
+                    ].indexed)
+                      SizedBox(
+                        key: ValueKey('prepare-tile-$n'),
+                        width: width,
+                        child: tile,
+                      ),
                   ],
-                ),
+                );
+                }),
               ),
             ),
             _attention(p),
@@ -567,15 +680,25 @@ class _PrepareRunScreenState extends State<PrepareRunScreen> {
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.md),
-                child: FilledButton(
+                // a reading width on a wide screen (29 Nov 2026, item 27)
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
                   key: const ValueKey('prepare-draft'),
                   onPressed: _busy || _preview!.run.lines.isEmpty
                       ? null
-                      : _draft,
+                      : _askThenDraft,
                   child: Text(
                     isAr
                         ? 'أنشئ مسودة ${monthName(picked.month)}'
                         : 'Draft ${monthName(picked.month, isAr: false)}',
+                  ),
+                  ),
+                  ),
                   ),
                 ),
               ),

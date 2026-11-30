@@ -10,6 +10,8 @@ class PayrollRunSummary {
     required this.month,
     required this.year,
     required this.status,
+    this.netSalary,
+    this.lineCount,
   });
 
   final int id;
@@ -19,12 +21,18 @@ class PayrollRunSummary {
   /// draft, approved, paid, cancelled
   final String status;
 
+  /// The list's: its net and how many it pays -- the server's (29 Nov 2026).
+  final double? netSalary;
+  final int? lineCount;
+
   factory PayrollRunSummary.fromJson(Map<String, dynamic> json) =>
       PayrollRunSummary(
         id: json['id'] as int,
         month: json['month'] as int,
         year: json['year'] as int,
         status: json['status'] as String? ?? 'draft',
+        netSalary: json['net_salary'] == null ? null : _num(json['net_salary']),
+        lineCount: json['line_count'] as int?,
       );
 }
 
@@ -37,10 +45,15 @@ class PayrollLabelledAmount {
     this.amount, {
     this.kind,
     this.consent = false,
+    this.days,
   });
   final String label;
   final double amount;
   final String? kind;
+
+  /// An absence keyed in days (the owner, 29 Nov 2026: «بالأيام»): its
+  /// riyals are the server's.
+  final double? days;
 
   /// A keyed advance above the cap: with his consent (art. 92).
   final bool consent;
@@ -59,13 +72,16 @@ class PayrollLabelledAmount {
         _num(json['amount']),
         kind: json['kind'] as String?,
         consent: json['consent'] == true,
+        days: json['days'] == null ? null : _num(json['days']),
       );
 
+  /// Days said, no amount: the server reckons it.
   Map<String, dynamic> toJson() => {
     'label': label,
-    'amount': amount,
+    if (days == null) 'amount': amount,
     if (kind != null) 'kind': kind,
     if (consent) 'consent': true,
+    if (days case final d?) 'days': d,
   };
 }
 
@@ -98,6 +114,8 @@ class PayrollRunLine {
     this.keptOwed = 0,
     this.goldAdvance = const {},
     this.goldRates = const {},
+    this.advance,
+    this.dayValue,
   });
 
   final int id;
@@ -155,6 +173,15 @@ class PayrollRunLine {
   /// each at the closing price today -- the server's.
   final Map<String, double> goldAdvance;
   final Map<String, double> goldRates;
+
+  /// A draft line's: a day of his month -- its structure over the policy's
+  /// divisor, the server's -- said before an absence is keyed in days.
+  final double? dayValue;
+
+  /// A draft line's: what he owes on his advance account, what no plan holds
+  /// of it, and the cap on what is taken from his pay -- the server's; null,
+  /// he owes none (29 Nov 2026).
+  final PayrollAdvanceSaid? advance;
 
   factory PayrollRunLine.fromJson(Map<String, dynamic> json) {
     final employee = json['employee'] as Map<String, dynamic>? ?? const {};
@@ -229,6 +256,15 @@ class PayrollRunLine {
                 .entries)
           e.key: _num(e.value),
       },
+      dayValue: json['day_value'] == null ? null : _num(json['day_value']),
+      advance: switch (json['advance']) {
+        final Map<String, dynamic> said => PayrollAdvanceSaid(
+          balance: _num(said['balance']),
+          unplanned: _num(said['unplanned']),
+          cap: said['cap'] == null ? null : _num(said['cap']),
+        ),
+        _ => null,
+      },
     );
   }
 }
@@ -246,6 +282,25 @@ class PayrollLeftOut {
     json['name'] as String? ?? '',
     json['reason'] as String? ?? '',
   );
+}
+
+/// His advance as a draft line says it (the server's `advance`).
+class PayrollAdvanceSaid {
+  const PayrollAdvanceSaid({
+    required this.balance,
+    required this.unplanned,
+    required this.cap,
+  });
+
+  /// What he owes on his advance account.
+  final double balance;
+
+  /// What no active plan holds of it -- what a keyed advance may take.
+  final double unplanned;
+
+  /// The policy's cap on what is taken from his pay with his installments
+  /// (art. 92); null while the policy's ratio is not set.
+  final double? cap;
 }
 
 class PayrollRun {
@@ -312,6 +367,7 @@ class PayrollRunMonth {
     required this.state,
     this.runId,
     this.current = false,
+    this.future = false,
   });
 
   final int month;
@@ -320,7 +376,11 @@ class PayrollRunMonth {
   /// 'open', 'entries' (made one by one before the runs), or its run's status.
   final String state;
   final int? runId;
+
+  /// This month -- not over; and a month not begun -- the server's (the owner,
+  /// 29 Nov 2026: «تنبيه مع تأكيد» before either is drafted).
   final bool current;
+  final bool future;
 
   factory PayrollRunMonth.fromJson(Map<String, dynamic> json) =>
       PayrollRunMonth(
@@ -329,6 +389,7 @@ class PayrollRunMonth {
         state: json['state'] as String? ?? 'open',
         runId: json['run_id'] as int?,
         current: json['current'] == true,
+        future: json['future'] == true,
       );
 }
 

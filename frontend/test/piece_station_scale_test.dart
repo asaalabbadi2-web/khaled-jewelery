@@ -264,4 +264,29 @@ void main() {
     expect(words.size.height, lessThan(30), reason: 'one line');
     scale.dispose();
   });
+
+  // «تثبيت الوزن» (the owner, 29 Nov 2026, built in another session) meets the scale: a weight pinned is
+  // kept for the next piece -- the scale never writes over it, and the next pieces, not weighed, are the
+  // hand's.
+  testWidgets('a weight pinned: kept, never overwritten by the scale, the next pieces sent «مكتوب باليد»',
+      (tester) async {
+    final api = _Api();
+    final (link, scale) = await _scale();
+    await _open(tester, api, scale);
+    await _says(tester, link, 0);
+    await _says(tester, link, 12.34);
+    expect(_weight(tester), '12.34');
+    await tester.tap(find.byKey(const Key('piece-weight-keep')));
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect((api.sent.single['weight'], api.sent.single['weight_source']), (12.34, 'scale'));
+    await _says(tester, link, 0);
+    await _says(tester, link, 15.43);
+    expect(_weight(tester), '12.34', reason: 'pinned: the scale does not write over it');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect((api.sent.last['weight'], api.sent.last['weight_source']), (12.34, 'typed'));
+    scale.dispose();
+  });
 }

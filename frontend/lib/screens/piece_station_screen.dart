@@ -136,6 +136,11 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   /// 39.0 as «39», 12.5 as «12.5»: a figure as it would be typed.
   static String _plain(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
 
+  /// «تثبيت الوزن» (the owner, 29 Nov 2026): pieces of one fixed weight -- bars -- coded one after
+  /// another, the weight typed once. Kept for the next piece -- its stones and its wage with it, the
+  /// same piece again -- until it is changed or let go; a new line starts without it.
+  bool _keepWeight = false;
+
   // The model and the size (ADR-093 M2): the model chosen once for the line,
   // the size kept for the next piece; both optional.
   List<Map<String, dynamic>> _models = const [];
@@ -261,6 +266,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       _wageFrom = null;
       _stones.clear();
       _stonesOpen = false;
+      _keepWeight = false;
       _weighed = null;
       _model = null;
       _sizeId = null;
@@ -844,19 +850,26 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         _last = piece;
         _requestKey = null;
         _saving = false;
-        _weight.clear();
-        _scaleField.saved();
-        _stones.clear();
-        if (byPiece) {
-          _lastWage = _wage.text.trim();
-          _lastWhole = _wageWhole;
-        } else {
-          _wage.clear();
+        _scaleField.saved(); // a weight kept is not read for the next piece: the hand's
+        if (!_keepWeight) {
+          _weight.clear();
+          _stones.clear();
+          if (byPiece) {
+            _lastWage = _wage.text.trim();
+            _lastWhole = _wageWhole;
+          } else {
+            _wage.clear();
+          }
         }
         _weighed = null;
+        if (_keepWeight) {
+          // the next piece as this one: a weight typed replaces it at once, Enter codes it again
+          _weight.selection = TextSelection(baseOffset: 0, extentOffset: _weight.text.length);
+        }
       });
-      if (byPiece) _fillWage();
+      if (byPiece && !_keepWeight) _fillWage();
       _weightFocus.requestFocus();
+      if (_keepWeight) _askWeigh(); // its rest after it, read again
       // Its label: a job of its own -- printed now, or waiting (ADR-097 law 1).
       _labels.print(context, piece, run: _autoPrint);
     } on ApiException catch (e) {
@@ -1162,12 +1175,24 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       decoration: InputDecoration(
         labelText: 'وزن القطعة (جم)',
         labelStyle: theme.textTheme.bodyLarge,
-        helperText: switch (_weightSource) {
-          'scale' => 'من الميزان',
-          'typed' => 'مكتوب باليد',
-          _ => 'كما يقول الميزان',
-        },
-        suffixIcon: _weightSource == 'scale' ? const Icon(Icons.scale, size: 20) : null,
+        helperText: _keepWeight
+            ? 'ثابت لكل قطعة حتى تغيّره'
+            : switch (_weightSource) {
+                'scale' => 'من الميزان',
+                'typed' => 'مكتوب باليد',
+                _ => 'كما يقول الميزان',
+              },
+        suffixIcon: IconButton(
+          key: const Key('piece-weight-keep'),
+          tooltip: _keepWeight ? 'إلغاء تثبيت الوزن' : 'تثبيت الوزن للقطع التالية',
+          isSelected: _keepWeight,
+          icon: const Icon(Icons.push_pin_outlined),
+          selectedIcon: const Icon(Icons.push_pin),
+          onPressed: () {
+            setState(() => _keepWeight = !_keepWeight);
+            _weightFocus.requestFocus();
+          },
+        ),
       ),
       onChanged: (text) {
         // typed by hand -- or a scale's figure edited: the hand's

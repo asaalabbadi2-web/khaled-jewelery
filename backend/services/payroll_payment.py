@@ -50,9 +50,9 @@ def gold_rates(employee, day) -> dict:
     """Each karat he owes in gold: its closing price per gram on *day* (the
     office's, ADR-048 decision 5) -- what a gram of it is taken at."""
     from pricing.gold_price_service import get_main_karat
-    from services.payroll_advances import gold_balance
+    from services.payroll_advances import gold_owed
     from services.weight_position import office_prices
-    owed = gold_balance(employee)
+    owed = gold_owed(employee)
     if not owed:
         return {}
     price, _ = office_prices(day)(day)
@@ -63,7 +63,7 @@ def gold_rates(employee, day) -> dict:
 def gold_deduction_of(employee, asked, day) -> dict | None:
     """The grams asked of a karat he owes, at its closing price on *day*:
     {'karat', 'grams', 'price', 'amount'} -- or None, none asked."""
-    from services.payroll_advances import gold_balance
+    from services.payroll_advances import gold_owed
     if not asked:
         return None
     try:
@@ -74,7 +74,7 @@ def gold_deduction_of(employee, asked, day) -> dict | None:
         raise PayrollRefused('خصم سلفة الذهب لا يكون سالبًا')
     if grams == 0:
         return None
-    owed = gold_balance(employee).get(f'{karat}k', 0.0)
+    owed = gold_owed(employee).get(f'{karat}k', 0.0)
     if round(grams - owed, 3) > 0:
         raise PayrollRefused(f'خصم {grams:g} جم عيار {karat} يزيد على سلفة الذهب عليه ({owed:g} جم)',
                              'gold_beyond_owed')
@@ -91,6 +91,28 @@ def _mark_gold(entry, taken: dict | None) -> None:
     else:
         breakdown.pop('gold_deduction', None)
     entry.breakdown = json.dumps(breakdown, ensure_ascii=False)
+
+
+def _mark_paid_by(entry, ways: list[dict] | None) -> None:
+    """Each way his pay left by -- 'bank' or 'cash' (None: one account named
+    for the line), the account's name, the amount -- kept on his line for his
+    payslip; None, not paid by any (the owner, 29 Nov 2026: «ذكر طريقة الصرف
+    في القسيمة»)."""
+    breakdown = json.loads(entry.breakdown or '{}')
+    if ways:
+        breakdown['paid_by'] = ways
+    elif 'paid_by' not in breakdown:
+        return
+    else:
+        breakdown.pop('paid_by')
+    entry.breakdown = json.dumps(breakdown, ensure_ascii=False)
+
+
+def _safe_name(account) -> str:
+    """The name the pay dialog offered the account by -- its safe's -- else its own."""
+    from models import SafeBox
+    safe = SafeBox.query.filter_by(account_id=account.id).order_by(SafeBox.id).first()
+    return safe.name if safe is not None and safe.name else account.name
 
 
 def _mark_kept(entry, amount: float) -> None:
@@ -127,8 +149,9 @@ def pay(entry, *, payment_account_id=None, parts=None, paid_date, advance_deduct
         by: str, now) -> None:
     """Paid by its voucher; a paid entry is left as it is. Caller commits.
 
-    `parts`: [(account_id, amount)] -- each way money leaves; absent, the whole
-    (net less the advances) from `payment_account_id` (or the mapped cash).
+    `parts`: [(account_id, amount[, way])] -- each way money leaves, 'bank' or
+    'cash' where the run says it; absent, the whole (net less the advances)
+    from `payment_account_id` (or the mapped cash).
     `gold_deduction`: {'karat', 'grams'} of his gold advance, taken in riyals."""
     if settled(entry):
         return
@@ -175,10 +198,10 @@ def pay(entry, *, payment_account_id=None, parts=None, paid_date, advance_deduct
             payment_account = db.session.get(Account, cash_id) if cash_id else None
             if payment_account is None:
                 raise PayrollRefused('لا حساب نقدية مربوط (افتراضي / cash) ولا حساب دفع محدد')
-        legs = [(payment_account, payable)]
+        legs = [(payment_account, payable, None)]
     else:
         legs = []
-        for account_id, amount in parts:
+        for account_id, amount, *way in parts:
             try:
                 amount = round(float(amount or 0.0), 2)
             except (TypeError, ValueError):
@@ -190,8 +213,8 @@ def pay(entry, *, payment_account_id=None, parts=None, paid_date, advance_deduct
             account = db.session.get(Account, int(account_id)) if account_id else None
             if account is None:
                 raise PayrollRefused(f'حساب الصرف غير محدد لمبلغ {amount:,.2f} من راتب {employee.name}')
-            legs.append((account, amount))
-    paid = round(sum(amount for _, amount in legs), 2)
+            legs.append((account, amount, way[0] if way else None))
+    paid = round(sum(amount for _, amount, _ in legs), 2)
     if round(paid - payable, 2) > 0:
         raise PayrollRefused(f'ما يُصرف لـ {employee.name} ({paid:,.2f}) يزيد على صافيه ({payable:,.2f})',
                              'pay_beyond_net')
@@ -211,7 +234,7 @@ def pay(entry, *, payment_account_id=None, parts=None, paid_date, advance_deduct
     db.session.add(voucher)
     db.session.flush()
 
-    for account, amount in legs:
+    for account, amount, _ in legs:
         db.session.add(VoucherAccountLine(voucher_id=voucher.id, account_id=account.id,
                                           line_type='credit', amount_type='cash', amount=amount,
                                           description=f'صرف راتب {employee.name} - {account.name}'))
@@ -237,6 +260,8 @@ def pay(entry, *, payment_account_id=None, parts=None, paid_date, advance_deduct
     entry.status = 'paid'
     _mark_kept(entry, kept)
     _mark_gold(entry, taken)
+    _mark_paid_by(entry, [{'way': way, 'account': _safe_name(account), 'amount': amount}
+                          for account, amount, way in legs if amount > 0])
     # its bonuses, moved into its net by the run's accrual, are paid by it (PAYROLL-4)
     from models import EmployeeBonus
     for bonus in EmployeeBonus.query.filter_by(payroll_id=entry.id, status='approved'):
@@ -267,10 +292,9 @@ def advance_room(employee, day) -> dict:
     """What of his advance may be taken from what is owed to him: what no plan
     holds of his advance account, and the policy's cap on his salary in force
     (else his latest) -- above it, with his consent (art. 92)."""
-    from services.payroll_advances import account_balance, cap_of, remaining
+    from services.payroll_advances import cap_of, unplanned
     from services.payroll_policy import structure_on
-    planned = sum(remaining(p) for p in employee.advance_plans.filter_by(status='active'))
-    free = round(max(account_balance(employee) - planned, 0.0), 2) if employee.account_id else 0.0
+    free = round(max(unplanned(employee), 0.0), 2) if employee.account_id else 0.0
     from models import SalaryStructure
     structure = structure_on(employee.id, day) or (SalaryStructure.query.filter_by(employee_id=employee.id)
                                                    .order_by(SalaryStructure.effective_from.desc()).first())

@@ -907,9 +907,9 @@ def preview_employee_contributions(employee_id):
 # ── PAYROLL-2 (M2b): a month's run (services/payroll_run) ───────────────────────
 
 def _run_view(run, status=200, left_out=None):
-    from services.payroll_advances import gold_balance
+    from services.payroll_advances import gold_owed
     from services.payroll_payment import gold_rates, kept_owed, settled
-    from services.payroll_run import left_out as run_left_out, split_of
+    from services.payroll_run import advance_of, day_value, left_out as run_left_out, split_of
     body = run.to_dict(include_entries=True)
     body['left_out'] = left_out if left_out is not None else run_left_out(run)
     # PAY-SPLIT: each unsettled line's way to be paid, as offered (his split),
@@ -920,10 +920,16 @@ def _run_view(run, status=200, left_out=None):
         if line is None:
             continue
         row['kept_owed'] = kept_owed(line)
+        # his advance, said while a deduction may still be keyed (29 Nov 2026)
+        if run.status == 'draft' and (said := advance_of(line)) is not None:
+            row['advance'] = said
+        # a day of his month, said before an absence is keyed in days (29 Nov 2026)
+        if run.status == 'draft':
+            row['day_value'] = day_value(json.loads(line.breakdown or '{}'))
         if not settled(line):
             row['offered'] = split_of(line.employee, float(line.net_salary or 0.0))
             # PAY-GOLD: what he owes in gold, and a gram of each at the closing price today
-            row['gold_advance'] = gold_balance(line.employee)
+            row['gold_advance'] = gold_owed(line.employee)
             row['gold_rates'] = gold_rates(line.employee, datetime.now().date()) if row['gold_advance'] else {}
     return jsonify(body), status
 
@@ -947,7 +953,17 @@ def list_payroll_runs():
     if request.args.get('year'):
         query = query.filter(PayrollRun.year == int(request.args['year']))
     runs = query.order_by(PayrollRun.year.desc(), PayrollRun.month.desc(), PayrollRun.id.desc()).all()
-    return jsonify([run.to_dict() for run in runs])
+    # each run's net and how many it pays, beside its month (29 Nov 2026)
+    from sqlalchemy import func
+    sums = dict(((run_id, (net, count)) for run_id, net, count in db.session.query(
+        Payroll.payroll_run_id, func.sum(Payroll.net_salary), func.count(Payroll.id))
+        .filter(Payroll.payroll_run_id.in_([run.id for run in runs]))
+        .group_by(Payroll.payroll_run_id))) if runs else {}
+    rows = []
+    for run in runs:
+        net, count = sums.get(run.id, (0.0, 0))
+        rows.append({**run.to_dict(), 'net_salary': round(float(net or 0.0), 2), 'line_count': int(count)})
+    return jsonify(rows)
 
 
 @employees_bp.route('/payroll/runs', methods=['POST'])
@@ -1073,13 +1089,11 @@ def get_payslip(payroll_id):
 @employees_bp.route('/employees/<int:employee_id>/advance-plans', methods=['GET'])
 @require_permission('employees.payroll')
 def list_advance_plans(employee_id):
-    from services.payroll_advances import account_balance, remaining, to_dict
+    from services.payroll_advances import account_balance, to_dict, unplanned
     employee = Employee.query.get_or_404(employee_id)
     plans = employee.advance_plans.order_by(EmployeeAdvancePlan.id.desc()).all()
-    balance = account_balance(employee)
-    planned = round(sum(remaining(p) for p in plans if p.status == 'active'), 2)
-    return jsonify({'plans': [to_dict(p) for p in plans], 'account_balance': balance,
-                    'unplanned': round(balance - planned, 2)})
+    return jsonify({'plans': [to_dict(p) for p in plans], 'account_balance': account_balance(employee),
+                    'unplanned': unplanned(employee)})
 
 
 @employees_bp.route('/employees/<int:employee_id>/advance-plans', methods=['POST'])

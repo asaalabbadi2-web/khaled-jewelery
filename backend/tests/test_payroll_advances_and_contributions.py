@@ -297,3 +297,48 @@ def test_the_setup_tool_makes_the_two_accounts_and_maps_the_three_roles_once():
     assert get_account_id_for_mapping(DEFAULT_MAPPING_OPERATION_TYPE, 'gosi_expense') == expense.id
     again = setup(by='t', under=parent.account_number, contributions_expense=expense.account_number, dry_run=False)
     assert again['made'] == [] and len(again['kept']) == 3
+
+
+def test_the_draft_and_its_preview_say_his_advance_before_it_is_approved(auth_headers, employee):
+    """What he owes on his advance account, what no plan holds of it, and the
+    cap on what is taken from his pay -- on each draft line and in the preview,
+    so a deduction is keyed before the approval, not found at the pay (29 Nov
+    2026: صالح's 56,371 showed nowhere until the pay dialog)."""
+    _plan(auth_headers, employee, amount=2000, installment=500)
+    said = {'balance': 9000.0, 'unplanned': 7000.0, 'cap': 810.0}
+    code, preview = _call('get', f'/api/payroll/runs/preview?month={MONTH}&year={YEAR}', auth_headers)
+    assert code == 200, preview
+    assert _line(preview, employee)['advance'] == said, 'in the preview'
+    run = _run(auth_headers)
+    code, body = _call('get', f"/api/payroll/runs/{run['id']}", auth_headers)
+    assert _line(body, employee)['advance'] == said, 'on the draft line'
+    owes_none = [e for e in body['entries'] if e['employee_id'] != employee]
+    assert all('advance' not in e for e in owes_none), 'nothing said of one who owes none'
+    assert _call('post', f"/api/payroll/runs/{run['id']}/approve", auth_headers)[0] == 200
+    code, body = _call('get', f"/api/payroll/runs/{run['id']}", auth_headers)
+    assert 'advance' not in _line(body, employee), 'approved: nothing more is keyed'
+
+
+def test_absence_is_keyed_in_days_and_the_server_reckons_its_riyals(auth_headers, employee):
+    """The owner, 29 Nov 2026 (review item 7, «بالأيام»): the days absent are
+    keyed; a day is his month's structure over the policy's divisor -- as a
+    month not whole is reckoned -- and the draft line says a day's worth."""
+    run = _run(auth_headers)
+    line = _line(run, employee)
+    code, body = _call('get', f"/api/payroll/runs/{run['id']}", auth_headers)
+    assert _line(body, employee)['day_value'] == 270.0, '8,100 / 30, said before a day is keyed'
+    url = f"/api/payroll/runs/{run['id']}/lines/{line['id']}"
+    code, body = _call('put', url, auth_headers, {'deductions': [
+        {'label': 'غياب', 'days': 2.5, 'kind': 'absence'}]})
+    assert code == 200, body
+    row = next(d for d in _line(body, employee)['breakdown']['deductions'] if d['kind'] == 'absence')
+    assert (row['days'], row['amount']) == (2.5, 675.0), 'the riyals are the server\'s, not the keyer\'s'
+    assert _line(body, employee)['net_salary'] == 8100.0 - 675.0
+    for days, word in ((0, 'موجب'), (31, '30'), ('x', 'رقم')):
+        code, body = _call('put', url, auth_headers, {'deductions': [{'label': 'غياب', 'days': days,
+                                                                      'kind': 'absence'}]})
+        assert code == 409 and word in body['error'], (days, body)
+    code, body = _call('put', url, auth_headers, {'deductions': [
+        {'label': 'غياب', 'days': 1, 'amount': 5, 'kind': 'absence'}]})
+    row = next(d for d in _line(body, employee)['breakdown']['deductions'] if d['kind'] == 'absence')
+    assert row['amount'] == 270.0, 'days said: an amount sent with them is not taken'
