@@ -3663,6 +3663,16 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
         except AttachmentRefused as refused:
             return jsonify({'error': refused.code, 'message': refused.message}), 400
 
+    # Where each line's weight came from (ADR-106): 'scale' or 'typed', as the screen says -- any
+    # other word refused before anything is written; none sent, unknown.
+    from services.scale import WeightSourceInvalid, weight_source as _weight_source
+    try:
+        for _line in data.get('items') or []:
+            if isinstance(_line, dict):
+                _weight_source(_line.get('weight_source'))
+    except WeightSourceInvalid as invalid:
+        return jsonify({'error': invalid.code, 'message': invalid.message}), 400
+
     # A payment and a weight are never below nothing (ADR-062): a negative
     # payment line was added to the check and skipped at the posting -- -200 and
     # 1,200 paid a 1,000 sale and put 1,200 in the safe -- and a negative line
@@ -4975,6 +4985,7 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
                 stones_kind=item_data.get('stones_kind'),
                 stones_value=_to_float(item_data.get('stones_value'), 0.0) or None,
                 direct_purchase_price_per_gram=direct_purchase_price_per_gram_val,
+                weight_source=_weight_source(item_data.get('weight_source')),
                 wage=item_wage_val,
                 net=net_price,
                 tax=tax_amount_val,

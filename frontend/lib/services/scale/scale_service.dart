@@ -1,0 +1,194 @@
+/// One scale for the whole app (ADR-106): the coding station and a scrap
+/// purchase's line read the same connection, each taking its own pieces
+/// (ScaleCapture). It reads; it writes nothing to the books.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../../src/scale_link_platform.dart';
+import 'mt_sics.dart';
+import 'scale_link.dart';
+
+enum ScaleState { unsupported, idle, connecting, connected, silent, failed }
+
+class ScaleService extends ChangeNotifier {
+  ScaleService({ScaleLink? link, this.silence = const Duration(seconds: 3)}) : _link = link ?? createScaleLink() {
+    if (!_link.supported) {
+      _state = ScaleState.unsupported;
+      _words = unsupportedWords;
+    }
+  }
+
+  final ScaleLink _link;
+
+  /// No line for this long while connected: the scale is said to send nothing.
+  final Duration silence;
+
+  static const unsupportedWords =
+      'المتصفح لا يصل إلى الميزان هنا: افتح النظام في Chrome على حاسب الميزان بعنوان localhost';
+  static const idleWords = 'الميزان غير متصل';
+
+  ScaleState _state = ScaleState.idle;
+  String? _words = idleWords;
+  String? _model;
+  ScaleWeight? _weight;
+  ScaleRefusal? _refusal;
+  ScalePortSettings _settings = const ScalePortSettings();
+
+  ScaleState get state => _state;
+  String? get words => _words;
+  String? get model => _model;
+
+  /// The latest weight the scale said, stable or moving.
+  ScaleWeight? get weight => _weight;
+
+  /// The latest refusal, until a weight comes again.
+  ScaleRefusal? get refusal => _refusal;
+  ScalePortSettings get settings => _settings;
+  bool get connected => _state == ScaleState.connected || _state == ScaleState.silent;
+
+  final _recent = <String>[];
+
+  /// The last lines the scale sent, as they came -- the check screen's, to see what the wire says.
+  List<String> get recent => List.unmodifiable(_recent);
+  static const recentKept = 30;
+
+  final _answers = StreamController<ScaleAnswer>.broadcast();
+
+  /// Every answer, as it comes: each screen takes its own pieces from it.
+  Stream<ScaleAnswer> get answers => _answers.stream;
+
+  StreamSubscription<String>? _sub;
+  final _lines = ScaleLines();
+  Timer? _quiet;
+  Completer<void>? _awaiting;
+  bool _disposed = false;
+
+  void _set(ScaleState state, String? words) {
+    _state = state;
+    _words = words;
+    if (!_disposed) notifyListeners();
+  }
+
+  /// The port picked before on this computer, opened with no question; none
+  /// picked yet, nothing said beyond «غير متصل».
+  Future<void> autoConnect(ScalePortSettings settings) async {
+    if (!_link.supported || connected || _state == ScaleState.connecting) return;
+    await connect(settings, choose: false);
+  }
+
+  /// Opens the port ([choose]: the user picks it -- after a press), then
+  /// stops a sending left from before, asks the model, and the weights.
+  Future<void> connect(ScalePortSettings settings, {required bool choose}) async {
+    if (!_link.supported) return _set(ScaleState.unsupported, unsupportedWords);
+    await _closePort();
+    _settings = settings;
+    _set(ScaleState.connecting, 'يتصل بالميزان…');
+    try {
+      await _link.open(settings, choose: choose);
+    } on ScaleOpenException catch (e) {
+      return switch (e.failure) {
+        ScaleOpenFailure.cancelled || ScaleOpenFailure.none => _set(ScaleState.idle, idleWords),
+        ScaleOpenFailure.busy => _set(ScaleState.failed, 'منفذ الميزان مفتوح في نافذة أخرى: أغلقها ثم أعد الاتصال'),
+        ScaleOpenFailure.failed => _set(ScaleState.failed, 'تعذّر فتح منفذ الميزان${e.detail == null ? '' : ': ${e.detail}'}'),
+      };
+    }
+    _sub = _link.chunks.listen(_heard, onDone: _unplugged, onError: (_) => _unplugged());
+    _set(ScaleState.connected, 'الميزان متصل');
+    _expectLines();
+    await _link.write(MtSics.stop);
+    await _link.write(MtSics.model);
+    await _link.write(MtSics.streamWeights);
+  }
+
+  void _heard(String chunk) {
+    for (final line in _lines.add(chunk)) {
+      _recent.add(line);
+      if (_recent.length > recentKept) _recent.removeAt(0);
+      final answer = MtSics.parse(line);
+      _expectLines();
+      if (_state == ScaleState.silent) _set(ScaleState.connected, _model ?? 'الميزان متصل');
+      switch (answer) {
+        case ScaleWeight():
+          _weight = answer;
+          _refusal = null;
+        case ScaleRefusal():
+          _refusal = answer;
+        case ScaleInfo():
+          _model = answer.text;
+          _words = answer.text;
+        case ScaleTared() || ScaleZeroed():
+          _awaiting?.complete();
+          _awaiting = null;
+        case ScaleUnknown():
+          break;
+      }
+      if (answer is ScaleRefusal && (answer.raw.startsWith('T') || answer.raw.startsWith('Z'))) {
+        _awaiting?.complete();
+        _awaiting = null;
+      }
+      if (!_answers.isClosed) _answers.add(answer);
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  void _expectLines() {
+    _quiet?.cancel();
+    _quiet = Timer(silence, () {
+      if (_state == ScaleState.connected) {
+        _set(ScaleState.silent, 'لا يصل شيء من الميزان: تحقّق من الكابل، ومن أن إعداد الاتصال ($_settings) يطابق قائمة الميزان');
+      }
+    });
+  }
+
+  void _unplugged() {
+    _quiet?.cancel();
+    _sub = null;
+    _weight = null;
+    if (_state != ScaleState.idle) _set(ScaleState.idle, 'انقطع الميزان: أعد الاتصال');
+  }
+
+  /// A tare (`T`) or a zero (`Z`): its answer awaited -- it stops the
+  /// repeated sending -- then the weights asked again.
+  Future<void> tare() => _command(MtSics.tare);
+  Future<void> zero() => _command(MtSics.zero);
+
+  Future<void> _command(String command) async {
+    if (!connected) return;
+    final answered = _awaiting = Completer<void>();
+    await _link.write(command);
+    await answered.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+    await _link.write(MtSics.streamWeights);
+  }
+
+  Future<void> disconnect() async {
+    await _closePort();
+    _set(ScaleState.idle, idleWords);
+  }
+
+  Future<void> _closePort() async {
+    _quiet?.cancel();
+    final sub = _sub;
+    _sub = null;
+    await sub?.cancel();
+    if (sub != null) {
+      try {
+        await _link.write(MtSics.stop);
+      } catch (_) {}
+      await _link.close();
+    }
+    _weight = null;
+    _refusal = null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _quiet?.cancel();
+    _sub?.cancel();
+    _answers.close();
+    super.dispose();
+  }
+}

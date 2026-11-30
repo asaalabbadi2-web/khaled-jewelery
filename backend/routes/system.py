@@ -961,6 +961,7 @@ def _apply_settings(data):
         'backup_retention_count',
         'coding_on',
         'piece_label_code',
+        'scale_baud_rate', 'scale_frame', 'scale_flow_control',
     }
     unknown_keys = sorted(set(data.keys()) - allowed_keys)
     if unknown_keys:
@@ -991,6 +992,18 @@ def _apply_settings(data):
             return jsonify({'error': 'invalid_piece_label_code',
                             'message': 'نوع رمز البطاقة: DataMatrix أو QR أو Aztec أو Code 128',
                             'allowed': list(CODE_KINDS)}), 400
+
+    # The scale's port, as its menu says (ADR-106): what the scale and Web Serial cannot speak is
+    # refused in words, never saved as a default.
+    if any(k in data for k in ('scale_baud_rate', 'scale_frame', 'scale_flow_control')):
+        from services.scale import FLOW_CONTROLS, FRAMES, BAUD_RATES, scale_settings
+        try:
+            for _key, _value in scale_settings(data).items():
+                setattr(settings, _key, _value)
+        except ValueError as refused:
+            return jsonify({'error': 'invalid_scale_settings', 'message': str(refused),
+                            'allowed': {'scale_baud_rate': list(BAUD_RATES), 'scale_frame': list(FRAMES),
+                                        'scale_flow_control': list(FLOW_CONTROLS)}}), 400
 
     # هامش فرق سداد الذهب (services/settlement_tolerance.py): غرامات، غير سالب، ومعقول
     for _key, _limit in (('gold_settlement_tolerance_grams', 5.0),):

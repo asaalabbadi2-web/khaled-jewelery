@@ -313,13 +313,20 @@ def _written_wage(wage, wage_whole, weight: float) -> float:
 
 
 def register_piece(source, *, weight, stones_weight=0.0, model_id=None, size_id=None, wage=None,
-                   wage_whole=False, by: str, now, request_key=None, over_rest_reason=None) -> Item:
+                   wage_whole=False, by: str, now, request_key=None, over_rest_reason=None,
+                   weight_source=None) -> Item:
     """One piece under a posted receipt's line or a batch of stock -- or PieceRefused.
     Its model and size describe it (ADR-093). A receipt's piece takes its
     invoice's wage (§6): none is written for it. A batch's piece is written its
     own -- `wage` per gram, or the piece's whole with `wage_whole` (ADR-096 §4)."""
+    from services.scale import WeightSourceInvalid, weight_source as _weight_source
     from services.stock_ledger import allocate
 
+    # where its weight came from (ADR-106): what the station says, checked before anything is made
+    try:
+        source_of_weight = _weight_source(weight_source)
+    except WeightSourceInvalid as invalid:
+        raise PieceRefused(invalid.code, invalid.message) from None
     source, category, karat = _source_of(source)
     batch = isinstance(source, StockCoding)
     part = isinstance(source, PieceSplitPart)
@@ -398,7 +405,8 @@ def register_piece(source, *, weight, stones_weight=0.0, model_id=None, size_id=
                  weight=weight, has_stones=stones > GRAM, stones_weight=stones, price=0.0, stock=1, count=1,
                  receipt_item_id=None if batch or part else source.id, coding_id=source.id if batch else None,
                  split_part_id=source.id if part else None, coded_wage=coded_wage if batch or part else None,
-                 created_at=now, created_by=by, request_key=request_key or None)
+                 created_at=now, created_by=by, request_key=request_key or None,
+                 weight_source=source_of_weight)
     db.session.add(piece)
     db.session.flush()
 
@@ -813,6 +821,7 @@ def piece_view(piece: Item) -> dict:
             'size': {'id': size.id, 'label': size.label} if size else None,
             'karat': piece.karat, 'weight': round(float(piece.weight or 0.0), 3),
             'stones_weight': round(float(piece.stones_weight or 0.0), 3), **piece_weights(piece),
+            'weight_source': getattr(piece, 'weight_source', None),
             'line_id': piece.receipt_item_id,
             'coding_id': piece.coding_id, 'split_part_id': piece.split_part_id,
             'wage': wage, 'wage_known': wage is not None, 'in_stock': piece_held(piece.id) > GRAM,

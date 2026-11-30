@@ -15,7 +15,13 @@ import 'package:frontend/utils/display_date.dart';
 import 'support/dark_text.dart';
 
 class _Api extends ApiService {
-  _Api({String? codingFrom}) : settings = {'coding_from': codingFrom};
+  _Api({String? codingFrom})
+      : settings = {
+          'coding_from': codingFrom,
+          'scale_baud_rate': 9600,
+          'scale_frame': '8N1',
+          'scale_flow_control': 'none',
+        };
 
   final saved = <(Map<String, dynamic>, Map<String, int>, String?)>[];
   Object? fail;
@@ -39,7 +45,10 @@ class _Api extends ApiService {
       fail = null;
       throw f;
     }
-    settings['coding_from'] = changes['coding_on'] == true ? '2026-11-26' : null;
+    if (changes.containsKey('coding_on')) settings['coding_from'] = changes['coding_on'] == true ? '2026-11-26' : null;
+    for (final k in changes.keys.where((k) => k.startsWith('scale_'))) {
+      settings[k] = changes[k];
+    }
     return {'settings': Map.of(settings), 'versions': {'coding_from': 12}, 'written': ['coding_on']};
   }
 }
@@ -132,8 +141,28 @@ void main() {
 
   testWidgets("the section's screens are linked", (tester) async {
     await open(tester, _Api());
-    for (final id in ['categories', 'item_sections', 'size_systems', 'label_printers']) {
+    for (final id in ['categories', 'item_sections', 'size_systems', 'label_printers', 'scale']) {
       expect(find.byKey(Key('settings-entry-$id')), findsOneWidget, reason: id);
     }
+  });
+
+  // The scale's port (ADR-106; the owner, 30 Nov 2026): the values its menu says, chosen from what
+  // the scale and the browser speak -- level 1, no reason asked; its check is a screen of its own.
+  testWidgets("the scale's port: its menu's values, saved as chosen", (tester) async {
+    final api = await open(tester, _Api());
+    bool chosen(String key) => tester.widget<ChoiceChip>(find.byKey(Key('settings-field-$key'))).selected;
+    expect(chosen('scale_baud_rate-9600'), isTrue);
+    expect(chosen('scale_frame-8N1'), isTrue);
+    expect(chosen('scale_flow_control-none'), isTrue);
+    await tester.ensureVisible(find.byKey(const Key('settings-field-scale_baud_rate-19200')));
+    await tester.tap(find.byKey(const Key('settings-field-scale_baud_rate-19200')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-save')));
+    await tester.pumpAndSettle();
+    final (changes, _, reason) = api.saved.single;
+    expect(changes, {'scale_baud_rate': 19200});
+    expect(reason, isNull, reason: 'level 1');
+    expect(find.byKey(const Key('settings-field-scale_flow_control-xonxoff')), findsNothing,
+        reason: 'no software handshake: the browser does not speak it');
   });
 }

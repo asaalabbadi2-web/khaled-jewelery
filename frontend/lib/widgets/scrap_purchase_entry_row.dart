@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../services/scale/scale_field.dart';
+import '../services/scale/scale_link.dart';
+import '../services/scale/scale_service.dart';
 import 'inline_number_cell.dart';
+import 'scale_strip.dart';
 
 /// One line of a scrap purchase, as the entry row hands it back.
 class ScrapPurchaseEntry {
@@ -12,12 +16,16 @@ class ScrapPurchaseEntry {
   /// What is paid for the line, or 0 to price it by its weight.
   final double amount;
 
+  /// Where its standing weight came from (ADR-106): 'scale' or 'typed'; null with no weight.
+  final String? weightSource;
+
   const ScrapPurchaseEntry({
     required this.category,
     required this.karat,
     required this.standing,
     required this.stones,
     required this.amount,
+    this.weightSource,
   });
 }
 
@@ -38,11 +46,19 @@ class ScrapPurchaseEntryRow extends StatefulWidget {
   final int mainKarat;
   final ValueChanged<ScrapPurchaseEntry> onAdd;
 
+  /// The app's scale (ADR-106): the gold on the pan written as the standing weight once stable.
+  final ScaleService? scale;
+
+  /// The system's settings: the scale's port is opened with theirs.
+  final Map<String, dynamic> settings;
+
   const ScrapPurchaseEntryRow({
     super.key,
     required this.categories,
     required this.mainKarat,
     required this.onAdd,
+    this.scale,
+    this.settings = const {},
   });
 
   @override
@@ -70,8 +86,28 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
   int? get _lockedKarat =>
       _category == null ? null : _categoryKarat(_category!);
 
+  late final ScaleField _scaleField = ScaleField(
+    scale: widget.scale,
+    controller: _standing,
+    onTaken: () {
+      if (!mounted) return;
+      setState(() => _error = null);
+      _standingFocus.requestFocus();
+    },
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _scaleField
+      ..accepts = (() => mounted)
+      ..start();
+    widget.scale?.autoConnect(ScalePortSettings.fromSettings(widget.settings));
+  }
+
   @override
   void dispose() {
+    _scaleField.dispose();
     _standing.dispose();
     _stones.dispose();
     _amount.dispose();
@@ -123,8 +159,10 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
         standing: standing,
         stones: stones,
         amount: amount,
+        weightSource: standing > 0 ? _scaleField.sent : null,
       ),
     );
+    _scaleField.saved();
     // Every field starts over for the next category (the owner, 25 Oct
     // 2026): the row held its category for a repeat that seldom came.
     setState(() {
@@ -153,16 +191,19 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
     required double width,
     required VoidCallback onSubmitted,
     bool last = false,
+    ValueChanged<String>? onChanged,
+    Widget? suffix,
   }) => SizedBox(
     width: width,
     child: TextField(
       key: Key('scrap-entry-$keyName'),
       controller: controller,
       focusNode: focus,
-      decoration: _decoration(label),
+      decoration: _decoration(label).copyWith(suffixIcon: suffix),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       inputFormatters: typedNumberFormatters(),
       textInputAction: last ? TextInputAction.done : TextInputAction.next,
+      onChanged: onChanged,
       onSubmitted: (_) => onSubmitted(),
     ),
   );
@@ -259,6 +300,11 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
               label: 'الوزن القائم (جم)',
               width: 150,
               onSubmitted: () => _stonesFocus.requestFocus(),
+              // typed by hand -- or the scale's figure edited: the hand's (ADR-106)
+              onChanged: (text) => setState(() => _scaleField.typed(text)),
+              suffix: _scaleField.source == 'scale'
+                  ? const Tooltip(message: 'من الميزان', child: Icon(Icons.scale, size: 18))
+                  : null,
             ),
             _number(
               keyName: 'stones',
@@ -285,6 +331,15 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
             ),
           ],
         ),
+        if (widget.scale != null) ...[
+          const SizedBox(height: 6),
+          ScaleStrip(
+            scale: widget.scale!,
+            settings: widget.settings,
+            keyPrefix: 'scrap',
+            onTake: (grams) => setState(() => _scaleField.take(grams)),
+          ),
+        ],
         if (_error != null) ...[
           const SizedBox(height: 4),
           Text(

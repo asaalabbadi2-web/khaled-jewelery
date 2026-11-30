@@ -10,6 +10,10 @@ import '../providers/auth_provider.dart';
 import '../models/category_model.dart';
 import '../models/permissions_model.dart' show PermissionCodes;
 import '../models/safe_box_model.dart';
+import '../providers/settings_provider.dart';
+import '../services/scale/scale_field.dart';
+import '../services/scale/scale_link.dart';
+import '../services/scale/scale_service.dart';
 import '../theme/app_breakpoints.dart';
 import '../theme/app_semantic_colors.dart';
 import '../utils/bidi.dart' show ltrIsolate;
@@ -20,6 +24,7 @@ import '../widgets/inline_number_cell.dart' show readTypedNumber;
 import '../widgets/label_preview.dart';
 import '../widgets/piece_label_actions.dart';
 import 'label_printers_screen.dart';
+import '../widgets/scale_strip.dart';
 import 'piece_model_form_screen.dart' show ModelImage;
 
 /// «محطة ترميز القطع» (ADR-087 R3.4): the pieces of a received line, one by
@@ -31,8 +36,11 @@ import 'piece_model_form_screen.dart' show ModelImage;
 /// gram or the piece's whole (ADR-096 §4; the owner, 19 Nov 2026). The laws
 /// are the server's: this screen sends and says.
 class PieceStationScreen extends StatefulWidget {
-  const PieceStationScreen({super.key, this.api});
+  const PieceStationScreen({super.key, this.api, this.scale});
   final ApiService? api;
+
+  /// The app's one scale (ADR-106); none given, the app's own, if any.
+  final ScaleService? scale;
 
   @override
   State<PieceStationScreen> createState() => _PieceStationScreenState();
@@ -107,16 +115,40 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   int? _sizeId;
   Map<String, dynamic>? _wageCheck;
 
+  // The scale (ADR-106; the owner, 30 Nov 2026): a piece taken once its weight is stable, the next
+  // after the pan was empty again; a weight typed by hand never overwritten. Where the field's weight
+  // came from -- 'scale' or 'typed' -- is sent with the piece.
+  ScaleService? _scale;
+  late final ScaleField _scaleField;
+
+  Map<String, dynamic> get _settings => Provider.of<SettingsProvider?>(context, listen: false)?.settings ?? const {};
+
+  /// Where the field's weight came from, as the screen says it.
+  String? get _weightSource => _scaleField.source;
+
   @override
   void initState() {
     super.initState();
     _loadPending();
     _loadPrinter();
     _printerTimer = Timer.periodic(printerEvery, (_) => _loadPrinterState());
+    _scale = widget.scale ?? Provider.of<ScaleService?>(context, listen: false);
+    _scaleField = ScaleField(scale: _scale, controller: _weight, onTaken: _scaleTook)
+      ..accepts = (() => _line != null && !_saving && mounted)
+      ..start();
+    _scale?.autoConnect(ScalePortSettings.fromSettings(_settings));
+  }
+
+  void _scaleTook() {
+    if (!mounted) return;
+    setState(() {});
+    _askWeigh();
+    _weightFocus.requestFocus();
   }
 
   @override
   void dispose() {
+    _scaleField.dispose();
     _printerTimer?.cancel();
     _weighTimer?.cancel();
     _weight.dispose();
@@ -186,6 +218,8 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       _last = null;
       _requestKey = null;
       _weight.clear();
+      // a new line: its first piece only after the pan was seen empty
+      _scaleField.restart();
       _stones.clear();
       _stonesOpen = false;
       _weighed = null;
@@ -729,6 +763,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         if (_sizeId != null) 'size_id': _sizeId,
         if (byPiece) ...{'wage': wage, 'wage_whole': _wageWhole},
         if (overRestReason != null) 'over_rest_reason': overRestReason,
+        'weight_source': _scaleField.sent,
         'request_key': _requestKey,
       });
       if (!mounted) return;
@@ -740,6 +775,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         _requestKey = null;
         _saving = false;
         _weight.clear();
+        _scaleField.saved();
         _stones.clear();
         _wage.clear();
         _weighed = null;
@@ -1034,8 +1070,20 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       textDirection: TextDirection.ltr,
       style: theme.textTheme.headlineSmall,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: const InputDecoration(labelText: 'وزن القطعة (جم)', helperText: 'كما يقول الميزان'),
-      onChanged: (_) => _askWeigh(),
+      decoration: InputDecoration(
+        labelText: 'وزن القطعة (جم)',
+        helperText: switch (_weightSource) {
+          'scale' => 'من الميزان',
+          'typed' => 'مكتوب باليد',
+          _ => 'كما يقول الميزان',
+        },
+        suffixIcon: _weightSource == 'scale' ? const Icon(Icons.scale, size: 20) : null,
+      ),
+      onChanged: (text) {
+        // typed by hand -- or a scale's figure edited: the hand's
+        setState(() => _scaleField.typed(text));
+        _askWeigh();
+      },
       onSubmitted: (_) => _submitWeight(line),
     );
     // Most pieces have none: the field opened once, kept open for the line.
@@ -1496,6 +1544,8 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                   ),
                   const SizedBox(height: 8),
                   fact('الوزن', '${_g(p['weight'])} جم'),
+                  if (p['weight_source'] != null)
+                    fact('مصدر الوزن', p['weight_source'] == 'scale' ? 'من الميزان' : 'مكتوب باليد'),
                   if (((p['stones_weight'] as num?) ?? 0) > 0) ...[
                     fact('الفصوص', _stonesWords(p['stones_weight'], p['stones_kind'])),
                     if (p['stones_kind'] == 'priced' && p['standing_weight'] != null)
@@ -1575,6 +1625,14 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                 const SizedBox(height: 12),
               ],
               if (_wageByPiece(line)) _wageKind(),
+              if (_scale != null)
+                ScaleStrip(
+                  scale: _scale!,
+                  settings: _settings,
+                  keyPrefix: 'station',
+                  canTake: !_saving,
+                  onTake: _scaleField.take,
+                ),
               _current(context),
               _entry(context, line),
               _weighedLine(context),

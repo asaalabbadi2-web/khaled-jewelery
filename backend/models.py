@@ -1204,6 +1204,9 @@ class Item(db.Model):
     created_by = db.Column(db.String(100), nullable=True)
     # The station's save attempt (ADR-087 R3.4; §1أ ٤): pressed twice, one piece.
     request_key = db.Column(db.String(64), nullable=True)
+    # Where its weight came from (ADR-106): 'scale' or 'typed', as the station said; NULL -- not said.
+    weight_source = db.Column(db.String(8), db.CheckConstraint(
+        "weight_source IS NULL OR weight_source IN ('scale', 'typed')", name='ck_item_weight_source'), nullable=True)
     # Or the batch of existing stock it was coded in (ADR-087 R3.5) -- a piece
     # has one source: a receipt line or a batch.
     coding_id = db.Column(db.Integer, db.ForeignKey('stock_coding.id', use_alter=True, name='fk_item_stock_coding'),
@@ -1884,6 +1887,10 @@ class InvoiceItem(db.Model):
     stones_kind = db.Column(db.String(10), nullable=True)
     stones_value = db.Column(db.Float, nullable=True)
     direct_purchase_price_per_gram = db.Column(db.Float, default=0.0)
+    # Where its weight came from (ADR-106): 'scale' or 'typed', as the screen said; NULL -- not said.
+    weight_source = db.Column(db.String(8), db.CheckConstraint(
+        "weight_source IS NULL OR weight_source IN ('scale', 'typed')", name='ck_invoice_item_weight_source'),
+        nullable=True)
     wage = db.Column(db.Float)
     net = db.Column(db.Float)
     tax = db.Column(db.Float)
@@ -1918,6 +1925,7 @@ class InvoiceItem(db.Model):
             'stones_kind': self.stones_kind,
             'stones_value': self.stones_value,
             'direct_purchase_price_per_gram': self.direct_purchase_price_per_gram,
+            'weight_source': self.weight_source,
             'wage': self.wage,
             'net': self.net,
             'tax': self.tax,
@@ -3218,6 +3226,11 @@ class Settings(db.Model):
     # QR, DM, BC وغيرها»): one of services.piece_label.CODE_KINDS, read at each print. Policy.
     piece_label_code = db.Column(db.String(16), nullable=False, default='datamatrix',
                                  server_default=db.text("'datamatrix'"))
+    # The scale's port, matching its menu (ADR-106; the owner, 30 Nov 2026): read by the browser on
+    # the scale's computer (Web Serial). Checked by services.scale.scale_settings. Policy, level 1.
+    scale_baud_rate = db.Column(db.Integer, nullable=False, default=9600, server_default=db.text('9600'))
+    scale_frame = db.Column(db.String(4), nullable=False, default='8N1', server_default=db.text("'8N1'"))
+    scale_flow_control = db.Column(db.String(10), nullable=False, default='none', server_default=db.text("'none'"))
     # ترحيل القيود تلقائياً فور الحفظ
     auto_post_entries = db.Column(db.Boolean, default=True)
     # طلب موافقة قبل الترحيل (يؤثر على بوابات الاعتماد - below_cost/large_discount)
@@ -3449,6 +3462,9 @@ class Settings(db.Model):
             'backup_retention_count': int(getattr(self, 'backup_retention_count', 7) or 7),
             'password_policy': policy,
             'piece_label_code': getattr(self, 'piece_label_code', None) or 'datamatrix',
+            'scale_baud_rate': int(getattr(self, 'scale_baud_rate', None) or 9600),
+            'scale_frame': getattr(self, 'scale_frame', None) or '8N1',
+            'scale_flow_control': getattr(self, 'scale_flow_control', None) or 'none',
         }
 
 

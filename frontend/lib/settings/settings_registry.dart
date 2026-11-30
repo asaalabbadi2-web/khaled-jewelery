@@ -284,6 +284,18 @@ const settingsRegistry = <SettingEntry>[
       label: 'أنظمة المقاسات', synonyms: ['المقاس'], screen: 'size_systems'),
   SettingEntry(id: 'label_printers', kind: SettingKind.link, section: SettingsSection.itemsPieces,
       label: 'طابعات الملصقات', synonyms: ['ملصق', 'طابعة', 'باركود'], screen: 'label_printers'),
+  // The scale's port, as its menu says (ADR-106): the browser on the scale's computer opens it so.
+  SettingEntry(id: 'scale_baud_rate', key: 'scale_baud_rate', section: SettingsSection.itemsPieces,
+      label: 'الميزان: سرعة الاتصال', synonyms: ['الميزان', 'baud', 'RS232', 'المنفذ التسلسلي'],
+      effect: 'يُفتح به منفذ الميزان في الاتصال التالي؛ يطابق قائمة الميزان.'),
+  SettingEntry(id: 'scale_frame', key: 'scale_frame', section: SettingsSection.itemsPieces,
+      label: 'الميزان: إطار البيانات', synonyms: ['الميزان', '8N1', 'parity', 'التماثل'],
+      effect: 'يُفتح به منفذ الميزان في الاتصال التالي؛ يطابق قائمة الميزان.'),
+  SettingEntry(id: 'scale_flow_control', key: 'scale_flow_control', section: SettingsSection.itemsPieces,
+      label: 'الميزان: التحكم بالتدفق', synonyms: ['الميزان', 'handshake', 'Xon/Xoff'],
+      effect: 'يُفتح به منفذ الميزان في الاتصال التالي؛ في قائمة الميزان يُضبط مثله (لا Xon/Xoff).'),
+  SettingEntry(id: 'scale', kind: SettingKind.link, section: SettingsSection.itemsPieces,
+      label: 'الميزان: الاتصال والفحص', synonyms: ['ميزان', 'وزن', 'MT-SICS', 'Mettler'], screen: 'scale'),
 
   // ── الموظفون والرواتب ─────────────────────────────────────────────────
   SettingEntry(id: 'payroll_policy', kind: SettingKind.link, section: SettingsSection.staffPay,

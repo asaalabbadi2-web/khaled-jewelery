@@ -15,6 +15,9 @@ import '../screens/gold_price_manual_screen_enhanced.dart';
 import '../screens/import_documents_screen.dart';
 import '../screens/item_sections_screen.dart';
 import '../screens/label_printers_screen.dart';
+import '../screens/scale_screen.dart';
+import '../services/scale/scale_service.dart';
+import '../providers/settings_provider.dart';
 import '../screens/payment_methods_screen_enhanced.dart';
 import '../screens/payroll_policy_screen.dart';
 import '../screens/period_lock_screen.dart';
@@ -52,6 +55,10 @@ final Map<String, Widget Function(BuildContext context, ApiService api)> setting
   'item_sections': (_, api) => ItemSectionsScreen(api: api),
   'size_systems': (_, api) => SizeSystemsScreen(api: api),
   'label_printers': (_, api) => LabelPrintersScreen(api: api),
+  'scale': (context, _) => ScaleScreen(
+        scale: context.read<ScaleService>(),
+        settings: context.read<SettingsProvider>().settings,
+      ),
   'payroll_policy': (_, api) => PayrollPolicyScreen(api: api, isArabic: true),
   'bonus_rules': (_, api) => BonusRulesScreen(api: api),
   'sales_race': (_, api) => SalesRaceManagementScreen(api: api, isArabic: true),

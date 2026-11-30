@@ -323,6 +323,18 @@ final Map<String, EditorSpec> editors = {
     ('aztec', 'Aztec'),
     ('code128', 'Code 128 (BC)'),
   ], explain: _labelCodeExplained),
+  // The scale's port (ADR-106): what the scale and Web Serial both speak -- the server refuses the rest.
+  'scale_baud_rate': const EditorSpec(EditorKind.choice, options: [
+    (1200, '1200'), (2400, '2400'), (4800, '4800'), (9600, '9600'), (19200, '19200'), (38400, '38400'),
+  ]),
+  'scale_frame': const EditorSpec(EditorKind.choice, options: [
+    ('8N1', '8N1'), ('8N2', '8N2'), ('8E1', '8E1'), ('8O1', '8O1'),
+    ('7E1', '7E1'), ('7O1', '7O1'), ('7E2', '7E2'), ('7O2', '7O2'),
+  ]),
+  'scale_flow_control': const EditorSpec(EditorKind.choice, options: [
+    ('none', 'بلا (None)'),
+    ('hardware', 'بالأسلاك (Hardware)'),
+  ]),
   // المستخدمون والأمان
   'idle_timeout_enabled': const EditorSpec(EditorKind.toggle),
   'idle_timeout_minutes': const EditorSpec(EditorKind.number,

@@ -1,0 +1,118 @@
+import 'package:flutter/material.dart';
+
+import '../screens/scale_screen.dart';
+import '../services/scale/mt_sics.dart';
+import '../services/scale/scale_link.dart';
+import '../services/scale/scale_service.dart';
+import '../theme/app_semantic_colors.dart';
+import '../utils/currency_utils.dart' show formatGrams;
+
+/// The scale's strip beside a weight field (ADR-106), one for every screen
+/// that reads it: connected or why not, what the pan weighs now (stable or
+/// moving), its refusal, «خذ الوزن» for a piece already on the pan, its tare
+/// and zero, and «الميزان» to check it. Keys are [keyPrefix]-scale…
+class ScaleStrip extends StatelessWidget {
+  const ScaleStrip({
+    super.key,
+    required this.scale,
+    required this.settings,
+    required this.onTake,
+    required this.keyPrefix,
+    this.canTake = true,
+  });
+
+  final ScaleService scale;
+
+  /// The system's settings: the port is opened with theirs.
+  final Map<String, dynamic> settings;
+  final ValueChanged<double> onTake;
+  final String keyPrefix;
+
+  /// False while the screen cannot take a weight (saving).
+  final bool canTake;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      key: Key('$keyPrefix-scale'),
+      listenable: scale,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final tones = AppSemanticColors.of(context);
+        final weight = scale.weight;
+        final refusal = scale.refusal;
+        final takeable = canTake && weight != null && weight.stable && weight.grams >= ScaleCapture.empty;
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(scale.connected ? Icons.scale : Icons.link_off,
+                        size: 20, color: scale.connected ? tones.ready.fg : theme.colorScheme.outline),
+                    const SizedBox(width: 8),
+                    if (scale.connected && weight != null) ...[
+                      Text(
+                        formatGrams(weight.grams, decimals: 2),
+                        key: Key('$keyPrefix-scale-live'),
+                        textDirection: TextDirection.ltr,
+                        style: theme.textTheme.titleLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          'جم · ${weight.stable ? 'مستقر' : 'يتحرك'}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: weight.stable ? tones.ready.fg : tones.warning.fg,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                    ] else
+                      Expanded(child: Text(scale.words ?? '', style: theme.textTheme.bodySmall)),
+                    if (scale.connected) ...[
+                      TextButton(
+                        key: Key('$keyPrefix-scale-take'),
+                        onPressed: takeable ? () => onTake(weight.grams) : null,
+                        child: const Text('خذ الوزن'),
+                      ),
+                      IconButton(
+                        key: Key('$keyPrefix-scale-tare'),
+                        tooltip: 'طرح الوعاء',
+                        icon: const Icon(Icons.remove_circle_outline),
+                        onPressed: scale.tare,
+                      ),
+                      IconButton(
+                        key: Key('$keyPrefix-scale-zero'),
+                        tooltip: 'تصفير',
+                        icon: const Icon(Icons.exposure_zero),
+                        onPressed: scale.zero,
+                      ),
+                    ] else if (scale.state != ScaleState.unsupported && scale.state != ScaleState.connecting)
+                      TextButton(
+                        key: Key('$keyPrefix-scale-connect'),
+                        onPressed: () => scale.connect(ScalePortSettings.fromSettings(settings), choose: true),
+                        child: const Text('اتصال بالميزان'),
+                      ),
+                    IconButton(
+                      key: Key('$keyPrefix-scale-check'),
+                      tooltip: 'الميزان: الاتصال والفحص',
+                      icon: const Icon(Icons.tune),
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => ScaleScreen(scale: scale, settings: settings),
+                      )),
+                    ),
+                  ],
+                ),
+                if (refusal != null)
+                  Text(refusal.words, style: theme.textTheme.bodySmall?.copyWith(color: tones.blocked.fg)),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

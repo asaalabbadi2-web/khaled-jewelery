@@ -157,7 +157,8 @@ def station_register():
                                    model_id=data.get('model_id'), size_id=data.get('size_id'),
                                    wage=data.get('wage'), wage_whole=data.get('wage_whole') is True,
                                    by=_by(), now=datetime.now(), request_key=key,
-                                   over_rest_reason=data.get('over_rest_reason'))
+                                   over_rest_reason=data.get('over_rest_reason'),
+                                   weight_source=data.get('weight_source'))
     except PieceRefused as refused:
         db.session.rollback()
         return jsonify({'error': refused.code, 'message': refused.message, **refused.detail}), 400

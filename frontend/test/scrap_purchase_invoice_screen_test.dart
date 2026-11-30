@@ -11,11 +11,13 @@ import 'package:frontend/providers/settings_provider.dart';
 import 'package:frontend/screens/scrap_purchase_invoice_screen.dart';
 import 'package:frontend/theme/app_theme.dart';
 import 'package:provider/provider.dart';
+import 'package:frontend/services/scale/scale_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_sales_api.dart';
 import 'support/payload_witness.dart';
 import 'support/dark_text.dart';
+import 'support/fake_scale_link.dart';
 
 /// SALES-UX-9 (the owner, 8 Oct 2026): the scrap purchase from a customer --
 /// 776 of the 6 Oct copy's invoices, 3.9 a day -- records what was typed,
@@ -69,6 +71,7 @@ void main() {
     Map<String, dynamic>? editing,
     List<Map<String, dynamic>> customers = const [],
     ThemeData? theme,
+    ScaleService? scale,
   }) async {
     SharedPreferences.setMockInitialValues({
       'app_settings': jsonEncode({'main_karat': 21}),
@@ -85,6 +88,7 @@ void main() {
         providers: [
           ChangeNotifierProvider(create: (_) => AuthProvider()),
           ChangeNotifierProvider.value(value: settings),
+          if (scale != null) ChangeNotifierProvider<ScaleService>.value(value: scale),
         ],
         child: MaterialApp(
           theme: theme ?? LightTheme.theme,
@@ -428,6 +432,53 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
     }
+
+    // The scale (ADR-106; the owner, 30 Nov 2026: «المحطة وشراء الكسر»): the gold on the pan is
+    // written as the standing weight once stable; the next after the pan was empty again; each line
+    // is sent with where its weight came from -- the scale's or the hand's.
+    testWidgets('the scale writes the standing weight; each line sent with its source', (tester) async {
+      final link = FakeScaleLink();
+      final scale = ScaleService(link: link);
+      final api = FakeSalesApi(categories: categories);
+      await open(tester, api: api, editing: invoice(payments: [paid(4000)]), scale: scale);
+      expect(find.byKey(const Key('scrap-scale')), findsOneWidget);
+      // «كسر مختلط»: the invoice's own line is named «كسر», and a tap would land on it
+      await pick(tester, 'مختلط', 'كسر مختلط');
+      for (final (grams, stable) in [(0.0, true), (12.30, false), (12.34, true)]) {
+        link.weighs(grams, stable: stable);
+        await tester.pump();
+        await tester.pump();
+      }
+      await type(tester, 'stones', '0');
+      final standing = tester.widget<TextField>(find.byKey(const Key('scrap-entry-standing')));
+      expect(standing.controller!.text, '12.34');
+      await type(tester, 'amount', '4800');
+      await enter(tester);
+      // the table now has a «كسر مختلط» line too: the category taken by Enter, its first match
+      await tester.enterText(find.byKey(const Key('scrap-entry-category')), 'مختلط');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      link.weighs(12.34); // the same gold still on the pan: not taken again
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byKey(const Key('scrap-entry-standing'))).controller!.text, isEmpty);
+      await type(tester, 'standing', '5');
+      await type(tester, 'amount', '1000');
+      await enter(tester);
+      await payWith(tester, '');
+      await pressCtrlS(tester);
+      await tester.tap(find.text('حفظ الفاتورة').last);
+      await settle(tester);
+      if (find.text('متابعة').evaluate().isNotEmpty) {
+        await tester.tap(find.text('متابعة'));
+        await settle(tester);
+      }
+      final lines = (api.updated.single['items'] as List).cast<Map<String, dynamic>>();
+      expect([for (final l in lines) (l['standing_weight'], l['weight_source'])],
+          [(10.0, null), (12.34, 'scale'), (5.0, 'typed')],
+          reason: 'the line read before keeps none; the new ones say theirs');
+      scale.dispose();
+    });
 
     testWidgets('a line is typed and added with Enter, no dialog', (
       tester,

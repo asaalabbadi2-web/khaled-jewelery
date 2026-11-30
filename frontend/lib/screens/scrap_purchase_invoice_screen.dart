@@ -16,6 +16,7 @@ import '../theme/app_theme.dart';
 import '../models/safe_box_model.dart';
 import 'package:provider/provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/scale/scale_service.dart';
 import '../providers/auth_provider.dart';
 import 'add_customer_screen.dart';
 import '../widgets/invoice_settings_sheet.dart';
@@ -246,7 +247,7 @@ class _ScrapPurchaseInvoiceScreenState
           purchasePrices: _effectivePurchasePrices,
           mainKarat: _settingsProvider.mainKarat,
           isCategoryLine: m['item_id'] == null,
-        );
+        )..weightSource = m['weight_source'] as String?; // as it was saved (ADR-106)
         item.updateWeightFromStandingAndStones();
         if (num0(m['price']) > 0) item.setManualTotal(num0(m['price']));
         _items.add(item);
@@ -353,6 +354,7 @@ class _ScrapPurchaseInvoiceScreenState
     count: 1,
     wage: 0,
     amount: e.amount,
+    weightSource: e.weightSource,
   );
 
   void _addScrapLine({
@@ -363,6 +365,7 @@ class _ScrapPurchaseInvoiceScreenState
     required int count,
     required double wage,
     required double amount,
+    String? weightSource = 'typed',
   }) {
     setState(() {
       final item = InvoiceItem(
@@ -378,7 +381,7 @@ class _ScrapPurchaseInvoiceScreenState
         purchasePrices: _effectivePurchasePrices,
         mainKarat: _settingsProvider.mainKarat,
         isCategoryLine: true,
-      );
+      )..weightSource = standing > 0 ? weightSource : null;
       item.updateWeightFromStandingAndStones();
       if (amount > 0) {
         item.setManualTotal(amount);
@@ -871,6 +874,7 @@ class _ScrapPurchaseInvoiceScreenState
           break;
         case 'standing_weight':
           item.standingWeight = value;
+          item.weightSource = 'typed'; // edited by hand in the table (ADR-106)
           item.updateWeightFromStandingAndStones();
           if (item._hasManualTotal && item._targetTotal != null) {
             _recalculateFieldsForTarget(item);
@@ -2606,6 +2610,9 @@ class _ScrapPurchaseInvoiceScreenState
                   categories: _categories,
                   mainKarat: _settingsProvider.mainKarat,
                   onAdd: _addEnteredScrap,
+                  // the app's scale (ADR-106): the gold on the pan is the standing weight
+                  scale: Provider.of<ScaleService?>(context, listen: false),
+                  settings: _settingsProvider.settings,
                 ),
               ],
             ),
@@ -4587,8 +4594,12 @@ class InvoiceItem {
     _spread = false;
   }
 
+  /// Where its standing weight came from (ADR-106): 'scale' or 'typed'; null -- a line saved before.
+  String? weightSource;
+
   Map<String, dynamic> toJson() {
     return {
+      if (weightSource != null) 'weight_source': weightSource,
       'item_id': isCategoryLine ? null : itemId,
       'name': name,
       'karat': karat,
