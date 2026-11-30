@@ -83,6 +83,9 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   /// 20 Nov 2026): its net, its stones, the rest after it -- or the refusal
   /// its registration would meet. The screen subtracts nothing.
   Map<String, dynamic>? _weighed;
+  /// The weight and stones [_weighed] answers: a refusal holds the press for
+  /// those figures alone, never for a weight typed after it.
+  (double, double)? _weighedFor;
   Timer? _weighTimer;
   int _weighAsked = 0;
   static const weighAfter = Duration(milliseconds: 300);
@@ -253,7 +256,10 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         ),
       ),
     );
-    if (chosen == null || !mounted) return;
+    if (!mounted) return;
+    // the weight, where the fingers go next -- chosen or not
+    _weightFocus.requestFocus();
+    if (chosen == null) return;
     setState(() {
       _model = chosen.isEmpty ? null : chosen;
       _wageCheck = null;
@@ -644,6 +650,12 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       _weightFocus.requestFocus();
       return;
     }
+    final refused = _refusedNow;
+    if (overRestReason == null && refused != null) {
+      AppFeedback.warning(context, refused);
+      _weightFocus.requestFocus();
+      return;
+    }
     if (_requestKey == null && !await _weightLooksRight(weight)) {
       if (mounted) _weightFocus.requestFocus();
       return;
@@ -707,25 +719,32 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   @override
   Widget build(BuildContext context) {
     final line = _line;
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('محطة ترميز القطع'),
-          leading: line == null
-              ? null
-              : IconButton(
-                  key: const Key('station-back'),
-                  icon: const Icon(Icons.arrow_back),
-                  tooltip: 'أسطر الترميز',
-                  onPressed: _close,
-                ),
-        ),
-        body: Column(
-          children: [
-            _printerBar(context),
-            Expanded(child: line == null ? _list(context) : _station(context, line)),
-          ],
+    // inside a line the device's or the browser's back returns to the lines, as the bar's arrow does
+    return PopScope(
+      canPop: line == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('محطة ترميز القطع'),
+            leading: line == null
+                ? null
+                : IconButton(
+                    key: const Key('station-back'),
+                    icon: const Icon(Icons.arrow_back),
+                    tooltip: 'أسطر الترميز',
+                    onPressed: _close,
+                  ),
+          ),
+          body: Column(
+            children: [
+              _printerBar(context),
+              Expanded(child: line == null ? _list(context) : _station(context, line)),
+            ],
+          ),
         ),
       ),
     );
@@ -969,7 +988,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: const InputDecoration(labelText: 'وزن القطعة (جم)', helperText: 'كما يقول الميزان'),
       onChanged: (_) => _askWeigh(),
-      onSubmitted: (_) => _register(),
+      onSubmitted: (_) => _submitWeight(line),
     );
     // Most pieces have none: the field opened once, kept open for the line.
     final stones = _stonesOpen || _stones.text.isNotEmpty
@@ -1000,7 +1019,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         : null;
     final button = FilledButton.icon(
       key: const Key('piece-register'),
-      onPressed: _saving ? null : _register,
+      onPressed: _saving || _refusedNow != null ? null : _register,
       icon: const Icon(Icons.qr_code),
       label: const Text('تسجيل القطعة'),
     );
@@ -1036,6 +1055,17 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     );
   }
 
+  /// Enter on the weight: a batch's piece whose wage is not yet written goes
+  /// to its wage -- the next field, not a warning (the tour of 30 Nov 2026);
+  /// otherwise the piece is registered.
+  void _submitWeight(Map<String, dynamic> line) {
+    if (_wageByPiece(line) && readTypedNumber(_wage.text) == null && (readTypedNumber(_weight.text) ?? 0) > 0) {
+      _wageFocus.requestFocus();
+      return;
+    }
+    _register();
+  }
+
   /// The weight typed, asked of the server a moment after the last key: the
   /// newest answer kept, an older one arriving late dropped.
   void _askWeigh() {
@@ -1046,6 +1076,9 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       if (_weighed != null) setState(() => _weighed = null);
       return;
     }
+    // a refusal is of the figures it was asked for: another typed, it is not theirs -- the press freed
+    if (_weighed?['refused'] != null) setState(() => _weighed = null);
+    final stones = readTypedNumber(_stones.text) ?? 0;
     _weighTimer = Timer(weighAfter, () async {
       final asked = ++_weighAsked;
       try {
@@ -1053,14 +1086,29 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
           lineId: _isBatch(line) ? null : line['line_id'] as int?,
           codingId: _isBatch(line) ? line['coding_id'] as int? : null,
           weight: weight,
-          stonesWeight: readTypedNumber(_stones.text) ?? 0,
+          stonesWeight: stones,
         );
-        if (mounted && asked == _weighAsked && _line == line) setState(() => _weighed = answer);
+        if (mounted && asked == _weighAsked && _line == line) {
+          setState(() {
+            _weighed = answer;
+            _weighedFor = (weight, stones);
+          });
+        }
       } catch (_) {
         // a help: without it the piece is still registered, and refused there if it must be
         if (mounted && asked == _weighAsked) setState(() => _weighed = null);
       }
     });
+  }
+
+  /// The server's refusal of the figures typed now -- its words, or null. The
+  /// press waits for another weight (the tour of 30 Nov 2026); the server stays
+  /// the judge, and without its answer the press is free.
+  String? get _refusedNow {
+    final refused = _weighed?['refused'] as Map<String, dynamic>?;
+    if (refused == null || _weighedFor == null) return null;
+    final now = (readTypedNumber(_weight.text) ?? 0, readTypedNumber(_stones.text) ?? 0);
+    return now == _weighedFor ? '${refused['message']}' : null;
   }
 
   /// The server's reading of the weight typed, under the entry: the piece's
@@ -1445,7 +1493,10 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                         key: Key('station-size-${s['id']}'),
                         selected: _sizeId == s['id'],
                         label: Text('${s['label']}', textDirection: TextDirection.ltr),
-                        onSelected: (on) => setState(() => _sizeId = on ? s['id'] as int : null),
+                        onSelected: (on) {
+                          setState(() => _sizeId = on ? s['id'] as int : null);
+                          _weightFocus.requestFocus();
+                        },
                       ),
                   ],
                 ),
@@ -1711,7 +1762,7 @@ class _CloseRestDialog extends StatefulWidget {
 }
 
 class _CloseRestDialogState extends State<_CloseRestDialog> {
-  late final _reason = TextEditingController(text: widget.reason);
+  late final _reason = TextEditingController(text: widget.reason)..addListener(() => setState(() {}));
 
   @override
   void dispose() {
@@ -1738,7 +1789,8 @@ class _CloseRestDialogState extends State<_CloseRestDialog> {
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('رجوع')),
             FilledButton(
               key: const Key('station-close-rest-sure'),
-              onPressed: () => Navigator.of(context).pop(_reason.text),
+              // no reason, no press: never a dialog that closes and does nothing (FC-4)
+              onPressed: _reason.text.trim().isEmpty ? null : () => Navigator.of(context).pop(_reason.text),
               child: Text(widget.action),
             ),
           ],

@@ -145,4 +145,23 @@ void main() {
     await _piece(tester, '20.00');
     expect(api.sent.single.containsKey('model_id'), isFalse);
   });
+  // The tour of 30 Nov 2026: a size or a model chosen, the weight is where the
+  // fingers go next -- no tap back into it.
+  testWidgets('a size or a model chosen, the weight holds the focus again', (tester) async {
+    final api = _Api();
+    await _open(tester, api);
+    bool weightFocused() => tester
+        .widget<EditableText>(find.descendant(of: find.byKey(const Key('piece-weight')), matching: find.byType(EditableText)))
+        .focusNode
+        .hasFocus;
+    await tester.tap(find.byKey(const Key('station-size-12')));
+    await tester.pumpAndSettle();
+    expect(weightFocused(), isTrue, reason: 'after a size');
+    await tester.tap(find.byKey(const Key('station-model-change')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-model-5')));
+    await tester.pumpAndSettle();
+    expect(weightFocused(), isTrue, reason: 'after a model');
+    // a click away from a field drops its focus on the shop's PC and in any browser -- not on a native phone
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

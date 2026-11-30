@@ -468,6 +468,7 @@ void main() {
     await tester.tap(find.byKey(const Key('station-uncode-batch')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('station-close-rest-reason')), 'لم يكتمل قبل الفتح');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('station-close-rest-sure')));
     await tester.pumpAndSettle();
     expect(api.undone, [(6, 'لم يكتمل قبل الفتح')]);
@@ -972,5 +973,125 @@ void main() {
     expect(api.resolved.single, {'destroyed': true, 'attempt_id': api.resolved.single['attempt_id']});
     expect(api.resolved.single.containsKey('no_label'), isFalse, reason: 'not «لم يخرج ملصق»');
     expect(find.byKey(const Key('label-retry-101')), findsWidgets, reason: 'failed: a new label, a new generation');
+  });
+
+  // ── the tour of 30 Nov 2026: five frictions, each its witness ─────────────
+
+  bool focused(WidgetTester tester, String key) => tester
+      .widget<EditableText>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(EditableText)))
+      .focusNode
+      .hasFocus;
+
+  VoidCallback? pressOf(WidgetTester tester, String key) =>
+      tester.widget<ButtonStyleButton>(find.byKey(Key(key))).onPressed;
+
+  testWidgets('the device\'s back inside a line returns to the lines, not out of the station', (tester) async {
+    final api = _Api();
+    SharedPreferences.setMockInitialValues({'jwt_token': 't'});
+    tester.view.physicalSize = const Size(1400, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: LightTheme.theme,
+      home: Builder(
+        builder: (context) => TextButton(
+          key: const Key('open-station'),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PieceStationScreen(api: api))),
+          child: const Text('افتح'),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open-station')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-line-7')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('piece-weight')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('station-line-7')), findsOneWidget, reason: 'back to the lines');
+    expect(find.byKey(const Key('piece-weight')), findsNothing);
+    // from the lines, back leaves the station as before
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-station')), findsOneWidget);
+  });
+
+  testWidgets('a batch\'s wage per piece: Enter on the weight goes to the wage, no warning; Enter there registers',
+      (tester) async {
+    final api = _Api();
+    SharedPreferences.setMockInitialValues({'jwt_token': 't'});
+    tester.view.physicalSize = const Size(1400, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(theme: LightTheme.theme, home: PieceStationScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-from-stock')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('coding-safe')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المعرض').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('coding-category')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('بنجرة ذهب 21').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('coding-weight')), '50');
+    await tester.tap(find.byKey(const Key('coding-open')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('piece-weight')), '12.4');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(api.sent, isEmpty);
+    expect(find.text('أدخل أجرة القطعة: صفر أو أكثر'), findsNothing, reason: 'the next field, not a warning');
+    expect(focused(tester, 'piece-wage'), isTrue);
+
+    await tester.enterText(find.byKey(const Key('piece-wage')), '20');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect((api.sent.single['weight'], api.sent.single['wage']), (12.4, 20.0));
+    expect(focused(tester, 'piece-weight'), isTrue, reason: 'the next piece starts at its weight');
+  });
+
+  testWidgets('a reason asked is never an empty press: the button waits for it', (tester) async {
+    final api = _Api()..restClosable = true;
+    await _open(tester, api);
+    await tester.tap(find.byKey(const Key('station-close-rest')));
+    await tester.pumpAndSettle();
+    expect(pressOf(tester, 'station-close-rest-sure'), isNotNull, reason: 'its reason written for it');
+    await tester.enterText(find.byKey(const Key('station-close-rest-reason')), '   ');
+    await tester.pump();
+    expect(pressOf(tester, 'station-close-rest-sure'), isNull);
+    await tester.tap(find.byKey(const Key('station-close-rest-sure')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('station-close-rest-reason')), findsOneWidget, reason: 'the dialog stays');
+    await tester.enterText(find.byKey(const Key('station-close-rest-reason')), 'فرق الميزان');
+    await tester.pump();
+    expect(pressOf(tester, 'station-close-rest-sure'), isNotNull);
+  });
+
+  testWidgets('the refusal the server said holds the button and Enter -- for that weight only', (tester) async {
+    final api = _Api()
+      ..weighAnswer = {
+        'weighed': null,
+        'refused': {'code': 'piece_heavier_than_rest', 'over_rest_closable': false,
+                    'message': 'القطعة (31.00 جم) أثقل من باقي السطر (30.00 جم)'},
+      };
+    await _open(tester, api);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '31');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(pressOf(tester, 'piece-register'), isNull);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(api.sent, isEmpty);
+    // another weight typed: the old refusal is not its own
+    api.weighAnswer = null;
+    await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+    await tester.pump();
+    expect(pressOf(tester, 'piece-register'), isNotNull);
+    expect(find.byKey(const Key('station-weighed')), findsNothing, reason: 'the old refusal no longer said under it');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
   });
 }
