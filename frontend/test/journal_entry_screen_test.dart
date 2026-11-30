@@ -4,19 +4,22 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/providers/settings_provider.dart';
 import 'package:frontend/screens/journal_entry_form.dart';
 import 'package:frontend/theme/app_theme.dart';
+import 'package:frontend/utils/local_draft_store.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_journal_api.dart';
+import 'support/signed_in.dart';
 
 /// JE-UX-2: the journal entry screen as a table (the owner, 5 Oct 2026).
 /// Green means the server will take the entry; anything else names the reason
 /// and the line, and the save does not go out.
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues(signedInAs()));
 
   Map<String, dynamic> entry(List<Map<String, dynamic>> lines) => {
     'id': 7,
@@ -39,9 +42,13 @@ void main() {
     addTearDown(tester.view.reset);
 
     late Future<Object?> result;
+    final auth = await signedInAuth();
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => SettingsProvider(),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => SettingsProvider()),
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+        ],
         child: MaterialApp(
           theme: theme ?? LightTheme.theme,
           home: Directionality(
@@ -191,7 +198,11 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
-      'yasargold_journal_entry_complete_later': jsonEncode({
+      ...signedInAs(),
+      LocalDraftStore.keyFor(
+        'yasargold_journal_entry_complete_later',
+        testUserId,
+      ): jsonEncode({
         'date': '2026-10-05',
         'description': 'قيد أول',
         'entry_type': 'عادي',
@@ -240,7 +251,10 @@ void main() {
       );
       expect(find.text('ذهب (غ · عيار 21)'), findsOneWidget);
       expect(find.text('10.5000'), findsOneWidget); // line 1, read-only sum
-      expect(find.textContaining('2.5000'), findsOneWidget); // 24k in base karat
+      expect(
+        find.textContaining('2.5000'),
+        findsOneWidget,
+      ); // 24k in base karat
       expect(find.text('جاهز للحفظ'), findsOneWidget);
     },
   );

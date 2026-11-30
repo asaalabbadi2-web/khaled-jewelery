@@ -15,9 +15,11 @@ import 'package:frontend/widgets/card_header_row.dart';
 import 'package:frontend/widgets/inline_number_cell.dart';
 import 'package:frontend/widgets/piece_split_dialog.dart';
 import 'package:frontend/theme/app_theme.dart';
+import 'package:frontend/utils/local_draft_store.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/signed_in.dart';
 import 'support/fake_sales_api.dart';
 import 'support/gold_price_answer.dart';
 import 'support/payload_witness.dart';
@@ -37,7 +39,7 @@ void main() {
     await cairo.load();
   });
 
-  const draftKey = 'yasargold_sales_invoice_complete_later_v2';
+  final draftKey = LocalDraftStore.keyFor('yasargold_sales_invoice_complete_later_v2', testUserId);
 
   /// One manual line of 10 g of 21k sold at [total] (1,000.00) in all.
   Map<String, dynamic> draft({
@@ -95,6 +97,7 @@ void main() {
     AuthProvider? auth,
   }) async {
     SharedPreferences.setMockInitialValues({
+      ...signedInAs(),
       if (saved != null) draftKey: jsonEncode(saved),
       'app_settings': jsonEncode({
         'sales_vat_enabled': false,
@@ -109,11 +112,12 @@ void main() {
     // The screen reads the settings it is given; the app loads them at start.
     final settings = SettingsProvider();
     await settings.loadSettings(fetchRemote: false);
+    final user = auth ?? await signedInAuth();
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
-          ChangeNotifierProvider<AuthProvider>(create: (_) => auth ?? AuthProvider()),
+          ChangeNotifierProvider<AuthProvider>.value(value: user),
           ChangeNotifierProvider.value(value: settings),
           ChangeNotifierProvider(create: (_) => SalesRaceRefreshProvider()),
         ],

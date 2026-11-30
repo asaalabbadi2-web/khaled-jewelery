@@ -12,6 +12,7 @@ import '../utils/scan_feedback.dart';
 import '../models/category_model.dart';
 import '../models/gold_prices.dart';
 import '../utils/invoice_draft_autosave.dart';
+import '../utils/local_draft_store.dart';
 import '../utils/live_gold_prices.dart';
 import '../widgets/card_header_row.dart';
 import '../widgets/type_to_pick_field.dart';
@@ -983,6 +984,9 @@ class _PurchaseInvoiceScreenState extends State<PurchaseInvoiceScreen>
 
   String _localDraftKey() => 'yasargold_purchase_invoice_complete_later';
 
+  /// The signed-in user's own draft (lib/utils/local_draft_store.dart, 30 Nov 2026).
+  late final LocalDraftStore _drafts = LocalDraftStore.of(context, _localDraftKey());
+
   Map<String, dynamic> _buildLocalDraftPayload() {
     String modeToString(_PurchaseSettlementMode m) {
       switch (m) {
@@ -1047,11 +1051,7 @@ class _PurchaseInvoiceScreenState extends State<PurchaseInvoiceScreen>
   }
 
   Future<void> _saveLocalDraft({bool showToast = true}) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localDraftKey(),
-      jsonEncode(_buildLocalDraftPayload()),
-    );
+    await _drafts.write(jsonEncode(_buildLocalDraftPayload()));
     if (showToast && mounted) {
       AppFeedback.success(context, 'تم حفظ الفاتورة لإكمالها لاحقاً');
     }
@@ -1061,7 +1061,7 @@ class _PurchaseInvoiceScreenState extends State<PurchaseInvoiceScreen>
 
   // Kept as it is written (lib/utils/invoice_draft_autosave.dart, 9 Nov 2026).
   @override
-  String get draftKey => _localDraftKey();
+  LocalDraftStore get draftStore => _drafts;
 
   @override
   bool get draftKeepable => !_isSupplierReturnMode && !_isEditMode && !_isCompletion && _checkedLocalDraft &&
@@ -1076,8 +1076,7 @@ class _PurchaseInvoiceScreenState extends State<PurchaseInvoiceScreen>
 
     // If screen is opened to create for a specific supplier, still allow restore.
 
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_localDraftKey());
+    final raw = await _drafts.read();
     if (raw == null || raw.trim().isEmpty) return;
 
     Map<String, dynamic>? decoded;

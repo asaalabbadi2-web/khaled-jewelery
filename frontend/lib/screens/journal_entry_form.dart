@@ -3,7 +3,6 @@ import 'package:frontend/api_service.dart';
 import 'package:frontend/providers/settings_provider.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dart:convert';
 
@@ -13,6 +12,7 @@ import '../utils/journal_balance.dart';
 import '../utils/journal_readiness.dart';
 import '../utils/bidi.dart';
 import '../widgets/account_picker_sheet.dart';
+import '../utils/local_draft_store.dart';
 import '../widgets/journal_balance_row.dart';
 import '../widgets/app_shortcuts.dart';
 
@@ -296,6 +296,9 @@ class _AddEditJournalEntryScreenState extends State<AddEditJournalEntryScreen> {
     return 'yasargold_journal_entry_complete_later';
   }
 
+  /// The signed-in user's own draft (lib/utils/local_draft_store.dart, 30 Nov 2026).
+  late final LocalDraftStore _drafts = LocalDraftStore.of(context, _localDraftKey());
+
   Map<String, dynamic> _buildLocalDraftPayload() {
     final linesPayload = _lines
         // Keep account selections even if amounts are zero.
@@ -331,11 +334,7 @@ class _AddEditJournalEntryScreenState extends State<AddEditJournalEntryScreen> {
   }
 
   Future<void> _saveLocalDraft({bool showToast = true}) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localDraftKey(),
-      jsonEncode(_buildLocalDraftPayload()),
-    );
+    await _drafts.write(jsonEncode(_buildLocalDraftPayload()));
     if (showToast && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم حفظ القيد لإكماله لاحقاً')),
@@ -343,10 +342,7 @@ class _AddEditJournalEntryScreenState extends State<AddEditJournalEntryScreen> {
     }
   }
 
-  Future<void> _clearLocalDraft() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_localDraftKey());
-  }
+  Future<void> _clearLocalDraft() => _drafts.remove();
 
   Future<void> _maybePromptRestoreLocalDraft() async {
     if (!mounted || _checkedLocalDraft) return;
@@ -355,8 +351,7 @@ class _AddEditJournalEntryScreenState extends State<AddEditJournalEntryScreen> {
     // Do not restore over edit mode.
     if (widget.entry != null) return;
 
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_localDraftKey());
+    final raw = await _drafts.read();
     if (raw == null || raw.trim().isEmpty) return;
 
     Map<String, dynamic>? decoded;

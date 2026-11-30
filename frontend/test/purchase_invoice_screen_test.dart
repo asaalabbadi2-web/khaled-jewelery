@@ -9,9 +9,11 @@ import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/providers/settings_provider.dart';
 import 'package:frontend/screens/purchase_invoice_screen.dart';
 import 'package:frontend/theme/app_theme.dart';
+import 'package:frontend/utils/local_draft_store.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/signed_in.dart';
 import 'support/fake_purchase_api.dart';
 import 'support/payload_witness.dart';
 import 'support/shots.dart';
@@ -31,7 +33,7 @@ void main() {
     await cairo.load();
   });
 
-  const draftKey = 'yasargold_purchase_invoice_complete_later';
+  final draftKey = LocalDraftStore.keyFor('yasargold_purchase_invoice_complete_later', testUserId);
 
   Map<String, dynamic> draft({
     int? supplierId = 1,
@@ -96,6 +98,7 @@ void main() {
     ThemeData? theme,
   }) async {
     SharedPreferences.setMockInitialValues({
+      ...signedInAs(),
       if (saved != null) draftKey: jsonEncode(saved),
       if (appSettings != null) 'app_settings': jsonEncode(appSettings),
       ...prefs,
@@ -103,11 +106,12 @@ void main() {
     tester.view.physicalSize = const Size(1440, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final auth = await signedInAuth();
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
-          ChangeNotifierProvider(create: (_) => AuthProvider()),
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
           ChangeNotifierProvider(create: (_) => SettingsProvider()),
         ],
         child: MaterialApp(
@@ -275,9 +279,11 @@ void main() {
 
   testWidgets('the wage treatment is the company\'s, shown and not chosen '
       '(ADR-039)', (tester) async {
+    // The server's answer: a signed-in user's screen reads the settings
+    // afresh, after what the device kept.
     await open(
       tester,
-      api: FakePurchaseApi(),
+      api: FakePurchaseApi(settings: {'manufacturing_wage_mode': 'inventory'}),
       saved: draft(),
       appSettings: {'manufacturing_wage_mode': 'inventory'},
     );

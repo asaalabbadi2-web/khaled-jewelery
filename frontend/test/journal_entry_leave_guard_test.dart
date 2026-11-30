@@ -1,21 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/providers/settings_provider.dart';
 import 'package:frontend/screens/journal_entry_form.dart';
+import 'package:frontend/utils/local_draft_store.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_journal_api.dart';
+import 'support/signed_in.dart';
 
 /// JE-UX-1: leaving the entry screen with typed work asks first; leaving it
 /// untouched does not. Back used to drop a half-typed entry without a word.
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues(signedInAs()));
 
   Future<void> openForm(WidgetTester tester) async {
+    final auth = await signedInAuth();
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => SettingsProvider(),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => SettingsProvider()),
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+        ],
         child: MaterialApp(
           home: Builder(
             builder: (context) => Scaffold(
@@ -86,7 +93,12 @@ void main() {
     expect(find.text('إضافة قيد يومية'), findsNothing);
     final prefs = await SharedPreferences.getInstance();
     expect(
-      prefs.getString('yasargold_journal_entry_complete_later'),
+      prefs.getString(
+        LocalDraftStore.keyFor(
+          'yasargold_journal_entry_complete_later',
+          testUserId,
+        ),
+      ),
       contains('قيد للإكمال'),
     );
   });

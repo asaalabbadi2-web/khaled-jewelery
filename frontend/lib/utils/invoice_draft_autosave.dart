@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'local_draft_store.dart';
 
 /// An invoice being written is kept on the device as it is written (the
 /// owner, 9 Nov 2026) -- not only when «إكمال لاحقاً» was pressed. On an
@@ -12,8 +13,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// changes, and at once when the app leaves the screen; the screen offers
 /// «استعادة» when it opens again, as it did.
 ///
-/// The screen says what is kept ([buildDraft]), under which key
-/// ([draftKey]), and when it may be ([draftKeepable]: a new invoice, its
+/// The screen says what is kept ([buildDraft]), where ([draftStore]: the
+/// signed-in user's own, 30 Nov 2026), and when it may be ([draftKeepable]: a new invoice, its
 /// restore question answered, something written, no save in flight).
 mixin InvoiceDraftAutosave<T extends StatefulWidget> on State<T> {
   static const interval = Duration(seconds: 3);
@@ -22,7 +23,7 @@ mixin InvoiceDraftAutosave<T extends StatefulWidget> on State<T> {
   _OnPause? _observer;
   String? _draftWritten;
 
-  String get draftKey;
+  LocalDraftStore get draftStore;
   bool get draftKeepable;
   Map<String, dynamic> buildDraft();
 
@@ -38,16 +39,14 @@ mixin InvoiceDraftAutosave<T extends StatefulWidget> on State<T> {
     final raw = jsonEncode(buildDraft());
     if (raw == _draftWritten) return;
     _draftWritten = raw;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(draftKey, raw);
+    await draftStore.write(raw);
   }
 
   /// The draft forgotten -- saved, discarded or declined: it is not written
   /// again until the invoice changes.
   Future<void> forgetDraft() async {
     _draftWritten = null;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(draftKey);
+    await draftStore.remove();
   }
 
   void stopDraftAutosave() {

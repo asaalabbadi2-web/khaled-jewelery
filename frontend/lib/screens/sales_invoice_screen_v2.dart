@@ -9,7 +9,6 @@ import '../theme/app_breakpoints.dart';
 import '../theme/app_theme.dart';
 import '../models/safe_box_model.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/settings_provider.dart';
 import '../models/permissions_model.dart' show PermissionCodes;
 import '../providers/auth_provider.dart';
@@ -32,6 +31,7 @@ import '../widgets/searchable_picker_field.dart';
 import 'settings_center_screen.dart';
 import '../utils.dart';
 import '../utils/invoice_draft_autosave.dart';
+import '../utils/local_draft_store.dart';
 import '../utils/arabic_number_formatter.dart';
 import '../utils/invoice_direct_print.dart';
 import '../utils/currency_utils.dart' as cu;
@@ -276,6 +276,9 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
 
   String _localDraftKey() => 'yasargold_sales_invoice_complete_later_v2';
 
+  /// The signed-in user's own draft (lib/utils/local_draft_store.dart, 30 Nov 2026).
+  late final LocalDraftStore _drafts = LocalDraftStore.of(context, _localDraftKey());
+
   Map<String, dynamic> _buildLocalDraftPayload() {
     return {
       'version': 1,
@@ -345,11 +348,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
   }
 
   Future<void> _saveLocalDraft({bool showToast = true}) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localDraftKey(),
-      jsonEncode(_buildLocalDraftPayload()),
-    );
+    await _drafts.write(jsonEncode(_buildLocalDraftPayload()));
     if (showToast && mounted) {
       AppFeedback.success(context, 'تم حفظ الفاتورة لإكمالها لاحقاً');
     }
@@ -359,7 +358,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
 
   // Kept as it is written (lib/utils/invoice_draft_autosave.dart, 9 Nov 2026).
   @override
-  String get draftKey => _localDraftKey();
+  LocalDraftStore get draftStore => _drafts;
 
   @override
   bool get draftKeepable => !_isEditMode && _checkedLocalDraft && !_saving && _hasUnsavedWork;
@@ -371,8 +370,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     if (!mounted || _checkedLocalDraft) return;
     _checkedLocalDraft = true;
 
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_localDraftKey());
+    final raw = await _drafts.read();
     if (raw == null || raw.trim().isEmpty) return;
 
     Map<String, dynamic>? decoded;

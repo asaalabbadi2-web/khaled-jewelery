@@ -21,6 +21,7 @@ import '../widgets/type_to_pick_field.dart';
 import '../utils/bidi.dart';
 import '../utils/party_balance.dart';
 import '../utils/currency_utils.dart';
+import '../utils/local_draft_store.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
 import '../widgets/app_shortcuts.dart';
@@ -405,6 +406,9 @@ class _AddVoucherScreenState extends State<AddVoucherScreen> {
     return 'yasargold_voucher_draft_${widget.voucherType}';
   }
 
+  /// The signed-in user's own draft (lib/utils/local_draft_store.dart, 30 Nov 2026).
+  late final LocalDraftStore _drafts = LocalDraftStore.of(context, _localDraftKey());
+
   Map<String, dynamic> _buildLocalDraftPayload() {
     return {
       'voucher_type': widget.voucherType,
@@ -462,26 +466,20 @@ class _AddVoucherScreenState extends State<AddVoucherScreen> {
   }
 
   Future<void> _saveLocalDraft({bool showToast = true}) async {
-    final prefs = await SharedPreferences.getInstance();
-    final payload = _buildLocalDraftPayload();
-    await prefs.setString(_localDraftKey(), jsonEncode(payload));
+    await _drafts.write(jsonEncode(_buildLocalDraftPayload()));
 
     if (showToast && mounted) {
       AppFeedback.success(context, 'تم حفظ السند لإكماله لاحقاً');
     }
   }
 
-  Future<void> _clearLocalDraft() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_localDraftKey());
-  }
+  Future<void> _clearLocalDraft() => _drafts.remove();
 
   Future<void> _maybePromptRestoreLocalDraft() async {
     if (!mounted || _checkedLocalDraft) return;
     _checkedLocalDraft = true;
 
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_localDraftKey());
+    final raw = await _drafts.read();
     if (raw == null || raw.trim().isEmpty) return;
 
     Map<String, dynamic>? decoded;

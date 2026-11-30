@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/providers/auth_provider.dart';
+import 'package:frontend/utils/local_draft_store.dart';
 import 'package:frontend/providers/sales_race_refresh_provider.dart';
 import 'package:frontend/providers/settings_provider.dart';
 import 'package:frontend/screens/add_return_invoice_screen.dart';
@@ -25,6 +26,7 @@ import 'package:frontend/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/signed_in.dart';
 import 'support/fake_purchase_api.dart';
 import 'support/fake_sales_api.dart';
 
@@ -93,7 +95,7 @@ Widget _returnScreen() => AddReturnInvoiceScreen(
 
 final screens = <String, (Map<String, Object>, _Screen)>{
   'sale': (
-    {'yasargold_sales_invoice_complete_later_v2': jsonEncode(_saleDraft)},
+    {LocalDraftStore.keyFor('yasargold_sales_invoice_complete_later_v2', testUserId): jsonEncode(_saleDraft)},
     () => SalesInvoiceScreenV2(items: const [], customers: const [], apiService: FakeSalesApi()),
   ),
   'scrap sale': (
@@ -105,7 +107,7 @@ final screens = <String, (Map<String, Object>, _Screen)>{
     () => ScrapPurchaseInvoiceScreen(customers: const [], apiService: FakeSalesApi()),
   ),
   'supplier purchase': (
-    {'yasargold_purchase_invoice_complete_later': jsonEncode(_purchaseDraft)},
+    {LocalDraftStore.keyFor('yasargold_purchase_invoice_complete_later', testUserId): jsonEncode(_purchaseDraft)},
     () => PurchaseInvoiceScreen(apiService: FakePurchaseApi()),
   ),
   'whole return': (const {}, _returnScreen),
@@ -120,6 +122,7 @@ List<String> _overflows(WidgetTester tester) => [
 Future<List<String>> _open(WidgetTester tester, Size size, Map<String, Object> prefs, _Screen screen) async {
   SharedPreferences.setMockInitialValues({
     'app_settings': jsonEncode({'main_karat': 21, 'sales_vat_enabled': false}),
+    ...signedInAs(),
     ...prefs,
   });
   tester.view.physicalSize = size;
@@ -127,10 +130,11 @@ Future<List<String>> _open(WidgetTester tester, Size size, Map<String, Object> p
   addTearDown(tester.view.reset);
   final settings = SettingsProvider();
   await settings.loadSettings(fetchRemote: false);
+  final auth = await signedInAuth();
   await tester.pumpWidget(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider<AuthProvider>.value(value: auth),
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider(create: (_) => SalesRaceRefreshProvider()),
       ],
