@@ -140,6 +140,8 @@ def allocate_invoice(invoice: Invoice, *, now, by=None) -> list:
             StockLineAllocation.journal_entry_line_id.in_([l.id for l in lines])).first() is not None:
         return []
 
+    from services.categories import is_scrap_document
+    scrap = is_scrap_document(invoice)          # its lines scrap: a piece named comes in as scrap (ADR-107 §4)
     by_karat = {}
     for ii in InvoiceItem.query.filter_by(invoice_id=invoice.id).order_by(InvoiceItem.id).all():
         weight = float(ii.weight or 0.0)
@@ -150,7 +152,7 @@ def allocate_invoice(invoice: Invoice, *, now, by=None) -> list:
         if category_id is None and ii.item_id:
             item = db.session.get(Item, ii.item_id)
             category_id = getattr(item, 'category_id', None)
-        by_karat.setdefault(karat, []).append((category_id, ii.item_id, weight))
+        by_karat.setdefault(karat, []).append((category_id, None if scrap else ii.item_id, weight))
 
     written = []
     for karat, items in by_karat.items():

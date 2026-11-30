@@ -197,6 +197,7 @@ class _TagCheckScreenState extends State<TagCheckScreen> {
         'sold' => Icons.sell_outlined,
         'returned_to_supplier' => Icons.assignment_return_outlined,
         'split' => Icons.call_split,          // its parts are pieces or weight of their own (ADR-099)
+        'bought_as_scrap' => Icons.recycling, // bought back as scrap: weight, never sold again (ADR-107 §4)
         _ => Icons.logout,
       };
       return (words: c.out ?? 'ليست في المخزون', icon: icon, tone: tones.warning);

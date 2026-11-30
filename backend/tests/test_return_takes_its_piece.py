@@ -157,3 +157,24 @@ def test_the_lines_to_return_name_the_piece(auth_headers, as_production, world, 
     line = flask_app.test_client().get(f"/api/invoices/{sale['id']}/return-lines",
                                        headers=auth_headers).get_json()['lines'][0]
     assert (line['item_id'], line['item_code'], line['is_piece']) == (piece.id, piece.item_code, True)
+
+
+def test_a_piece_bought_back_as_scrap_does_not_come_back_by_its_sale(auth_headers, as_production, world, roles,
+                                                                    showroom, bangles_by_the_piece):
+    """ADR-107 §4 (the owner, 30 Nov 2026): bought as scrap it is scrap -- its sale's return
+    would bring it back a piece in the showroom while its gold sits in a custody."""
+    from models import Invoice
+    piece = _piece(auth_headers, world, showroom, bangles_by_the_piece)
+    sale = _sell(auth_headers, piece, _cash())
+    bought = Invoice(invoice_type_id=int(uuid.uuid4().int % 10**8), invoice_type='شراء من عميل', gold_type='scrap',
+                     date=datetime.now(), total=100.0, is_posted=True, status='paid')
+    db.session.add(bought)
+    db.session.flush()
+    db.session.add(InvoiceItem(invoice_id=bought.id, item_id=piece.id, name='كسر', quantity=1, price=100.0,
+                               karat=21.0, weight=piece.weight))
+    db.session.flush()
+    payload = _return(sale, weight=piece.weight, price=9500.0, item_id=piece.id, wage=15.0)
+    payload['items'][0]['tag'] = {'missing': True}      # its label said (ADR-097)
+    resp = _post(auth_headers, payload)
+    assert resp.status_code == 400 and resp.get_json()['error'] == 'piece_bought_as_scrap', resp.get_json()
+    assert piece_held(piece.id) == 0.0, 'nothing written'

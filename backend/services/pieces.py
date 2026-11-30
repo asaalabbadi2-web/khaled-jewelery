@@ -1350,7 +1350,7 @@ def replace_tag(piece: Item, *, reason, value=None, by: str, now) -> PieceTag:
 
 # ── the pieces' list (the owner, 16 Nov 2026) ───────────────────────────────
 
-PIECE_STATES = ('in_stock', 'sold', 'returned_to_supplier', 'split', 'uncoded', 'out')
+PIECE_STATES = ('in_stock', 'sold', 'returned_to_supplier', 'split', 'uncoded', 'bought_as_scrap', 'out')
 PIECE_SORTS = {'number': Item.item_code, 'weight': Item.weight, 'name': Item.name}
 PIECES_PER_PAGE_MAX = 100
 
@@ -1416,11 +1416,66 @@ def _last_exits(item_ids) -> dict:
         if ref_type == SPLIT_REFERENCE:
             return 'split'
         return state_of.get(kinds.get(ref_id) if ref_type == 'invoice' else None, 'out')
-    return {item_id: (when, state(ref_type, ref_id)) for item_id, (when, ref_type, ref_id) in last.items()}
+    exits = {item_id: (when, state(ref_type, ref_id)) for item_id, (when, ref_type, ref_id) in last.items()}
+    for item_id, when in bought_as_scrap(list(exits)).items():
+        if exits[item_id][1] == 'sold':
+            exits[item_id] = (when, 'bought_as_scrap')
+    return exits
+
+
+# ── a piece we sold, bought back from the customer as scrap (ADR-107 §4) ─────
+# The owner, 30 Nov 2026: «الاثنان بقاعدة» -- by a sale return it comes back
+# itself; bought as scrap it is scrap: its gold enters the custody as «كسر» with
+# no piece, its tag is stopped, and it is never sold again under its number.
+
+CUSTOMER_SCRAP_PURCHASE = 'شراء من عميل'
+
+
+def bought_as_scrap(item_ids) -> dict:
+    """{piece id: the day} -- the pieces a posted, standing customer scrap purchase names."""
+    from services.books_invariants import RETRACTED_INVOICE_STATUSES
+    if not item_ids:
+        return {}
+    rows = (db.session.query(InvoiceItem.item_id, func.min(Invoice.date))
+            .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
+            .filter(InvoiceItem.item_id.in_(list(item_ids)), Invoice.invoice_type == CUSTOMER_SCRAP_PURCHASE,
+                    Invoice.is_posted.is_(True),
+                    func.coalesce(Invoice.status, '').notin_(list(RETRACTED_INVOICE_STATUSES)))
+            .group_by(InvoiceItem.item_id).all())
+    return {item_id: when for item_id, when in rows}
+
+
+def refuse_buying_back(piece: Item, n: int) -> None:
+    """A piece named in a customer's scrap purchase is one we sold -- or PieceRefused."""
+    if piece_held(piece.id) > GRAM:
+        raise PieceRefused('piece_in_stock', f'السطر {n}: القطعة {piece.item_code} في المخزون: لا تُشترى')
+    gone = out_of_stock(piece)
+    if gone is None or gone['state'] != 'sold':
+        raise PieceRefused('piece_not_sold', f'السطر {n}: القطعة {piece.item_code} {gone["words"] if gone else ""}'
+                                             ': تُشترى كسرًا قطعة بعناها فقط')
+
+
+def stop_tags_bought_as_scrap(invoice: Invoice, *, by, now) -> list:
+    """A posted customer scrap purchase stops the active tag of each piece it names."""
+    if (invoice.invoice_type or '').strip() != CUSTOMER_SCRAP_PURCHASE or not invoice.is_posted:
+        return []
+    stopped = []
+    for line in InvoiceItem.query.filter(InvoiceItem.invoice_id == invoice.id, InvoiceItem.item_id.isnot(None)):
+        piece = db.session.get(Item, line.item_id)
+        tag = active_tag(piece) if is_piece(piece) else None
+        if tag is None:
+            continue
+        tag.stopped_at, tag.stopped_by = now, by
+        tag.stop_reason = f'اشتُريت كسرًا — {invoice.invoice_type} {invoice.id}'[:200]
+        stopped.append(tag)
+    if stopped:
+        db.session.flush()
+    return stopped
 
 
 SPLIT_REFERENCE = 'piece_split'     # services/piece_split: the entry that split a piece (ADR-099)
-EXITS = {'sold': 'بيعت', 'returned_to_supplier': 'أُرجعت للمورد', 'split': 'فُكِّكت', 'out': 'خرجت'}
+EXITS = {'sold': 'بيعت', 'returned_to_supplier': 'أُرجعت للمورد', 'split': 'فُكِّكت',
+         'bought_as_scrap': 'اشتُريت كسرًا', 'out': 'خرجت'}
 
 
 def out_of_stock(piece: Item) -> dict | None:

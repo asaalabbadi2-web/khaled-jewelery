@@ -33,7 +33,7 @@ from services.stock_ledger import StockAllocationError, allocate, category_held
 from tests.retraction_world import world  # noqa: F401 (fixture)
 from tests.test_coding_open_batch import _bangles
 from tests.test_melting_and_renewal_go_one_way import _holds, _safe
-from tests.test_piece_transfer import _sold, _transfer
+from tests.test_piece_transfer import _transfer
 from tests.test_stock_count import NOW
 
 
@@ -294,7 +294,6 @@ def test_a_piece_is_not_moved_into_a_custody(auth_headers):
 
 # ── 4. a piece we sold, back from the customer ───────────────────────────────
 
-@pytest.mark.xfail(strict=True, reason='ADR-107 خ2: a piece of ours in a scrap purchase -- not built yet')
 def test_a_piece_in_the_stock_is_not_bought_as_scrap(auth_headers, world):
     (piece,) = _pieces(_safe('showroom'), 12.4)
     status, body = _post(auth_headers, _scrap_purchase(world, {'item_id': piece.id, 'karat': 21,
@@ -302,12 +301,24 @@ def test_a_piece_in_the_stock_is_not_bought_as_scrap(auth_headers, world):
     assert (status, body.get('error')) == (400, 'piece_in_stock'), body
 
 
-@pytest.mark.xfail(strict=True, reason='ADR-107 خ2: a sold piece bought as scrap -- not built yet')
+def _sold_by_a_sale(box, piece):
+    """The piece out of the box by a sale invoice's entry -- as a sale writes it: its state «بيعت»."""
+    from models import Invoice
+    sale = Invoice(invoice_type_id=int(uuid.uuid4().int % 10**8), invoice_type='بيع', gold_type='new',
+                   date=datetime(2026, 11, 2), total=1000.0, is_posted=True, status='paid')
+    db.session.add(sale)
+    db.session.flush()
+    out = _line(box, 21, -piece.weight)
+    entry = db.session.get(JournalEntry, out.journal_entry_id)
+    entry.reference_type, entry.reference_id = 'invoice', sale.id
+    allocate(out, 21, piece.category_id, -piece.weight, item_id=piece.id, by='t', now=NOW)
+
+
 def test_a_sold_piece_bought_as_scrap_is_scrap_its_tag_stopped(auth_headers, world):
     showroom = _safe('showroom')
     (piece,) = _pieces(showroom, 12.4)
     mount_tag(piece, by='t', now=NOW)
-    _sold(showroom, piece)
+    _sold_by_a_sale(showroom, piece)
     _category(21, scrap=True)                     # «كسر 21», as the shop's chart has it
     db.session.get(SafeBox, world['holder'].gold_safe_box_id).stock_location = 'custody'
     db.session.flush()
@@ -318,7 +329,11 @@ def test_a_sold_piece_bought_as_scrap_is_scrap_its_tag_stopped(auth_headers, wor
     assert db.session.get(Category, line.category_id).is_scrap, 'the line is scrap of its karat'
     assert piece_held(piece.id) == 0.0, 'not back in the stock'
     assert out_of_stock(piece)['state'] == 'bought_as_scrap'
+    assert out_of_stock(piece)['words'].startswith('ليست في المخزون — اشتُريت كسرًا')
     assert active_tag(piece) is None, 'its tag stopped'
+    status, again = _post(auth_headers, _scrap_purchase(world, {'item_id': piece.id, 'karat': 21,
+                                                                'weight': piece.weight}))
+    assert (status, again.get('error')) == (400, 'piece_not_sold'), 'bought back once'
 
 
 # ── 6. the nightly check says what is mixed ──────────────────────────────────

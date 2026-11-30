@@ -296,7 +296,7 @@ def sale_return_lines(original, invoice_type: str, items: list) -> None:
     if invoice_type != 'مرتجع بيع':
         return
     from models import Item, db
-    from services.pieces import is_piece
+    from services.pieces import bought_as_scrap, is_piece
     piece_weights = keeps_a_piece_s_weight(original)
     originals = {l.id: l for l in (original.items or [])}
     for item in items or []:
@@ -312,6 +312,10 @@ def sale_return_lines(original, invoice_type: str, items: list) -> None:
         item['item_id'] = line.item_id
         item['wage'] = round(_f(line.wage) * _f(line.weight) / sold, 6) if sold > GRAM else 0.0
         piece = db.session.get(Item, line.item_id) if line.item_id else None
+        if is_piece(piece) and bought_as_scrap([piece.id]):
+            raise ReturnRefused('piece_bought_as_scrap',
+                                f'القطعة {piece.item_code} اشتُريت كسرًا: لا تعود بمرتجع بيعها',
+                                line=line.name, original_invoice_item_id=line.id, item_code=piece.item_code)
         if is_piece(piece) and abs(_f(item.get('weight')) - sold) > GRAM:
             raise ReturnRefused('piece_returned_whole',
                                 f'القطعة {piece.item_code} تُرجَع كاملة ({sold:.3f} جم) أو لا تُرجَع',

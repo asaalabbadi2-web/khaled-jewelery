@@ -1263,7 +1263,7 @@ class ApiService {
   /// The pieces' list (the owner, 16 Nov 2026; ADR-087): searched, filtered,
   /// sorted and paged by the server -- each piece with its place, its state
   /// and its receipt, and the shop's summary. [state]: in_stock (unless
-  /// asked) | sold | returned_to_supplier | out | all; [sort]: number |
+  /// asked) | sold | returned_to_supplier | split | uncoded | bought_as_scrap | out | all; [sort]: number |
   /// weight | name.
   Future<Map<String, dynamic>> getPieces({
     String? q,

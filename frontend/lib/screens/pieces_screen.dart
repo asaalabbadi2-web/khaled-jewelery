@@ -29,6 +29,7 @@ const pieceStateLabels = <String, String>{
   'returned_to_supplier': 'رُدّت إلى المورد',
   'split': 'فُكِّكت',
   'uncoded': 'أُلغي ترميزها',
+  'bought_as_scrap': 'اشتُريت كسرًا', // a piece we sold, bought back as scrap (ADR-107 §4)
   'out': 'خرجت من المخزون',
 };
 

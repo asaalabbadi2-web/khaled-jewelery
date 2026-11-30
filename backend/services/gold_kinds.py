@@ -9,7 +9,7 @@ This is the same law said first, at the document, by its line:
 - a customer's scrap purchase: no worked category, nor a worked item.
 
 Returns take their original lines' categories and are not this module's. A
-scrap purchase naming a piece of ours is ADR-107 §4's, not this module's.
+scrap purchase naming a piece is one we sold (ADR-107 §4), its line scrap.
 """
 from __future__ import annotations
 
@@ -52,6 +52,15 @@ def _category_of(line):
     return category, item
 
 
+def _sent_category(line):
+    from models import Category, db
+    raw = line.get('category_id')
+    try:
+        return db.session.get(Category, int(raw)) if raw not in (None, '', 0, '0') else None
+    except (TypeError, ValueError):
+        return None
+
+
 def refuse_kind_mixing(invoice_type, gold_type, items) -> None:
     """KindRefused for the first line not of its document's kind (ADR-107 §2)."""
     from services.pieces import is_piece
@@ -67,7 +76,14 @@ def refuse_kind_mixing(invoice_type, gold_type, items) -> None:
             raise KindRefused('scrap_sale_line_worked',
                               f'السطر {n}: القطعة {item.item_code} ذهب مشغول: تُباع بفاتورة البيع، أو تُصهر أولًا')
         if kind == CUSTOMER_SCRAP_PURCHASE and item is not None and is_piece(item):
-            continue                                    # a piece of ours back: ADR-107 §4
+            from services.pieces import PieceRefused, refuse_buying_back
+            try:
+                refuse_buying_back(item, n)             # a piece of ours back: ADR-107 §4
+            except PieceRefused as refused:
+                raise KindRefused(refused.code, refused.message) from None
+            category = _sent_category(line)             # its own category is worked: the line is scrap
+            if category is None:
+                continue
         if category is None:
             continue                                    # its karat's scrap, or unclassified, by the server
         if category.is_active is False:
