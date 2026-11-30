@@ -84,6 +84,7 @@ CASH_SAFE_HOLDS_GOLD = 'CASH_SAFE_HOLDS_GOLD'
 GROUP_ACCOUNT_POSTED = 'GROUP_ACCOUNT_POSTED'
 ATTACHMENT_LEFT_PENDING = 'ATTACHMENT_LEFT_PENDING'
 PIECES_BEYOND_CATEGORY = 'PIECES_BEYOND_CATEGORY'
+STOCK_KIND_MIXED = 'STOCK_KIND_MIXED'
 BACKUP_TOOLS_MISMATCH = 'BACKUP_TOOLS_MISMATCH'
 WAGES_NOT_ALLOCATED = 'WAGES_NOT_ALLOCATED'
 WAGE_POOL_NEGATIVE = 'WAGE_POOL_NEGATIVE'
@@ -118,6 +119,7 @@ KINDS = (
     GROUP_ACCOUNT_POSTED,
     ATTACHMENT_LEFT_PENDING,
     PIECES_BEYOND_CATEGORY,
+    STOCK_KIND_MIXED,
     BACKUP_TOOLS_MISMATCH,
     WAGES_NOT_ALLOCATED,
     WAGE_POOL_NEGATIVE,
@@ -888,6 +890,41 @@ def check_pieces_beyond_category() -> list:
     return facts
 
 
+def check_stock_kind_mixed() -> list:
+    """A stock place holding a category of the other kind of gold (ADR-107 §6): worked on the scrap,
+    a custody or a deposit, scrap on the showroom, a workshop or in transit -- its balance there not
+    nothing. The law at the one writer refuses a new one; this sees what came before it: the 27 Nov
+    copy's scrap safe held −34.75 g of «بنجرة كسر عيار 21» and «خاتم كسر عيار 21», worked categories
+    named scrap, sold in scrap sales. It reports, it does not repair (ADR-030). Keyed
+    'safe_box:<id>:<k>k:category:<id>', the metric the grams held."""
+    from accounting.balances import counted_line_filters
+    from models import COST_POOL_OF_LOCATION, Category, JournalEntry, JournalEntryLine, StockLineAllocation
+    from services.stock_ledger import TOLERANCE, kind_of
+    safes = {b.account_id: b for b in SafeBox.query.filter(SafeBox.stock_location.in_(list(COST_POOL_OF_LOCATION)))}
+    if not safes:
+        return []
+    rows = (db.session.query(JournalEntryLine.account_id, StockLineAllocation.karat, StockLineAllocation.category_id,
+                             func.sum(StockLineAllocation.grams))
+            .join(JournalEntryLine, JournalEntryLine.id == StockLineAllocation.journal_entry_line_id)
+            .join(JournalEntry, JournalEntry.id == JournalEntryLine.journal_entry_id)
+            .filter(JournalEntryLine.account_id.in_(list(safes)), *counted_line_filters())
+            .group_by(JournalEntryLine.account_id, StockLineAllocation.karat, StockLineAllocation.category_id).all())
+    categories = {c.id: c for c in Category.query.filter(Category.id.in_({r[2] for r in rows} or {-1}))}
+    words = {'worked': 'مشغول', 'scrap': 'كسر'}
+    facts = []
+    for account_id, karat, category_id, grams in rows:
+        grams = round(float(grams or 0.0), 3)
+        box, category = safes[account_id], categories.get(category_id)
+        pool = COST_POOL_OF_LOCATION[box.stock_location]
+        if category is None or kind_of(category) == pool or abs(grams) <= TOLERANCE:
+            continue
+        facts.append(Fact(STOCK_KIND_MIXED, f'safe_box:{box.id}:{karat}k:category:{category_id}', grams,
+                          {'safe_box_id': box.id, 'safe_box_name': box.name, 'stock_location': box.stock_location,
+                           'place_holds': words[pool], 'karat': int(karat), 'category_id': int(category_id),
+                           'category_name': category.name, 'category_is': words[kind_of(category)], 'grams': grams}))
+    return facts
+
+
 def check_wages_not_allocated() -> list:
     """A line on the wages' stock (1320), from wage_pools_from, whose
     allocations to categories and pieces are not the line (ADR-096 ت1): a
@@ -1118,6 +1155,7 @@ CHECKS = {
     GROUP_ACCOUNT_POSTED: check_group_accounts_posted,
     ATTACHMENT_LEFT_PENDING: check_attachments_left_pending,
     PIECES_BEYOND_CATEGORY: check_pieces_beyond_category,
+    STOCK_KIND_MIXED: check_stock_kind_mixed,
     BACKUP_TOOLS_MISMATCH: check_backup_tools_mismatch,
     WAGES_NOT_ALLOCATED: check_wages_not_allocated,
     WAGE_POOL_NEGATIVE: check_wage_pools_negative,

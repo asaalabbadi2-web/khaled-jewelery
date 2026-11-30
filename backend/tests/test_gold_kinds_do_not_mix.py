@@ -338,7 +338,6 @@ def test_a_sold_piece_bought_as_scrap_is_scrap_its_tag_stopped(auth_headers, wor
 
 # ── 6. the nightly check says what is mixed ──────────────────────────────────
 
-@pytest.mark.xfail(strict=True, reason='ADR-107 خ4: STOCK_KIND_MIXED -- not built yet')
 def test_the_nightly_check_says_a_mixed_balance():
     invariants = importlib.import_module('services.books_invariants')
     check = getattr(invariants, 'check_stock_kind_mixed', None)
@@ -350,3 +349,6 @@ def test_the_nightly_check_says_a_mixed_balance():
     db.session.flush()
     found = {f.subject_key: f for f in check()}.get(f'safe_box:{scrap.id}:21k:category:{worked.id}')
     assert found is not None and found.kind == 'STOCK_KIND_MIXED' and round(found.metric, 2) == -34.75
+    back = _line(scrap, 21, 34.75)                    # reclassified to nothing (ADR-107 خ5)
+    allocate(back, 21, worked.id, 34.75, by='t', now=NOW)
+    assert f'safe_box:{scrap.id}:21k:category:{worked.id}' not in {f.subject_key for f in check()}, 'nothing held'
