@@ -44,6 +44,7 @@ import '../utils/spread_amount.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/reader_capture.dart';
 import '../widgets/reader_receiver.dart';
+import '../utils/piece_number.dart';
 import '../utils/scan_feedback.dart';
 import '../widgets/app_shortcuts.dart';
 
@@ -55,6 +56,12 @@ const _cashCustomerNames = {'عميل نقدي', 'نقدي', 'عميل كاش'};
 
 String _foldSpaces(Object? value) =>
     (value ?? '').toString().trim().split(RegExp(r'\s+')).join(' ');
+
+/// The categories a sale offers: its own kind of gold (ADR-107 §5) -- the
+/// worked for a sale, the scrap for a scrap sale. A category the server does
+/// not say is scrap is worked. The server refuses the other kind in any case.
+List<Map<String, dynamic>> categoriesOfKind(List<Map<String, dynamic>> all, {required bool scrap}) =>
+    [for (final c in all) if ((c['is_scrap'] == true) == scrap) c];
 
 class SalesInvoiceScreenV2 extends StatefulWidget {
   final List<Map<String, dynamic>> items;
@@ -129,6 +136,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
   /// What the reader's panel took: a label's printed code, as from the field.
   /// A tag's chip is not a sale's (ADR-085: a neighbour's is read too).
   void _readerRead(List<ReaderEvent> events) {
+    if (widget.scrap) return;                    // scrap is sold by weight, no label read (ADR-107 §5)
     for (final e in events) {
       final value = e.value;
       if (e.kind == 'read' && value != null && ReaderCapture.isPrintedCode(value)) _scanned(value);
@@ -623,7 +631,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     if (widget.scrap && !_isEditMode) _loadScrapSafeBox();
     _ensureCategoriesLoaded();
     _loadPaymentMethods(); // 🆕 جلب وسائل الدفع
-    if (_readerPanel) _readerCapture.start();
+    if (_readerPanel && !widget.scrap) _readerCapture.start();   // scrap is sold by weight (ADR-107 §5)
     _backToInput();
     if (_isEditMode) {
       // In edit mode, prefill after data loads
@@ -1499,6 +1507,10 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
   Future<bool?> _processSmartInput(String input) async {
     final normalizedInput = input.trim();
     if (normalizedInput.isEmpty) return null;
+    if (widget.scrap) {
+      _showError('بيع الكسر يُباع وزنًا: اختر عيار الكسر واكتب وزنه، بلا قطعة ولا صنف');
+      return false;
+    }
 
     if (_availableItems.isEmpty) {
       await _loadAvailableItems();
@@ -1517,7 +1529,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
       // KJ-000001 -- the server reads it (services/pieces.piece_code), never
       // a name searched, never a code built here.
       var foundItem = _findItemByCode(normalizedInput);
-      if (foundItem == null && pieceNumberTyped.hasMatch(normalizedInput.replaceAll(RegExp(r'\s'), ''))) {
+      if (foundItem == null && isPieceNumber(normalizedInput)) {
         return _addPieceByNumber(normalizedInput);
       }
       if (foundItem == null) {
@@ -1581,9 +1593,6 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     if (!held) _entered(code);
   }
 
-  /// A piece number as typed: its digits -- Latin or Arabic -- and its prefix
-  /// «KJ-» optional. Its reading is the server's.
-  static final pieceNumberTyped = RegExp(r'^(?:[kK][jJ]-?)?[0-9٠-٩۰-۹]+$');
 
   /// The piece a typed number names, asked of the server, then added as any
   /// piece offered for sale -- or said why not.
@@ -2095,7 +2104,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
 
       if (!mounted) return;
       setState(() {
-        _categories = parsed;
+        _categories = categoriesOfKind(parsed, scrap: widget.scrap);
         _isLoadingCategories = false;
       });
     } catch (e) {
@@ -4021,7 +4030,9 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     final colorScheme = theme.colorScheme;
     final allowManualItems = _settingsProvider.allowManualInvoiceItems;
 
-    final entryRow = allowManualItems && _categories.isNotEmpty
+    // A scrap sale is its karat's scrap and its weight, nothing to scan (ADR-107 §5):
+    // its one way in is this row, whatever the manual-items setting says.
+    final entryRow = (allowManualItems || widget.scrap) && _categories.isNotEmpty
         ? Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: Card(
@@ -4031,14 +4042,16 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'سطر تصنيف',
+                      widget.scrap ? 'سطر كسر' : 'سطر تصنيف',
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'اختر التصنيف واكتب وزنه الكلي: Enter يضيف السطر.',
+                      widget.scrap
+                          ? 'اختر كسر العيار واكتب وزنه: Enter يضيف السطر. الكسر يُباع وزنًا، بلا قطع.'
+                          : 'اختر التصنيف واكتب وزنه الكلي: Enter يضيف السطر.',
                       style: theme.textTheme.bodySmall,
                     ),
                     const SizedBox(height: 12),
@@ -4057,7 +4070,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [entryRow, _buildSmartInputBox(theme, colorScheme, allowManualItems)],
+      children: [entryRow, if (!widget.scrap) _buildSmartInputBox(theme, colorScheme, allowManualItems)],
     );
   }
 

@@ -725,4 +725,48 @@ void main() {
     expect(find.textContaining('21k: 411.6'), findsOneWidget);
     expect(find.textContaining('21k: 420'), findsNothing);
   });
+
+  // ADR-107 §4 (the owner, 30 Nov 2026: «الاثنان بقاعدة»): a piece we sold may
+  // come back bought as scrap -- its number scanned is asked of the server and
+  // the line names it; a piece held, or gone other than by a sale, is refused.
+  group('a piece of ours scanned into a scrap purchase (ADR-107)', () {
+    const sold = {
+      'id': 41, 'item_code': 'KJ-000005', 'name': 'بنجرة الشمس', 'karat': 21, 'weight': 15.0,
+      'stones_weight': 0.0, 'in_stock': false,
+    };
+
+    Future<void> scan(WidgetTester tester, String code) async {
+      await tester.enterText(find.widgetWithText(TextField, 'امسح الباركود أو ابحث...'), code);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a piece we sold comes in as scrap, its number on the line', (tester) async {
+      final api = FakeSalesApi()
+        ..piecesByTyped = {'5': sold}
+        ..piecesOutByTyped = {'5': {'state': 'sold', 'words': 'ليست في المخزون — بيعت 2026-11-02'}};
+      await open(tester, api: api);
+      await scan(tester, '5');
+      expect(api.piecesAsked, ['5'], reason: 'the server reads the number');
+      expect(find.textContaining('KJ-000005'), findsWidgets, reason: 'the line names the piece');
+    });
+
+    testWidgets('a piece in the stock is not bought, and says why', (tester) async {
+      final api = FakeSalesApi()..piecesByTyped = {'5': {...sold, 'in_stock': true}};
+      await open(tester, api: api);
+      await scan(tester, '5');
+      expect(find.textContaining('القطعة KJ-000005 في المخزون'), findsOneWidget);
+      expect(find.textContaining('KJ-000005 —'), findsNothing, reason: 'no line');
+    });
+
+    testWidgets('a piece gone other than by a sale is not bought, and says how it went', (tester) async {
+      final api = FakeSalesApi()
+        ..piecesByTyped = {'5': sold}
+        ..piecesOutByTyped = {'5': {'state': 'split', 'words': 'ليست في المخزون — فُكِّكت 2026-11-20'}};
+      await open(tester, api: api);
+      await scan(tester, '5');
+      expect(find.textContaining('فُكِّكت'), findsOneWidget);
+      expect(find.textContaining('تُشترى كسرًا قطعة بعناها فقط'), findsOneWidget);
+    });
+  });
 }

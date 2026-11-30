@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../utils/photo_resize.dart';
+import '../utils/piece_number.dart';
 import '../widgets/gold_photos.dart';
 import '../api_service.dart';
 import '../theme/app_breakpoints.dart';
@@ -736,6 +737,8 @@ class _ScrapPurchaseInvoiceScreenState
   // ==================== Smart Input Processing ====================
   Future<void> _processSmartInput(String input) async {
     if (input.trim().isEmpty) return;
+    // A number alone is a piece of ours, asked of the server (ADR-107 §4).
+    if (isPieceNumber(input)) return _addSoldPiece(input.trim());
 
     debugPrint('🔍 البحث عن: "$input"');
     debugPrint('📦 عدد الأصناف المتاحة: ${_availableItemsForPurchase.length}');
@@ -857,6 +860,59 @@ class _ScrapPurchaseInvoiceScreenState
       _respreadIfAsked();
       debugPrint('📋 عدد الأصناف الآن: ${_items.length}');
     });
+  }
+
+  /// A piece we sold, bought back as scrap (ADR-107 §4; the owner, 30 Nov 2026:
+  /// «الاثنان بقاعدة»): its line names it, weighed now -- its recorded weight
+  /// the start; the server takes it in as its karat's «كسر» and stops its tag.
+  /// A piece held, or gone other than by a sale, is not bought: said why.
+  Future<void> _addSoldPiece(String typed) async {
+    Map<String, dynamic> body;
+    try {
+      body = await _api.lookupPiece(typed);
+    } on ApiException catch (e) {
+      _showError(e.message);
+      return;
+    }
+    if (!mounted) return;
+    final piece = (body['piece'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final code = '${piece['item_code'] ?? typed}';
+    if (piece['in_stock'] == true) {
+      _showError('القطعة $code في المخزون: لا تُشترى كسرًا');
+      return;
+    }
+    final out = (body['out'] as Map?)?.cast<String, dynamic>();
+    if (out?['state'] != 'sold') {
+      _showError('القطعة $code ${out?['words'] ?? 'ليست في المخزون'}: تُشترى كسرًا قطعة بعناها فقط');
+      return;
+    }
+    final id = _parseInt(piece['id']);
+    if (_items.any((i) => i.itemId == id)) {
+      _showError('القطعة $code مضافة في الفاتورة');
+      return;
+    }
+    final standing = _parseDouble(piece['weight']);
+    final stones = _parseDouble(piece['stones_weight']);
+    setState(() {
+      _items.add(
+        InvoiceItem(
+          itemId: id,
+          name: '$code — ${piece['name'] ?? ''}',
+          barcode: code,
+          karat: _parseDouble(piece['karat']),
+          standingWeight: standing,
+          stonesWeight: stones,
+          quantity: 1,
+          weight: standing - stones,
+          wage: 0.0,
+          purchasePrices: _effectivePurchasePrices,
+          mainKarat: _settingsProvider.mainKarat,
+        )..updateWeightFromStandingAndStones(),
+      );
+      _respreadIfAsked();
+    });
+    _smartInputController.clear();
+    AppFeedback.success(context, 'تمت إضافة القطعة $code كسرًا: زِنها الآن');
   }
 
   // ==================== Item Actions ====================

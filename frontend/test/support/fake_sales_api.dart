@@ -83,6 +83,8 @@ class FakeSalesApi extends ApiService {
   /// The server's answer to a piece number typed: each test says what the
   /// server reads its text as (services/pieces.piece_code is the server's).
   Map<String, Map<String, dynamic>> piecesByTyped = const {};
+  /// How a piece no longer held left, as the server says it (services/pieces.out_of_stock).
+  Map<String, Map<String, dynamic>> piecesOutByTyped = const {};
   final piecesAsked = <String>[];
 
   @override
@@ -92,7 +94,7 @@ class FakeSalesApi extends ApiService {
     if (piece == null) {
       throw ApiException(statusCode: 404, code: 'piece_unknown', message: 'لا قطعة بالرقم $code');
     }
-    return {'piece': piece, 'location': {'id': 30, 'name': 'الذهب المعروض'}};
+    return {'piece': piece, 'out': piecesOutByTyped[code], 'location': {'id': 30, 'name': 'الذهب المعروض'}};
   }
 
   /// The tags the server knows: value -> its piece's number (an active tag).

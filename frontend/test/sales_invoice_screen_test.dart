@@ -1872,6 +1872,53 @@ void main() {
     expect(find.textContaining('21k: 441'), findsOneWidget);
     expect(find.textContaining('21k: 420'), findsNothing);
   });
+
+  // ADR-107 §5 (the owner, 30 Nov 2026: «سلوك يمنع الخلط»): each screen offers
+  // its own kind of gold. Measured on the 27 Nov copy: every scrap sale line
+  // since 13 Oct chose «بنجرة كسر» or «خاتم كسر» -- worked categories named
+  // scrap -- the sale screen offering every category to both.
+  group('each screen its own kind of gold (ADR-107)', () {
+    const categories = [
+      {'id': 1, 'name': 'بناجر', 'karat': 21, 'is_scrap': false},
+      {'id': 4, 'name': 'كسر 21', 'karat': 21, 'is_scrap': true},
+    ];
+
+    Future<void> typeCategory(WidgetTester tester, String typed) async {
+      await tester.enterText(find.byKey(const Key('sales-entry-category')), typed);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a sale offers worked categories, never scrap', (tester) async {
+      await open(tester, api: FakeSalesApi(categories: categories));
+      await typeCategory(tester, 'كسر');
+      expect(find.text('كسر 21'), findsNothing, reason: 'scrap is sold by «بيع الكسر»');
+      await typeCategory(tester, 'بنا');
+      expect(find.text('بناجر'), findsWidgets);
+    });
+
+    testWidgets('a scrap sale offers its karat\'s scrap, never a worked category', (tester) async {
+      await open(tester, api: FakeSalesApi(categories: categories), scrap: true);
+      await typeCategory(tester, 'بنا');
+      expect(find.text('بناجر'), findsNothing, reason: 'worked gold is sold by «فاتورة البيع»');
+      await typeCategory(tester, 'كسر');
+      expect(find.text('كسر 21'), findsWidgets);
+    });
+
+    testWidgets('a scrap sale takes no piece nor item: scrap is sold by its weight', (tester) async {
+      const coded = {
+        'id': 41, 'item_code': 'KJ-000005', 'barcode': 'KJ-000005', 'name': 'بنجرة الشمس', 'karat': 21,
+        'weight': 15.0, 'wage': 15.0, 'is_piece': true, 'wage_known': true, 'category_id': 1,
+      };
+      final api = FakeSalesApi(categories: categories)
+        ..stockItems = [coded]
+        ..piecesByTyped = {'5': coded};
+      await open(tester, api: api, items: [coded], scrap: true);
+      expect(find.widgetWithText(TextField, 'امسح الباركود أو ابحث...'), findsNothing,
+          reason: 'no field to scan a piece into');
+      expect(api.piecesAsked, isEmpty);
+      expect(find.text('لم تتم إضافة أصناف بعد'), findsOneWidget);
+    });
+  });
 }
 
 class _MovingPriceApi extends FakeSalesApi {
