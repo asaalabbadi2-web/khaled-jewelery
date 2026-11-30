@@ -42,73 +42,84 @@ class ScaleStrip extends StatelessWidget {
         final weight = scale.weight;
         final refusal = scale.refusal;
         final takeable = canTake && weight != null && weight.stable && weight.grams >= ScaleCapture.empty;
+        final said = <Widget>[
+          Icon(
+            scale.connected ? Icons.scale : Icons.link_off,
+            size: 20,
+            color: scale.connected ? tones.ready.fg : theme.colorScheme.outline,
+          ),
+          const SizedBox(width: 8),
+          if (scale.connected && weight != null) ...[
+            Text(
+              formatGrams(weight.grams, decimals: 2),
+              key: Key('$keyPrefix-scale-live'),
+              textDirection: TextDirection.ltr,
+              style: theme.textTheme.titleLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              'جم · ${weight.stable ? 'مستقر' : 'يتحرك'}',
+              maxLines: 1,
+              style: theme.textTheme.bodySmall?.copyWith(color: weight.stable ? tones.ready.fg : tones.warning.fg),
+            ),
+            const Spacer(),
+          ] else
+            Expanded(child: Text(scale.words ?? '', style: theme.textTheme.bodySmall)),
+        ];
+        final acts = <Widget>[
+          if (scale.connected) ...[
+            TextButton(
+              key: Key('$keyPrefix-scale-take'),
+              onPressed: takeable ? () => onTake(weight.grams) : null,
+              child: const Text('خذ الوزن'),
+            ),
+            IconButton(
+              key: Key('$keyPrefix-scale-tare'),
+              tooltip: 'طرح الوعاء',
+              icon: const Icon(Icons.remove_circle_outline),
+              onPressed: scale.tare,
+            ),
+            IconButton(
+              key: Key('$keyPrefix-scale-zero'),
+              tooltip: 'تصفير',
+              icon: const Icon(Icons.exposure_zero),
+              onPressed: scale.zero,
+            ),
+          ] else if (scale.state != ScaleState.unsupported && scale.state != ScaleState.connecting)
+            TextButton(
+              key: Key('$keyPrefix-scale-connect'),
+              onPressed: () => scale.connect(ScalePortSettings.fromSettings(settings), choose: true),
+              child: const Text('اتصال بالميزان'),
+            ),
+          IconButton(
+            key: Key('$keyPrefix-scale-check'),
+            tooltip: 'الميزان: الاتصال والفحص',
+            icon: const Icon(Icons.tune),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ScaleScreen(scale: scale, settings: settings),
+              ),
+            ),
+          ),
+        ];
         return Card(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(scale.connected ? Icons.scale : Icons.link_off,
-                        size: 20, color: scale.connected ? tones.ready.fg : theme.colorScheme.outline),
-                    const SizedBox(width: 8),
-                    if (scale.connected && weight != null) ...[
-                      Text(
-                        formatGrams(weight.grams, decimals: 2),
-                        key: Key('$keyPrefix-scale-live'),
-                        textDirection: TextDirection.ltr,
-                        style: theme.textTheme.titleLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          'جم · ${weight.stable ? 'مستقر' : 'يتحرك'}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: weight.stable ? tones.ready.fg : tones.warning.fg,
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
-                    ] else
-                      Expanded(child: Text(scale.words ?? '', style: theme.textTheme.bodySmall)),
-                    if (scale.connected) ...[
-                      TextButton(
-                        key: Key('$keyPrefix-scale-take'),
-                        onPressed: takeable ? () => onTake(weight.grams) : null,
-                        child: const Text('خذ الوزن'),
-                      ),
-                      IconButton(
-                        key: Key('$keyPrefix-scale-tare'),
-                        tooltip: 'طرح الوعاء',
-                        icon: const Icon(Icons.remove_circle_outline),
-                        onPressed: scale.tare,
-                      ),
-                      IconButton(
-                        key: Key('$keyPrefix-scale-zero'),
-                        tooltip: 'تصفير',
-                        icon: const Icon(Icons.exposure_zero),
-                        onPressed: scale.zero,
-                      ),
-                    ] else if (scale.state != ScaleState.unsupported && scale.state != ScaleState.connecting)
-                      TextButton(
-                        key: Key('$keyPrefix-scale-connect'),
-                        onPressed: () => scale.connect(ScalePortSettings.fromSettings(settings), choose: true),
-                        child: const Text('اتصال بالميزان'),
-                      ),
-                    IconButton(
-                      key: Key('$keyPrefix-scale-check'),
-                      tooltip: 'الميزان: الاتصال والفحص',
-                      icon: const Icon(Icons.tune),
-                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) => ScaleScreen(scale: scale, settings: settings),
-                      )),
-                    ),
-                  ],
-                ),
-                if (refusal != null)
-                  Text(refusal.words, style: theme.textTheme.bodySmall?.copyWith(color: tones.blocked.fg)),
-              ],
+            child: LayoutBuilder(
+              builder: (context, box) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // narrow (a phone, a scrap row): the weight and its words, then the buttons under --
+                  // never its words broken letter by letter (the owner, 30 Nov 2026)
+                  if (box.maxWidth < 520) ...[
+                    Row(children: said),
+                    Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: acts),
+                  ] else
+                    Row(children: [...said, ...acts]),
+                  if (refusal != null)
+                    Text(refusal.words, style: theme.textTheme.bodySmall?.copyWith(color: tones.blocked.fg)),
+                ],
+              ),
             ),
           ),
         );

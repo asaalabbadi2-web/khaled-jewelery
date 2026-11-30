@@ -106,6 +106,36 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   final _wageFocus = FocusNode();
   bool _wageWhole = false;
 
+  // Its wage filled for it (the owner, 30 Nov 2026: «من الموديل وإلا الأخيرة»): the model's expected
+  // a gram when one is chosen and has it, else the last written in this batch, as written. Said where
+  // it came from; a figure typed is the piece's. A new batch starts with none.
+  String? _lastWage;
+  bool _lastWhole = false;
+  String? _wageFrom; // 'model', 'last', or null -- typed or none
+
+  void _fillWage() {
+    final line = _line;
+    if (line == null || !_wageByPiece(line)) return;
+    final expected = _model == null ? null : _wageCheck?['expected_per_gram'] as num?;
+    setState(() {
+      if (expected != null) {
+        _wage.text = _plain(expected.toDouble());
+        _wageWhole = false;
+        _wageFrom = 'model';
+      } else if (_lastWage != null) {
+        _wage.text = _lastWage!;
+        _wageWhole = _lastWhole;
+        _wageFrom = 'last';
+      } else {
+        _wage.clear();
+        _wageFrom = null;
+      }
+    });
+  }
+
+  /// 39.0 as «39», 12.5 as «12.5»: a figure as it would be typed.
+  static String _plain(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
+
   // The model and the size (ADR-093 M2): the model chosen once for the line,
   // the size kept for the next piece; both optional.
   List<Map<String, dynamic>> _models = const [];
@@ -132,6 +162,10 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     _loadPending();
     _loadPrinter();
     _printerTimer = Timer.periodic(printerEvery, (_) => _loadPrinterState());
+    // a wage filled for it is selected when its field is entered: a figure typed replaces it
+    _wageFocus.addListener(() {
+      if (_wageFocus.hasFocus) _wage.selection = TextSelection(baseOffset: 0, extentOffset: _wage.text.length);
+    });
     _scale = widget.scale ?? Provider.of<ScaleService?>(context, listen: false);
     _scaleField = ScaleField(scale: _scale, controller: _weight, onTaken: _scaleTook)
       ..accepts = (() => _line != null && !_saving && mounted)
@@ -220,6 +254,11 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       _weight.clear();
       // a new line: its first piece only after the pan was seen empty
       _scaleField.restart();
+      // and its wages its own
+      _wage.clear();
+      _lastWage = null;
+      _lastWhole = false;
+      _wageFrom = null;
       _stones.clear();
       _stonesOpen = false;
       _weighed = null;
@@ -260,20 +299,43 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   }
 
   Future<void> _chooseModel() async {
+    // searched by its name or the supplier's code (the owner, 30 Nov 2026: «الموديلات … هل تدعم البحث؟»)
+    var query = '';
+    bool matches(Map<String, dynamic> m) {
+      final q = query.trim().toLowerCase();
+      return q.isEmpty || '${m['name']} ${m['supplier_code'] ?? ''}'.toLowerCase().contains(q);
+    }
+
     final chosen = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
+            if (_models.length > 1)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: TextField(
+                  key: const Key('station-model-search'),
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'ابحث باسم الموديل أو رمز المورد',
+                  ),
+                  onChanged: (text) => setSheet(() => query = text),
+                ),
+              ),
             ListTile(
               key: const Key('station-model-none'),
               leading: const Icon(Icons.block),
               title: const Text('بلا موديل'),
               onTap: () => Navigator.pop(context, const <String, dynamic>{}),
             ),
-            for (final m in _models)
+            for (final m in _models.where(matches))
               ListTile(
                 key: Key('station-model-${m['id']}'),
                 leading: SizedBox(
@@ -288,7 +350,11 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                 subtitle: Text('${m['supplier_code'] ?? ''}'),
                 onTap: () => Navigator.pop(context, m),
               ),
+            if (!_models.any(matches))
+              const ListTile(title: Text('لا موديل بهذا البحث')),
           ],
+        ),
+        ),
         ),
       ),
     );
@@ -303,6 +369,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     });
     final line = _line;
     final model = _model;
+    if (model == null) _fillWage();
     if (line == null || model == null) return;
     try {
       final check = await _api.pieceWageCheck(
@@ -310,7 +377,10 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         codingId: _isBatch(line) ? line['coding_id'] as int : null,
         modelId: model['id'] as int,
       );
-      if (mounted && _model?['id'] == model['id']) setState(() => _wageCheck = check);
+      if (mounted && _model?['id'] == model['id']) {
+        setState(() => _wageCheck = check);
+        _fillWage();
+      }
     } catch (_) {
       // the warning is a help: without it the piece is still its invoice's
     }
@@ -777,9 +847,15 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         _weight.clear();
         _scaleField.saved();
         _stones.clear();
-        _wage.clear();
+        if (byPiece) {
+          _lastWage = _wage.text.trim();
+          _lastWhole = _wageWhole;
+        } else {
+          _wage.clear();
+        }
         _weighed = null;
       });
+      if (byPiece) _fillWage();
       _weightFocus.requestFocus();
       // Its label: a job of its own -- printed now, or waiting (ADR-097 law 1).
       _labels.print(context, piece, run: _autoPrint);
@@ -899,6 +975,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       child: Text(
         perGram == null ? 'لا أجرة في الوعاء' : '${formatAmount(perGram.toDouble())} للجرام',
         textDirection: perGram == null ? null : TextDirection.ltr,
+        style: Theme.of(context).textTheme.titleLarge,
       ),
     );
   }
@@ -930,11 +1007,23 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       controller: _wage,
       focusNode: _wageFocus,
       textDirection: TextDirection.ltr,
+      style: Theme.of(context).textTheme.headlineSmall,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(
         labelText: _wageWhole ? 'أجرة القطعة كلها' : 'أجرة الجرام',
-        helperText: expected == null ? null : 'الموديل: ${formatAmount(expected.toDouble())} للجرام',
+        labelStyle: Theme.of(context).textTheme.bodyLarge,
+        helperText: switch (_wageFrom) {
+          'model' => 'من الموديل',
+          'last' => 'كالقطعة السابقة',
+          _ => expected != null
+              ? 'الموديل: ${formatAmount(expected.toDouble())} للجرام'
+              : (_wageWhole ? 'للقطعة كلها' : 'لكل جرام'),
+        },
       ),
+      // a figure typed is the piece's own
+      onChanged: (_) {
+        if (_wageFrom != null) setState(() => _wageFrom = null);
+      },
       onSubmitted: (_) => _register(),
     );
   }
@@ -1072,6 +1161,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(
         labelText: 'وزن القطعة (جم)',
+        labelStyle: theme.textTheme.bodyLarge,
         helperText: switch (_weightSource) {
           'scale' => 'من الميزان',
           'typed' => 'مكتوب باليد',
@@ -1093,8 +1183,15 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
             controller: _stones,
             focusNode: _stonesFocus,
             textDirection: TextDirection.ltr,
+            style: theme.textTheme.headlineSmall,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'وزن الفصوص (جم)'),
+            // one line with the weight: its style, a helper line as the weight has (the owner, 30 Nov 2026)
+            decoration: InputDecoration(
+              labelText: 'الفصوص (جم)',
+              // the label at the body's size: the field's large figures are its value's, not its name's
+              labelStyle: theme.textTheme.bodyLarge,
+              helperText: line['stones_kind'] == 'priced' ? 'تُضاف على الوزن' : 'ضمن الوزن',
+            ),
             onChanged: (_) => _askWeigh(),
             onSubmitted: (_) => _register(),
           )
@@ -1139,17 +1236,25 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         ],
       );
     }
+    // One line from a tablet up (the owner, 30 Nov 2026: «تاكد من تصميمها ومحاذاتها»): the fields one
+    // top and one height -- each its helper under it -- and «+ فصوص» and the button level with their
+    // boxes, not centred against the helpers.
+    Widget level(Widget child) => SizedBox(height: _fieldBox, child: Center(child: child));
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(flex: 2, child: weight),
         const SizedBox(width: 12),
-        if (stones != null) Expanded(child: stones) else addStones,
+        if (stones != null) Expanded(child: stones) else level(addStones),
         if (wage != null) ...[const SizedBox(width: 12), Expanded(child: wage)],
         const SizedBox(width: 12),
-        button,
+        Align(alignment: AlignmentDirectional.topStart, child: level(button)),
       ],
     );
   }
+
+  /// The height of an entry field's box (its helper under it): the button and «+ فصوص» stand level with it.
+  static const _fieldBox = 64.0;
 
   /// Enter on the weight: a batch's piece whose wage is not yet written goes
   /// to its wage -- the next field, not a warning (the tour of 30 Nov 2026);
@@ -1624,7 +1729,6 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              if (_wageByPiece(line)) _wageKind(),
               if (_scale != null)
                 ScaleStrip(
                   scale: _scale!,
@@ -1633,6 +1737,8 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                   canTake: !_saving,
                   onTake: _scaleField.take,
                 ),
+              // the wage's kind right above the entry its wage field is in
+              if (_wageByPiece(line)) _wageKind(),
               _current(context),
               _entry(context, line),
               _weighedLine(context),

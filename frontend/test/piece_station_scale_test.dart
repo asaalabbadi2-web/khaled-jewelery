@@ -8,6 +8,8 @@
 // one -- the station works as before, its weights typed.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api_service.dart';
 import 'package:frontend/screens/piece_station_screen.dart';
@@ -70,9 +72,9 @@ class _Api extends ApiService {
   }
 }
 
-Future<void> _open(WidgetTester tester, _Api api, ScaleService? scale) async {
+Future<void> _open(WidgetTester tester, _Api api, ScaleService? scale, {Size size = const Size(1400, 1800)}) async {
   SharedPreferences.setMockInitialValues({'jwt_token': 't'});
-  tester.view.physicalSize = const Size(1400, 1800);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(theme: LightTheme.theme, home: PieceStationScreen(api: api, scale: scale)));
@@ -96,6 +98,15 @@ Future<(FakeScaleLink, ScaleService)> _scale() async {
 }
 
 void main() {
+  // the shop's font: a label measured in the test's own wide glyphs would never fit (the alignment's tests)
+  setUpAll(() async {
+    final cairo = FontLoader('Cairo');
+    for (final w in ['Regular', 'SemiBold', 'Bold']) {
+      cairo.addFont(rootBundle.load('assets/fonts/Cairo-$w.ttf'));
+    }
+    await cairo.load();
+  });
+
   testWidgets('a piece on the pan: taken once stable, Enter registers it «من الميزان»', (tester) async {
     final api = _Api();
     final (link, scale) = await _scale();
@@ -214,6 +225,43 @@ void main() {
     expect(link.opened.single.$2, isFalse, reason: 'no question: picked before');
     expect(link.opened.single.$1.baudRate, const ScalePortSettings().baudRate);
     expect(scale.state, ScaleState.connected);
+    scale.dispose();
+  });
+
+  // The owner, 30 Nov 2026: «حقول الادخال في محطة الترميز تاكد من تصميمها ومحاذاتها». Drawn at three
+  // widths: the weight was taller than its row (its helper under it), the others centred against it;
+  // the stones' label cut; on a phone the scale's words broke letter by letter.
+  for (final size in const [Size(1400, 1800), Size(820, 1180)]) {
+    testWidgets('${size.width.toInt()}: the entry\'s fields stand on one line -- one top, one height, the button beside',
+        (tester) async {
+      final (_, scale) = await _scale();
+      await _open(tester, _Api(), scale, size: size);
+      await tester.tap(find.byKey(const Key('piece-stones-add')));
+      await tester.pumpAndSettle();
+      final weight = tester.getRect(find.byKey(const Key('piece-weight')));
+      final stones = tester.getRect(find.byKey(const Key('piece-stones')));
+      final button = tester.getRect(find.byKey(const Key('piece-register')));
+      expect(stones.top, weight.top, reason: 'one top');
+      expect(stones.height, weight.height, reason: 'one height: each its helper line');
+      // the field's box: its top to its helper line's top -- the button centred on it, not on box and helper
+      final helper = tester.getRect(find.text('كما يقول الميزان'));
+      final boxCentre = (weight.top + helper.top) / 2;
+      expect((button.center.dy - boxCentre).abs(), lessThan(6), reason: 'the button level with the fields\' boxes');
+      final label = tester.renderObject<RenderParagraph>(find.text('الفصوص (جم)'));
+      expect(label.didExceedMaxLines, isFalse, reason: 'the stones\' label whole');
+      scale.dispose();
+    });
+  }
+
+  testWidgets('on a phone the scale\'s strip is two lines: the weight and its words, then its buttons', (tester) async {
+    final (link, scale) = await _scale();
+    await _open(tester, _Api(), scale, size: const Size(390, 1400));
+    await _says(tester, link, 12.34);
+    final live = tester.getRect(find.byKey(const Key('station-scale-live')));
+    final take = tester.getRect(find.byKey(const Key('station-scale-take')));
+    expect(take.top, greaterThanOrEqualTo(live.bottom), reason: 'the buttons under, the words never squeezed');
+    final words = tester.renderObject<RenderParagraph>(find.text('جم · مستقر'));
+    expect(words.size.height, lessThan(30), reason: 'one line');
     scale.dispose();
   });
 }

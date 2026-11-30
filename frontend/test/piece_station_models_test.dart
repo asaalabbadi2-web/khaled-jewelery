@@ -47,7 +47,11 @@ class _Api extends ApiService {
   @override
   Future<List<Map<String, dynamic>>> getPieceModels({int? categoryId, String? q, bool includeInactive = false}) async {
     if (modelsFail) throw Exception('offline');
-    return [_sun];
+    return [
+      _sun,
+      {'id': 6, 'name': 'بنجرة القمر', 'supplier_code': 'SUP-B-204', 'thumbnail': null, 'sizes': []},
+      {'id': 7, 'name': 'بنجرة النجمة', 'supplier_code': 'SUP-A-301', 'thumbnail': null, 'sizes': []},
+    ];
   }
 
   @override
@@ -164,4 +168,24 @@ void main() {
     expect(weightFocused(), isTrue, reason: 'after a model');
     // a click away from a field drops its focus on the shop's PC and in any browser -- not on a native phone
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  // The owner, 30 Nov 2026: «الموديلات وبقية القوائم هل تدعم البحث؟» -- the station's picker had none.
+  testWidgets('the models are searched by name or the supplier\'s code', (tester) async {
+    await _open(tester, _Api());
+    await tester.tap(find.byKey(const Key('station-model-change')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('station-model-search')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('station-model-search')), 'قمر');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('station-model-6')), findsOneWidget);
+    expect(find.byKey(const Key('station-model-5')), findsNothing);
+    await tester.enterText(find.byKey(const Key('station-model-search')), 'sup-a');
+    await tester.pumpAndSettle();
+    expect([5, 7].map((id) => find.byKey(Key('station-model-$id')).evaluate().length), [1, 1]);
+    expect(find.byKey(const Key('station-model-6')), findsNothing);
+    expect(find.byKey(const Key('station-model-none')), findsOneWidget, reason: '«بلا موديل» always there');
+    await tester.tap(find.byKey(const Key('station-model-7')));
+    await tester.pumpAndSettle();
+    expect(find.text('بنجرة النجمة'), findsOneWidget);
+  });
 }
