@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
 
 import '../api_service.dart';
+import '../models/permissions_model.dart' show PermissionCodes;
 import '../models/safe_box_model.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_semantic_colors.dart';
@@ -548,9 +549,12 @@ class _PiecesScreenState extends State<PiecesScreen> {
     _load();
   }
 
-  /// «إلغاء الترميز» (the owner, 28 Nov 2026): the manager's -- a held piece of a stock batch.
+  /// «إلغاء الترميز» (the owner, 28 Nov 2026): a held piece of a stock batch or a receipt -- not a
+  /// split's part -- for whoever holds «إلغاء ترميز قطعة» (30 Nov 2026). The server says the rest.
   bool _canUncode(Map<String, dynamic> p) =>
-      p['state'] == 'in_stock' && p['coding_id'] != null && context.read<AuthProvider>().hasPermission('items.delete');
+      p['state'] == 'in_stock' &&
+      p['split_part_id'] == null &&
+      context.read<AuthProvider>().hasPermission(PermissionCodes.itemsUncode);
 
   Future<void> _uncode(Map<String, dynamic> p) async {
     final reason = await showDialog<String>(context: context, builder: (_) => _UncodeDialog(code: '${p['item_code']}'));

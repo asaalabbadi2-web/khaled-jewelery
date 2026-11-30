@@ -45,8 +45,9 @@ POST /api/stock-codings           -- «ترميز من المخزون الموج
      sent with its own (wage, wage_whole; ADR-096 §4). No weight: coded piece
      by piece from the place's unclassified grams (the owner, 27 Nov 2026).
 POST /api/stock-codings/<id>/end  -- a batch ended: it takes no piece after.
-POST /api/pieces/<id>/uncode      -- a held piece of a stock batch, its coding undone -- reason; the
-     manager's (items.delete): its grams back to its category, its chip stopped (28 Nov 2026).
+POST /api/pieces/<id>/uncode      -- a held piece of a stock batch or a receipt's line, its coding undone --
+     reason; its own permission (items.uncode, 30 Nov 2026): its grams back to its category -- a line's,
+     its rest to code again -- its chip stopped (28 Nov 2026).
 POST /api/stock-codings/<id>/uncode -- a batch undone: each of its pieces still held, the batch ended.
 POST /api/pieces/<id>/split/check -- a split read before it is made (ADR-099):
      parts [{category_id, weight, stones_weight, wage?}] -- each part's wage
@@ -334,9 +335,10 @@ def stock_coding_open():
 
 
 @pieces_bp.route('/pieces/<int:piece_id>/uncode', methods=['POST'])
-@require_permission('items.delete')
+@require_permission('items.uncode')
 def piece_uncode(piece_id: int):
-    """A held piece of a stock batch, its coding undone by the manager, with its reason."""
+    """A held piece of a stock batch or a receipt's line, its coding undone, with its reason -- its own
+    permission (the owner, 30 Nov 2026: «صلاحية منفصلة»): the manager's, and the coder given it."""
     from services.pieces import uncode_piece
     piece = db.session.get(Item, piece_id)
     if piece is None:

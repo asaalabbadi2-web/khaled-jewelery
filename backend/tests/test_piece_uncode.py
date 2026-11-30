@@ -8,9 +8,10 @@ mistake, or a batch not finished before the shop opens, had no way back but sell
    place under no number -- no entry, the place's grams as they were;
 2. its adopted chip stopped, said so when read; its number kept in the record, said uncoded,
    never used again;
-3. only a held piece of a stock batch -- not one sold, not a receipt's nor a split's, not one
-   whose wage its pool gave it;
-4. a reason, a name, the audit log; the manager's (items.delete);
+3. only a held piece of a stock batch -- not one sold, not a split's, not one whose wage its pool
+   gave it (a receipt's too since 30 Nov 2026: tests/test_piece_uncode_receipt.py);
+4. a reason, a name, the audit log; its own permission (items.uncode, the manager's; 30 Nov 2026),
+   the batch the manager's (items.delete);
 5. a batch undone: each of its pieces still held undone, the batch ended;
 6. none of the category held: back to weight, as ever.
 The category's settling on opening stays: its sales did come out of that gold.

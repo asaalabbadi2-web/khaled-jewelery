@@ -8,9 +8,11 @@ import 'package:provider/provider.dart';
 import '../api_service.dart';
 import '../providers/auth_provider.dart';
 import '../models/category_model.dart';
+import '../models/permissions_model.dart' show PermissionCodes;
 import '../models/safe_box_model.dart';
 import '../theme/app_breakpoints.dart';
 import '../theme/app_semantic_colors.dart';
+import '../utils/bidi.dart' show ltrIsolate;
 import '../utils/currency_utils.dart' show formatAmount, formatGrams;
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
@@ -599,6 +601,52 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       await _close();
     } catch (e) {
       if (mounted) AppFeedback.error(context, e);
+    }
+  }
+
+  /// A piece registered by mistake (the owner, 30 Nov 2026: «صلاحية منفصلة»): whoever holds «إلغاء ترميز
+  /// قطعة», a piece in the stock that is not a split's part. The server judges the rest and says why.
+  bool _canUncode(Map<String, dynamic> p) =>
+      p['in_stock'] != false &&
+      p['split_part_id'] == null &&
+      p['uncoded_at'] == null &&
+      Provider.of<AuthProvider?>(context, listen: false)?.hasPermission(PermissionCodes.itemsUncode) == true;
+
+  /// Its coding undone with its reason -- never its weight edited, never deleted: its number lifted off
+  /// the line, its weight the line's rest again, its chip stopped; then registered anew.
+  Future<void> _uncodePiece(Map<String, dynamic> p) async {
+    // its number kept whole in the Arabic words: «إلغاء ترميز KJ-000010؟», never «؟KJ-000010» (the rehearsal)
+    final code = ltrIsolate('${p['item_code']}');
+    final why = await showDialog<String>(
+      context: context,
+      builder: (_) => _CloseRestDialog(
+        title: 'إلغاء ترميز $code؟',
+        body: 'يُرفع رقمها عن السطر ويعود وزنها (${_g(p['weight'])} جم) إلى باقيه لتُسجَّل من جديد، '
+            'وتُلغى رقاقتها، ويبقى رقمها في السجلّ ولا يُستعمل ثانية. انزع بطاقتها وأتلفها.',
+        reason: 'وزن مكتوب خطأ',
+        action: 'ألغِ ترميزها',
+      ),
+    );
+    final reason = why?.trim() ?? '';
+    final line = _line;
+    if (reason.isEmpty || line == null || !mounted) return;
+    try {
+      await _api.uncodePiece(p['id'] as int, reason);
+      final body = _isBatch(line)
+          ? await _api.pieceCoding(line['coding_id'] as int)
+          : await _api.pieceLine(line['line_id'] as int);
+      if (!mounted) return;
+      setState(() {
+        _line = body['line'] as Map<String, dynamic>;
+        _pieces = (body['pieces'] as List? ?? []).cast<Map<String, dynamic>>();
+        if (_last?['id'] == p['id']) _last = null;
+        _weighed = null;
+      });
+      AppFeedback.success(context, 'أُلغي ترميز $code: انزع بطاقتها وأتلفها، ثم سجّلها من جديد');
+      _weightFocus.requestFocus();
+      _refreshQueue();
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e, title: 'لم يُلغَ الترميز');
     }
   }
 
@@ -1347,14 +1395,23 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
               Text('$message', key: const Key('station-last-message'), style: theme.textTheme.bodyMedium),
             ],
             if (label?['attempt_id'] != null) ...[const SizedBox(height: 8), _steps(context, label!)],
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: PieceLabelCell(
-                piece: last,
-                busy: _printing.contains(last['id']),
-                actions: _labels,
-                showState: false,
-              ),
+            Row(
+              children: [
+                if (_canUncode(last))
+                  TextButton.icon(
+                    key: Key('station-uncode-${last['id']}'),
+                    icon: const Icon(Icons.undo),
+                    label: const Text('إلغاء ترميزها'),
+                    onPressed: () => _uncodePiece(last),
+                  ),
+                const Spacer(),
+                PieceLabelCell(
+                  piece: last,
+                  busy: _printing.contains(last['id']),
+                  actions: _labels,
+                  showState: false,
+                ),
+              ],
             ),
             // its label as it prints, both faces (ADR-097 ط5)
             Center(
@@ -1461,6 +1518,21 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                     if (label['generation'] != null) fact('الجيل', '${label['generation']}', ltr: true),
                     if (label['attempt_id'] != null) ...[const SizedBox(height: 4), _steps(sheet, label)],
                     if (message != null) ...[const SizedBox(height: 8), Text('$message')],
+                  ],
+                  if (_canUncode(p)) ...[
+                    const Divider(height: 24),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: OutlinedButton.icon(
+                        key: Key('piece-details-uncode-${p['id']}'),
+                        icon: const Icon(Icons.undo),
+                        label: const Text('إلغاء ترميز هذه القطعة'),
+                        onPressed: () {
+                          Navigator.of(sheet).pop();
+                          _uncodePiece(p);
+                        },
+                      ),
+                    ),
                   ],
                 ],
               ),

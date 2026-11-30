@@ -25,9 +25,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> _piece(String code, String name, double weight,
         {String state = 'in_stock', double? wage, String? tag, double stones = 0, String? place = 'المعرض',
-        Map<String, dynamic>? model, Map<String, dynamic>? size, int? codingId}) =>
+        Map<String, dynamic>? model, Map<String, dynamic>? size, int? codingId, int? splitPartId}) =>
     {
       'coding_id': codingId,
+      'split_part_id': splitPartId,
       'id': int.parse(code.substring(3)),
       'item_code': code,
       'barcode': code,
@@ -340,11 +341,12 @@ void main() {
     expect(find.text('القطعة تولد عند الاستلام، في «محطة ترميز القطع».'), findsOneWidget);
   });
 
-  // A piece's coding undone (the owner, 28 Nov 2026): the manager's (items.delete), a held piece of a
-  // stock batch, with its reason -- its grams back to its category, its chip stopped, by the server.
-  testWidgets('the manager undoes a stock piece\'s coding with its reason', (tester) async {
+  // A piece's coding undone (the owner, 28 Nov 2026), with its reason -- its grams back to its category,
+  // its chip stopped, by the server. Its own permission since 30 Nov 2026 (items.uncode): the manager's,
+  // and the coder given it -- a stock batch's piece or a receipt's.
+  testWidgets('whoever is given «إلغاء ترميز قطعة» undoes a piece\'s coding with its reason', (tester) async {
     final api = _FakeApi(pieces: [_piece('KJ-000250', 'بنجرة ذهب 21', 20.0, wage: 800, codingId: 6)]);
-    await _mount(tester, PiecesScreen(api: api), permissions: const ['items.view', 'items.edit', 'items.delete']);
+    await _mount(tester, PiecesScreen(api: api), permissions: const ['items.view', 'items.uncode']);
     await tester.tap(find.byKey(const Key('piece-actions-KJ-000250')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('إلغاء الترميز'));
@@ -355,21 +357,27 @@ void main() {
     expect(api.uncoded, [(250, 'رُمّزت بالخطأ')]);
   });
 
-  testWidgets('no undoing a coding but the manager\'s, and a stock batch\'s piece', (tester) async {
+  testWidgets('no undoing a coding without its own permission, nor a split\'s part', (tester) async {
     final api = _FakeApi(pieces: [
       _piece('KJ-000250', 'بنجرة ذهب 21', 20.0, wage: 800, codingId: 6),
       _piece('KJ-000251', 'بنجرة استلام', 20.0, wage: 800),
+      _piece('KJ-000252', 'إسوارة من طقم', 10.0, wage: 300, splitPartId: 4),
     ]);
-    await _mount(tester, PiecesScreen(api: api));
+    await _mount(tester, PiecesScreen(api: api), permissions: const ['items.view', 'items.delete']);
     await tester.tap(find.byKey(const Key('piece-actions-KJ-000250')));
     await tester.pumpAndSettle();
-    expect(find.text('إلغاء الترميز'), findsNothing, reason: 'not the manager');
+    expect(find.text('إلغاء الترميز'), findsNothing, reason: 'its own permission, not deleting items');
     await tester.tapAt(Offset.zero);
     await tester.pumpAndSettle();
-    await _mount(tester, PiecesScreen(api: api), permissions: const ['items.view', 'items.delete']);
+    await _mount(tester, PiecesScreen(api: api), permissions: const ['items.view', 'items.uncode']);
     await tester.tap(find.byKey(const Key('piece-actions-KJ-000251')));
     await tester.pumpAndSettle();
-    expect(find.text('إلغاء الترميز'), findsNothing, reason: 'a receipt\'s piece');
+    expect(find.text('إلغاء الترميز'), findsOneWidget, reason: 'a receipt\'s piece too');
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('piece-actions-KJ-000252')));
+    await tester.pumpAndSettle();
+    expect(find.text('إلغاء الترميز'), findsNothing, reason: 'a split\'s part: its split\'s');
   });
 
   testWidgets('a first load that fails says so, and tries again', (tester) async {

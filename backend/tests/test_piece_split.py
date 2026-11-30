@@ -178,6 +178,15 @@ def test_a_split_piece_is_never_split_nor_sold_again(app, shop):
         == 'piece_sold'
 
 
+def test_a_split_part_is_not_uncoded_its_split_has_its_entry(app, shop):
+    """The station's undoing (the owner, 30 Nov 2026) is a receipt's piece or a batch's: a part of a
+    split is its split's, written by its own entry."""
+    from services.pieces import uncode_piece
+    split = _split(shop)
+    bracelet = Item.query.filter_by(split_part_id=split.parts[3].id).one()
+    assert _refused(lambda: uncode_piece(bracelet, reason='x', by='t', now=SPLIT_AT)) == 'piece_uncode_split'
+
+
 def test_a_set_is_sold_whole_by_its_tag_until_it_is_split(app, shop):
     refuse_piece_sales('بيع', [{'item_id': shop['set'].id, 'weight': 40.0, 'wage': 30.0}])   # not refused
 

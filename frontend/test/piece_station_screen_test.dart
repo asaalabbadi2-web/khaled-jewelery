@@ -16,6 +16,7 @@ import 'package:frontend/models/safe_box_model.dart';
 import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/screens/piece_station_screen.dart';
 import 'package:frontend/theme/app_theme.dart';
+import 'package:frontend/utils/bidi.dart';
 import 'package:frontend/widgets/piece_label_actions.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,6 +95,16 @@ class _Api extends ApiService {
   Future<Map<String, dynamic>> uncodeStockCoding(int codingId, String reason) async {
     undone.add((codingId, reason));
     return {'undone': 0, 'line': _openBatch(ended: '2026-11-28T09:00:00')};
+  }
+
+  /// A piece's coding undone (the owner, 30 Nov 2026): recorded; the line read again without it.
+  final uncoded = <(int, String)>[];
+
+  @override
+  Future<Map<String, dynamic>> uncodePiece(int pieceId, String reason) async {
+    uncoded.add((pieceId, reason));
+    _n--;
+    return {'piece': {'id': pieceId, 'uncoded_at': '2026-11-30T10:00:00'}};
   }
 
   @override
@@ -206,7 +217,7 @@ class _Api extends ApiService {
   @override
   Future<Map<String, dynamic>> pieceLine(int lineId) async => {
         'line': {
-          ..._line(),
+          ..._line(pieces: _n, coded: _n == 0 ? 0 : 14.37),
           if (pricedStones) 'stones_kind': 'priced',
           if (restClosable) ...{'pieces': 3, 'pieces_weight': 29.97, 'rest': 0.03, 'rest_closable': true},
         },
@@ -1093,5 +1104,81 @@ void main() {
     expect(find.byKey(const Key('station-weighed')), findsNothing, reason: 'the old refusal no longer said under it');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
+  });
+
+  // ── a piece registered by mistake (the owner, 30 Nov 2026: «صلاحية منفصلة») ──
+
+  Future<void> openAs(WidgetTester tester, _Api api, List<String> permissions) async {
+    SharedPreferences.setMockInitialValues({
+      'jwt_token': 't',
+      'auth_current_user': jsonEncode(AppUserModel.fromJson({
+        'id': 4, 'username': 'coder', 'full_name': 'المرمّز', 'role': 'storekeeper', 'is_active': true,
+        'is_admin': false, 'employee_id': 16, 'effective_permissions': permissions,
+        'permissions': null, 'must_change_password': false,
+      }).toStorageMap()),
+    });
+    tester.view.physicalSize = const Size(1400, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final auth = AuthProvider();
+    await auth.init();
+    await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
+      value: auth,
+      child: MaterialApp(theme: LightTheme.theme, home: PieceStationScreen(api: api)),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-line-7')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a piece registered by mistake: its coding undone here, its weight the line\'s rest again',
+      (tester) async {
+    final api = _Api();
+    await openAs(tester, api, const ['items.view', 'items.create', 'items.uncode']);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+    await tester.tap(find.byKey(const Key('piece-register')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الباقي 15.63 جم'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('station-uncode-101')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('انزع بطاقتها'), findsOneWidget, reason: 'the label is said before');
+    expect(find.text('إلغاء ترميز ${ltrIsolate('KJ-000121')}؟'), findsOneWidget,
+        reason: 'its number kept whole: the «؟» never jumps before it');
+    expect(tester.widget<TextField>(find.byKey(const Key('station-close-rest-reason'))).controller!.text,
+        'وزن مكتوب خطأ', reason: 'the usual reason written for it');
+    await tester.tap(find.byKey(const Key('station-close-rest-sure')));
+    await tester.pumpAndSettle();
+    expect(api.uncoded, [(101, 'وزن مكتوب خطأ')]);
+    expect(find.textContaining('الباقي 30.00 جم'), findsOneWidget, reason: 'the line read again: its rest back');
+    expect(find.byKey(const Key('station-last')), findsNothing, reason: 'the piece is no longer the line\'s');
+    expect(find.textContaining('أُلغي ترميز ${ltrIsolate('KJ-000121')}'), findsOneWidget);
+    expect(focused(tester, 'piece-weight'), isTrue, reason: 'registered again from its weight');
+  });
+
+  testWidgets('a piece in the log: its details offer the undoing too', (tester) async {
+    final api = _Api();
+    await openAs(tester, api, const ['items.view', 'items.uncode']);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+    await tester.tap(find.byKey(const Key('piece-register')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-piece-101')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('piece-details-uncode-101')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-close-rest-sure')));
+    await tester.pumpAndSettle();
+    expect(api.uncoded.single.$1, 101);
+  });
+
+  testWidgets('no undoing without «إلغاء ترميز قطعة» -- deleting items is not it', (tester) async {
+    final api = _Api();
+    await openAs(tester, api, const ['items.view', 'items.create', 'items.delete']);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+    await tester.tap(find.byKey(const Key('piece-register')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('station-uncode-101')), findsNothing);
+    await tester.tap(find.byKey(const Key('station-piece-101')).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('piece-details-uncode-101')), findsNothing);
   });
 }

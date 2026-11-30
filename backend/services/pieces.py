@@ -63,7 +63,8 @@ def _source_filter(source):
     if isinstance(source, StockCoding):
         # a piece whose coding was undone is no longer its batch's: its grams are to code again
         return (Item.coding_id == source.id) & Item.uncoded_at.is_(None)
-    return Item.receipt_item_id == source.id
+    # a receipt's piece undone at the station (the owner, 30 Nov 2026): its grams the line's rest again
+    return (Item.receipt_item_id == source.id) & Item.uncoded_at.is_(None)
 
 
 def pieces_weight(source) -> float:
@@ -993,11 +994,13 @@ def end_coding(batch: StockCoding, *, by: str, now) -> StockCoding:
 
 
 def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
-    """A held piece of a stock batch, its coding undone (the owner, 28 Nov 2026) -- or PieceRefused,
-    nothing written: its grams back to its category in its place under no number (no entry, the
-    place's grams as they were), its adopted chip stopped, its number kept, said uncoded. Not a sold
-    piece, not a receipt's nor a split's, not one whose wage its pool gave it (ADR-096: an entry
-    moved it)."""
+    """A held piece of a stock batch (the owner, 28 Nov 2026) or of a receipt's line (30 Nov 2026),
+    its coding undone -- or PieceRefused, nothing written: its grams back to its category in its
+    place under no number (no entry, the place's grams as they were) -- a line's, its rest to code
+    again -- its adopted chip stopped, its number kept, said uncoded. Not a sold piece, not a split's
+    (its split's entry), not one of a line whose rest was closed or took the count's surplus (its
+    entry written on the pieces as they stood), not one whose wage the wages' ledger gave it
+    (ADR-096: an entry moved it)."""
     from models import AuditLog, PieceTag, WageAllocation
     reason = str(reason or '').strip()
     if not reason:
@@ -1007,14 +1010,30 @@ def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
         raise PieceRefused('piece_unknown', 'ليست قطعة مرمَّزة')
     if piece.uncoded_at is not None:
         raise PieceRefused('piece_uncoded', f'القطعة {piece.item_code} أُلغي ترميزها من قبل')
-    if piece.coding_id is None:
-        raise PieceRefused('piece_uncode_batch_only',
-                           f'القطعة {piece.item_code} من استلام أو تفكيك: يُلغى ترميز قطع المخزون الموجود وحدها')
+    if piece.coding_id is None and piece.receipt_item_id is None:
+        raise PieceRefused('piece_uncode_split',
+                           f'القطعة {piece.item_code} جزء من تفكيك: يُصحَّح التفكيك بمستنده، لا بإلغاء الترميز')
+    if piece.receipt_item_id is not None:
+        line = db.session.get(InvoiceItem, piece.receipt_item_id)
+        if abs(closed_rest(line)) > GRAM:
+            raise PieceRefused('piece_uncode_rest_closed',
+                               f'باقي سطر القطعة {piece.item_code} أُقفل أو زِيد جردًا بقيد: قطعه نهائية، '
+                               'ويصحّحها الجرد')
+        # its grams go back to the line's own allocations, where the next piece takes them from
+        receipt = {e.id for e in JournalEntry.query.filter_by(reference_type='invoice', reference_id=line.invoice_id,
+                                                               is_deleted=False)}
+        moved = (StockLineAllocation.query.join(JournalEntryLine,
+                                                JournalEntryLine.id == StockLineAllocation.journal_entry_line_id)
+                 .filter(StockLineAllocation.item_id == piece.id,
+                         JournalEntryLine.journal_entry_id.notin_(receipt or {-1})).first())
+        if moved is not None:
+            raise PieceRefused('piece_uncode_moved',
+                               f'القطعة {piece.item_code} نُقلت من موقع استلامها: أعدها إليه أولًا')
     if piece_held(piece.id) <= GRAM:
         raise PieceRefused('piece_not_in_stock', f'القطعة {piece.item_code} ليست في المخزون')
     if WageAllocation.query.filter_by(item_id=piece.id).first() is not None:
         raise PieceRefused('piece_uncode_wage_moved',
-                           f'أجرة القطعة {piece.item_code} نُقلت إليها من متوسط تصنيفها بقيد: لا يُلغى ترميزها')
+                           f'أجرة القطعة {piece.item_code} في دفتر الأجور بقيد: لا يُلغى ترميزها')
     for row in StockLineAllocation.query.filter_by(item_id=piece.id).all():
         row.item_id = None                              # its category's, under no number
     tag = PieceTag.query.filter_by(item_id=piece.id, stopped_at=None).first()
@@ -1025,6 +1044,7 @@ def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
     AuditLog.log_action(user_name=by, action='piece_uncoded', entity_type='Item', entity_id=piece.id,
                         entity_number=piece.item_code,
                         details=json.dumps({'reason': reason, 'coding_id': piece.coding_id,
+                                            'line_id': piece.receipt_item_id,
                                             'weight': float(piece.weight or 0), 'at': now.isoformat()},
                                            ensure_ascii=False))
     return piece
