@@ -26,6 +26,20 @@ def books(vworld):
             'prepaid': role_account_id('prepaid_expenses'), 'accrued': role_account_id('accrued_expenses')}
 
 
+@pytest.fixture
+def cancelled_mid_november(monkeypatch):
+    """A voucher cancelled on 15 Nov 2026: the cancel route dates its reversal by the wall clock, and these
+    tests were written on 30 Nov to run their November after it -- from 1 Dec they read a December
+    cancellation and failed. The route's clock fixed here, the test's November whole again."""
+    import routes.vouchers as vouchers_route
+
+    class _Nov15(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 15, 12, 0)
+    monkeypatch.setattr(vouchers_route, 'datetime', _Nov15)
+
+
 def expense(books, amount=144900, start=date(2026, 1, 1), end=date(2026, 12, 31), description='إيجار المعرض 2026'):
     return create(description=description, expense_account_id=books['rent_account'], amount=amount,
                   period_start=start, period_end=end, by='tester', now=datetime(2026, 1, 1))

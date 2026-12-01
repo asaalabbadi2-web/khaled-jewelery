@@ -25,7 +25,7 @@ from services.books_invariants import (
 )
 from services.period_expense import accrue
 from services.period_lock import PeriodLockRefused, move, pending
-from tests.period_expense_world import books, expense, pay  # noqa: F401 (fixture)
+from tests.period_expense_world import books, cancelled_mid_november, expense, pay  # noqa: F401 (fixture)
 from tests.voucher_world import auto_post, create, vworld  # noqa: F401 (fixture)
 
 NOW = datetime(2026, 11, 14, 10, 0)
@@ -67,7 +67,7 @@ def test_the_ledger_and_the_expenses_agree_and_a_manual_entry_is_reported(books)
         (PERIOD_EXPENSE_LEDGER_DRIFT, f"account:{books['prepaid']}", 50.0)]
 
 
-def test_a_payment_cancelled_after_installments_is_reported_until_reclassified(auth_headers, books):
+def test_a_payment_cancelled_after_installments_is_reported_until_reclassified(auth_headers, books, cancelled_mid_november):
     auto_post(True)
     licence = expense(books, amount=1200, description='رخصة')
     vid = pay(auth_headers, books, licence, 1200, date(2026, 1, 1)).get_json()['id']

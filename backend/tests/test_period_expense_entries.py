@@ -24,7 +24,7 @@ from services.period_expense import (
     MONTH_ENTRY, PeriodExpenseRefused, accrue, cancel, edit, posted_accrual, values,
 )
 from services.period_lock import move
-from tests.period_expense_world import books, debits, expense, pay  # noqa: F401 (fixture)
+from tests.period_expense_world import books, cancelled_mid_november, debits, expense, pay  # noqa: F401 (fixture)
 from tests.voucher_world import auto_post, vworld  # noqa: F401 (fixture)
 
 NOW = datetime(2026, 11, 14, 10, 0)
@@ -159,7 +159,7 @@ def test_closed_months_are_not_written_the_first_open_one_takes_them(books):
 
 # ── the two accounts: reclassified when the sum is right, reported when not ───
 
-def test_a_payment_cancelled_after_installments_is_reclassified(auth_headers, books):
+def test_a_payment_cancelled_after_installments_is_reclassified(auth_headers, books, cancelled_mid_november):
     auto_post(True)
     licence = expense(books, amount=1200, description='رخصة')
     vid = pay(auth_headers, books, licence, 1200, date(2026, 1, 1)).get_json()['id']
