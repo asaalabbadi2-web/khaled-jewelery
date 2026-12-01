@@ -116,6 +116,16 @@ def get_items():
     def wage_of(i):
         return piece_wage.get(i.id) if i.id in piece_wage or is_piece(i) else i.wage
 
+    # A piece's model's photo, its look on the sale line (the owner, 1 Dec 2026): the models read once
+    # for the whole list.
+    from models import PieceModel
+    model_ids = {i.model_id for i in items if getattr(i, 'model_id', None)}
+    models = {m.id: m for m in PieceModel.query.filter(PieceModel.id.in_(model_ids))} if model_ids else {}
+
+    def photo_of(i, field):
+        model = models.get(getattr(i, 'model_id', None))
+        return getattr(model, field) if model is not None else None
+
     return jsonify([
         {
             'id': i.id,
@@ -131,6 +141,8 @@ def get_items():
             'manufacturing_wage_per_gram': wage_of(i) if is_piece(i) else i.manufacturing_wage_per_gram,
             'is_piece': is_piece(i),
             'wage_known': wage_of(i) is not None if is_piece(i) else True,
+            'model_thumbnail_id': photo_of(i, 'thumbnail_id'),
+            'model_photo_id': photo_of(i, 'photo_id'),
             'description': i.description,
             'price': i.price,
             'stock': i.stock

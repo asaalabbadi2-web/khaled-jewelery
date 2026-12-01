@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api_service.dart';
+import 'package:frontend/screens/piece_model_form_screen.dart' show ModelImage;
+import 'package:image/image.dart' as img;
 import 'package:frontend/screens/tag_check_screen.dart';
 import 'package:frontend/theme/app_theme.dart';
 import 'package:frontend/utils/bidi.dart';
@@ -16,6 +18,7 @@ const _stopped = '4B4A00010000000000000101';
 const _attempt = '4B4A00010000000000000301';
 const _sold = '4B4A00010000000000000401';
 const _split = '4B4A00010000000000000501';
+const _bar = '4B4A00010000000000000601';
 
 class _Api extends ApiService {
   final resolved = <(int, Map<String, dynamic>)>[];
@@ -23,8 +26,21 @@ class _Api extends ApiService {
   bool settledOne = false;
 
   @override
+  Future<Uint8List> attachmentBytes(int id) async =>
+      Uint8List.fromList(img.encodePng(img.Image(width: 40, height: 30)));
+
+  @override
   Future<Map<String, dynamic>> pieceByTag(String value) async {
     asked.add(value);
+    if (value == _bar) {
+      return {
+        'piece': {'item_code': 'KJ-000601', 'weight': 10.0, 'stones_weight': 0, 'in_stock': true, 'karat': '24',
+                  'category_name': 'سبائك 24', 'description': 'رقم المصفاة 0042', 'wage': 120.0,
+                  'model': {'name': 'سبيكة 10 جم', 'photo_id': 6, 'thumbnail_id': 5}, 'size': null},
+        'tag': {'state': 'active', 'generation': 1},
+        'location': {'name': 'الذهب المعروض'},
+      };
+    }
     if (value == _active || (value == _attempt && settledOne)) {
       return {
         'piece': {'item_code': value == _active ? 'KJ-000101' : 'KJ-000301', 'weight': 12.40, 'stones_weight': 0.35,
@@ -99,6 +115,27 @@ void main() {
     expect(verdictIcon(tester, _active, Icons.verified_outlined), isTrue);
     expect(find.text('12.40 جم · فصوص 0.35 جم · بنجرة الشمس'), findsOneWidget);
     expect(_said(tester, 'check-tag-$_active'), 'رقاقة معتمدة', reason: 'no generation where it does not matter');
+  });
+
+  // The owner, 1 Dec 2026: «عند قراءة بطاقة قطعه ان تظهر مواصفات القطعه وصورتها»
+  testWidgets('a piece read is shown whole: its model\'s photo, opened whole on a tap; its karat, category, '
+      'description and wage', (tester) async {
+    await _open(tester, _Api());
+    await _read(tester, _bar);
+    final photo = tester.widget<ModelImage>(find.byKey(const Key('check-photo-$_bar')));
+    expect((photo.attachmentId, photo.fullId), (5, 6), reason: 'its model\'s thumbnail, its photo on a tap');
+    expect(find.text('10.00 جم · سبيكة 10 جم'), findsOneWidget);
+    expect(_said(tester, 'check-kind-$_bar'), 'عيار 24 · سبائك 24');
+    expect(_said(tester, 'check-description-$_bar'), isolateLatin('رقم المصفاة 0042'), reason: 'its number LTR');
+    expect(_said(tester, 'check-wage-$_bar'), 'الأجرة 120.00');
+  });
+
+  testWidgets('no model\'s photo: no box for it, the facts as they are', (tester) async {
+    await _open(tester, _Api());
+    await _read(tester, _sold);
+    expect(find.byType(ModelImage), findsNothing);
+    expect(find.byKey(const Key('check-description-$_sold')), findsNothing);
+    expect(find.byKey(const Key('check-wage-$_sold')), findsNothing);
   });
 
   testWidgets('a sold piece: how it left heads the card, its own icon, its date never reversed', (tester) async {

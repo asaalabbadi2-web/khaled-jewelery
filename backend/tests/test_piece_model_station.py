@@ -51,7 +51,7 @@ def test_a_piece_of_its_model_in_its_size_named_after_it(sized):
     piece = register_piece(sized['line'], weight=21.35, model_id=sized['model'].id, size_id=sized['sizes']['18'].id,
                            by='t', now=NOW)
     view = piece_view(piece)
-    assert view['model'] == {'id': sized['model'].id, 'name': 'بنجرة الشمس'}
+    assert view['model'] == {'id': sized['model'].id, 'name': 'بنجرة الشمس', 'photo_id': None, 'thumbnail_id': None}
     assert view['size'] == {'id': sized['sizes']['18'].id, 'label': '18'}
     assert piece.name == 'بنجرة الشمس'
     plain = register_piece(sized['line'], weight=5.0, by='t', now=NOW)

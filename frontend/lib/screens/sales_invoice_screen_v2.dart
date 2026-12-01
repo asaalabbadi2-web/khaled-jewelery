@@ -21,6 +21,7 @@ import '../widgets/inline_number_cell.dart';
 import '../widgets/pay_box.dart';
 import '../widgets/plan_picker.dart';
 import '../widgets/piece_split_dialog.dart';
+import 'piece_model_form_screen.dart' show ModelImage;
 import '../widgets/invoice_settings_sheet.dart';
 import '../widgets/sales_category_entry_row.dart';
 import '../widgets/invoice_review_dialog.dart';
@@ -321,6 +322,8 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
               'is_piece': i.isPiece,
               'category_id': i.categoryId,
               'category_name': i.categoryName,
+              'model_thumbnail_id': i.thumbnailId,
+              'model_photo_id': i.photoId,
               'count': i.count,
               'profit': i.profit,
               'tax_rate': i.taxRate,
@@ -447,6 +450,8 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
           isPiece: map['is_piece'] == true,
           categoryId: toInt(map['category_id']),
           categoryName: map['category_name']?.toString(),
+          thumbnailId: toInt(map['model_thumbnail_id']),
+          photoId: toInt(map['model_photo_id']),
           count: toInt(map['count']) ?? 1,
           goldPrices: _goldPrices,
           mainKarat: _settingsProvider.mainKarat,
@@ -1746,6 +1751,8 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
           isPiece: isPiece,
           categoryId: categoryId,
           categoryName: categoryName,
+          thumbnailId: _parseInt(itemData['model_thumbnail_id']),
+          photoId: _parseInt(itemData['model_photo_id']),
           goldPrices: _goldPrices,
           mainKarat: settings.mainKarat,
           taxRate: _uiDisableVat ? 0.0 : settings.taxRateForKarat(karat),
@@ -4488,7 +4495,32 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
   }
 
   // A sale's line: the table's cells and the phone's card, one each.
-  Widget _saleNameCell(InvoiceItem item, TextStyle? cellStyle) => item.sellsStones
+  /// Its name -- beside it, small, its model's photo when it has one, opened whole on a tap.
+  Widget _saleNameCell(InvoiceItem item, TextStyle? cellStyle) {
+    final name = _saleName(item, cellStyle);
+    final thumbnail = item.thumbnailId;
+    if (thumbnail == null) return name;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: ModelImage(
+            key: Key('sale-line-photo-${item.id}'),
+            api: _api,
+            attachmentId: thumbnail,
+            fullId: item.photoId,
+            height: 40,
+          ),
+        ),
+      ),
+      const SizedBox(width: 8),
+      Flexible(child: name),
+    ]);
+  }
+
+  Widget _saleName(InvoiceItem item, TextStyle? cellStyle) => item.sellsStones
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -5743,6 +5775,11 @@ class InvoiceItem {
   bool isPiece;
   final int? categoryId;
   final String? categoryName;
+
+  /// A piece's model's photo -- its thumbnail on the line, its photo opened whole on a tap (the owner,
+  /// 1 Dec 2026): the seller sees the piece in hand is the one its label names.
+  final int? thumbnailId;
+  final int? photoId;
   GoldPrices goldPrices;
   final int mainKarat;
   double taxRate;
@@ -5784,6 +5821,8 @@ class InvoiceItem {
     this.isPiece = false,
     this.categoryId,
     this.categoryName,
+    this.thumbnailId,
+    this.photoId,
     this.count = 1,
     required this.goldPrices,
     required this.mainKarat,

@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../api_service.dart';
 import '../theme/app_semantic_colors.dart';
-import '../utils/currency_utils.dart' show formatGrams;
+import '../utils/currency_utils.dart' show formatAmount, formatGrams;
 import '../utils/scan_feedback.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/reader_capture.dart';
 import '../widgets/reader_receiver.dart';
+import 'piece_model_form_screen.dart' show ModelImage;
 import '../utils/bidi.dart';
 
 /// «تحقّق من بطاقة» on the handheld reader (ADR-085 ت2 ج2): one label read --
@@ -253,13 +254,7 @@ class _TagCheckScreenState extends State<TagCheckScreen> {
           ),
           if (piece != null) ...[
             const SizedBox(height: 8),
-            Text([
-              '${formatGrams((piece['weight'] as num? ?? 0).toDouble(), decimals: 2)} جم',
-              if (((piece['stones_weight'] as num?) ?? 0) > 0)
-                '${piece['stones_kind'] == 'priced' ? '+ ' : ''}فصوص ${formatGrams((piece['stones_weight'] as num).toDouble(), decimals: 2)} جم',
-              if (piece['model'] != null) '${(piece['model'] as Map)['name']}',
-              if (piece['size'] != null) 'مقاس ${(piece['size'] as Map)['label']}',
-            ].join(' · ')),
+            _facts(context, c.value, piece),
           ],
           if (adopted) ...[
             const SizedBox(height: 4),
@@ -279,4 +274,54 @@ class _TagCheckScreenState extends State<TagCheckScreen> {
     );
   }
 
+  /// The piece as it is (the owner, 1 Dec 2026: «تظهر مواصفات القطعه وصورتها»): its model's photo --
+  /// a piece has none of its own -- opened whole on a tap; beside it its weight, stones, model and size,
+  /// its karat and category, its description and its wage, each when it has one.
+  Widget _facts(BuildContext context, String value, Map<String, dynamic> piece) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final model = (piece['model'] as Map?)?.cast<String, dynamic>();
+    final thumbnail = model?['thumbnail_id'] as int?;
+    final karat = piece['karat']?.toString();
+    final category = piece['category_name']?.toString();
+    final description = piece['description']?.toString().trim() ?? '';
+    final wage = piece['wage'] as num?;
+    final lines = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text([
+        '${formatGrams((piece['weight'] as num? ?? 0).toDouble(), decimals: 2)} جم',
+        if (((piece['stones_weight'] as num?) ?? 0) > 0)
+          '${piece['stones_kind'] == 'priced' ? '+ ' : ''}فصوص ${formatGrams((piece['stones_weight'] as num).toDouble(), decimals: 2)} جم',
+        if (model != null) '${model['name']}',
+        if (piece['size'] != null) 'مقاس ${(piece['size'] as Map)['label']}',
+      ].join(' · ')),
+      if ((karat != null && karat.isNotEmpty) || (category != null && category.isNotEmpty))
+        Text([
+          if (karat != null && karat.isNotEmpty) 'عيار $karat',
+          if (category != null && category.isNotEmpty) category,
+        ].join(' · '), key: Key('check-kind-$value'), style: muted),
+      if (description.isNotEmpty)
+        Text(isolateLatin(description), key: Key('check-description-$value'), style: muted),
+      if (wage != null)
+        Text('الأجرة ${formatAmount(wage)}', key: Key('check-wage-$value'), style: muted),
+    ]);
+    if (thumbnail == null) return lines;
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: 96,
+          height: 96,
+          child: ModelImage(
+            key: Key('check-photo-$value'),
+            api: _api,
+            attachmentId: thumbnail,
+            fullId: model?['photo_id'] as int?,
+            height: 96,
+          ),
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(child: lines),
+    ]);
+  }
 }

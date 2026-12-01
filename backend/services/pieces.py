@@ -809,16 +809,23 @@ def line_view(line: InvoiceItem) -> dict:
 
 
 def piece_view(piece: Item) -> dict:
+    """A piece as a screen shows it -- «تحقّق من بطاقة», the station, the list: its facts, its model with
+    the model's photo (a piece has none of its own, ADR-093 §7; the owner, 1 Dec 2026: «تظهر مواصفات
+    القطعه وصورتها»), its category and its description."""
     from models import PieceModel, SizeSystemSize
     wage = piece_wage(piece)
     tag = active_tag(piece)
     model = db.session.get(PieceModel, piece.model_id) if getattr(piece, 'model_id', None) else None
     size = db.session.get(SizeSystemSize, piece.size_id) if getattr(piece, 'size_id', None) else None
+    category = db.session.get(Category, piece.category_id) if piece.category_id else None
     return {'uncoded_at': piece.uncoded_at.isoformat() if getattr(piece, 'uncoded_at', None) else None,
             'uncoded_by': getattr(piece, 'uncoded_by', None), 'uncode_reason': getattr(piece, 'uncode_reason', None),
             'id': piece.id, 'item_code': piece.item_code, 'barcode': piece.barcode, 'name': piece.name,
-            'model': {'id': model.id, 'name': model.name} if model else None,
+            'model': {'id': model.id, 'name': model.name, 'photo_id': model.photo_id,
+                      'thumbnail_id': model.thumbnail_id} if model else None,
             'size': {'id': size.id, 'label': size.label} if size else None,
+            'category_id': piece.category_id, 'category_name': getattr(category, 'name', None),
+            'description': piece.description,
             'karat': piece.karat, 'weight': round(float(piece.weight or 0.0), 3),
             'stones_weight': round(float(piece.stones_weight or 0.0), 3), **piece_weights(piece),
             'weight_source': getattr(piece, 'weight_source', None),
@@ -1605,12 +1612,10 @@ def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model
         left = exits.get(piece.id) if piece.id not in in_stock else None
         if piece.id not in in_stock and getattr(piece, 'uncoded_at', None) is not None:
             left = (piece.uncoded_at, 'uncoded')
-        category = db.session.get(Category, piece.category_id) if piece.category_id else None
         view.update({'state': state_of(piece), 'in_stock': piece.id in in_stock,
                      'location': {'id': where.id, 'name': where.name} if where is not None else None,
                      'left_at': left[0].date().isoformat() if left and left[0] else None,
-                     'category_id': piece.category_id, 'category_name': getattr(category, 'name', None),
-                     'description': piece.description, 'received': _received_view(piece)})
+                     'received': _received_view(piece)})
         rows.append(view)
 
     tagged_now = {i for (i,) in db.session.query(PieceTag.item_id).filter(PieceTag.stopped_at.is_(None))}

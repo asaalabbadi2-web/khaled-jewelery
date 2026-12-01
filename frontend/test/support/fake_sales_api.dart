@@ -1,12 +1,19 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:frontend/api_service.dart';
 import 'package:frontend/models/safe_box_model.dart';
+import 'package:image/image.dart' as img;
 import 'gold_price_answer.dart';
 
 /// The server as the sales screen sees it, in memory: what it was sent is
 /// kept to be read back; [hold] keeps a save in flight.
 class FakeSalesApi extends ApiService {
+  /// A model's photo, as the attachments' store gives it.
+  @override
+  Future<Uint8List> attachmentBytes(int id) async =>
+      Uint8List.fromList(img.encodePng(img.Image(width: 40, height: 30)));
+
   FakeSalesApi({
     this.categories = const [],
     this.methods = const [

@@ -8,6 +8,7 @@ import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/providers/sales_race_refresh_provider.dart';
 import 'package:frontend/models/safe_box_model.dart';
 import 'package:frontend/providers/settings_provider.dart';
+import 'package:frontend/screens/piece_model_form_screen.dart' show ModelImage;
 import 'package:frontend/screens/invoices_list_screen.dart';
 import 'package:frontend/screens/sales_invoice_screen_v2.dart';
 import 'package:frontend/utils/scan_feedback.dart';
@@ -320,6 +321,27 @@ void main() {
       expect(find.text('15.00'), findsWidgets, reason: 'its invoice\'s 15 a gram, not 0 nor the category\'s 30');
       expect(find.text('30.00'), findsNothing);
       expect(find.byIcon(Icons.lock), findsWidgets);
+    });
+
+    // The owner, 1 Dec 2026: a piece read on the sale shows what it looks like -- its model's photo, the
+    // seller sees the piece in hand is the one the label names; kept with the draft
+    testWidgets('a piece read: its model\'s photo small beside its name, opened whole on a tap; kept in the draft',
+        (tester) async {
+      final shown = {...coded, 'model_thumbnail_id': 5, 'model_photo_id': 6};
+      await open(tester, api: FakeSalesApi()..stockItems = [shown], items: [shown]);
+      await scan(tester, 'KJ-000005');
+      final photo = tester.widget<ModelImage>(find.byKey(const Key('sale-line-photo-41')).first);
+      expect((photo.attachmentId, photo.fullId), (5, 6));
+      await tester.pump(const Duration(seconds: 4));
+      final kept = jsonEncode(jsonDecode((await SharedPreferences.getInstance()).getString(draftKey)!));
+      expect(kept, contains('"model_thumbnail_id":5'));
+      expect(kept, contains('"model_photo_id":6'));
+    });
+
+    testWidgets('a piece with no model\'s photo: its name alone, no empty box', (tester) async {
+      await open(tester, api: FakeSalesApi()..stockItems = [coded], items: [coded]);
+      await scan(tester, 'KJ-000005');
+      expect(find.byType(ModelImage), findsNothing);
     });
 
     testWidgets('from the pools\' day a catalogue item costs its pool\'s wage; a coded piece its own', (tester) async {
