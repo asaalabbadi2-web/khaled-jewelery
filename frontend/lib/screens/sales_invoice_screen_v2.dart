@@ -32,6 +32,7 @@ import '../widgets/searchable_picker_field.dart';
 import 'settings_center_screen.dart';
 import '../utils.dart';
 import '../utils/invoice_draft_autosave.dart';
+import '../utils/gold_kind.dart';
 import '../utils/local_draft_store.dart';
 import '../utils/arabic_number_formatter.dart';
 import '../utils/invoice_direct_print.dart';
@@ -57,12 +58,6 @@ const _cashCustomerNames = {'عميل نقدي', 'نقدي', 'عميل كاش'};
 
 String _foldSpaces(Object? value) =>
     (value ?? '').toString().trim().split(RegExp(r'\s+')).join(' ');
-
-/// The categories a sale offers: its own kind of gold (ADR-107 §5) -- the
-/// worked for a sale, the scrap for a scrap sale. A category the server does
-/// not say is scrap is worked. The server refuses the other kind in any case.
-List<Map<String, dynamic>> categoriesOfKind(List<Map<String, dynamic>> all, {required bool scrap}) =>
-    [for (final c in all) if ((c['is_scrap'] == true) == scrap) c];
 
 class SalesInvoiceScreenV2 extends StatefulWidget {
   final List<Map<String, dynamic>> items;

@@ -25,7 +25,7 @@ import 'support/fake_sales_api.dart';
 Uint8List _png(int w, int h) => Uint8List.fromList(img.encodePng(img.Image(width: w, height: h)));
 
 class _PhotoApi extends FakeSalesApi {
-  _PhotoApi({this.failFirst = 0}) : super(categories: const [{'id': 1, 'name': 'كسر', 'karat': 21}]);
+  _PhotoApi({this.failFirst = 0}) : super(categories: const [{'id': 1, 'name': 'كسر', 'karat': 21, 'is_scrap': true}]);
 
   int failFirst;
   final sent = <Uint8List>[];

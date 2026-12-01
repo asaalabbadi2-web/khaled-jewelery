@@ -410,9 +410,10 @@ void main() {
   });
 
   group('lines typed in one row (SALES-UX-9, entry)', () {
+    // scrap categories: the row offers no other (ADR-107 §5)
     const categories = [
-      {'id': 1, 'name': 'كسر', 'karat': 21},
-      {'id': 2, 'name': 'كسر مختلط'},
+      {'id': 1, 'name': 'كسر', 'karat': 21, 'is_scrap': true},
+      {'id': 2, 'name': 'كسر مختلط', 'is_scrap': true},
     ];
 
     Future<void> pick(WidgetTester tester, String typed, String name) async {
@@ -767,6 +768,85 @@ void main() {
       await scan(tester, '5');
       expect(find.textContaining('فُكِّكت'), findsOneWidget);
       expect(find.textContaining('تُشترى كسرًا قطعة بعناها فقط'), findsOneWidget);
+    });
+  });
+
+  // ADR-107 §5 (the owner, 1 Dec 2026: «تصنيفات الكسر مع امكانية اضافة وصف»): a scrap
+  // purchase's line is its karat's «كسر» -- the worked categories were offered as a name
+  // (48 of 62 lines since 15 Nov named «بنجرة ذهب 21» and the like, all booked on «كسر»);
+  // what was bought is said in a description beside it.
+  group('only the scrap categories, a description beside (ADR-107 §5)', () {
+    const categories = [
+      {'id': 1, 'name': 'بنجرة ذهب 21', 'karat': '21', 'is_active': true, 'is_scrap': false},
+      {'id': 2, 'name': 'كسر 21', 'karat': '21', 'is_active': true, 'is_scrap': true},
+      {'id': 3, 'name': 'كسر 18', 'karat': '18', 'is_active': false, 'is_scrap': true},
+      {'id': 4, 'name': 'كسر 24', 'karat': '24', 'is_active': true, 'is_scrap': true},
+    ];
+
+    Future<void> enter(WidgetTester tester) async {
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    Future<List<Map<String, dynamic>>> save(WidgetTester tester, FakeSalesApi api) async {
+      await payWith(tester, '');
+      await pressCtrlS(tester);
+      await tester.tap(find.text('حفظ الفاتورة').last);
+      await settle(tester);
+      if (find.text('متابعة').evaluate().isNotEmpty) {
+        await tester.tap(find.text('متابعة'));
+        await settle(tester);
+      }
+      return (api.added.single['items'] as List).cast<Map<String, dynamic>>();
+    }
+
+    testWidgets('the row offers the active scrap categories alone', (tester) async {
+      await open(tester, api: FakeSalesApi(categories: categories));
+      await tester.enterText(find.byKey(const Key('scrap-entry-category')), 'ر');
+      await tester.pumpAndSettle();
+      expect(find.text('كسر 21'), findsOneWidget);
+      expect(find.text('كسر 24'), findsOneWidget);
+      expect(find.text('بنجرة ذهب 21'), findsNothing, reason: 'a worked category is not scrap');
+      expect(find.text('كسر 18'), findsNothing, reason: 'a stopped category is not offered');
+    });
+
+    testWidgets('a description typed is the line\'s, beside its category; none, the category alone', (
+      tester,
+    ) async {
+      final api = FakeSalesApi(categories: categories);
+      await open(tester, api: api);
+      for (final (typed, description, amount) in [('21', 'بنجرة', '4000'), ('24', '', '2000')]) {
+        await tester.enterText(find.byKey(const Key('scrap-entry-category')), typed);
+        await tester.testTextInput.receiveAction(TextInputAction.next);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('scrap-entry-description')), description);
+        await tester.enterText(find.byKey(const Key('scrap-entry-standing')), '10');
+        await tester.enterText(find.byKey(const Key('scrap-entry-amount')), amount);
+        await enter(tester);
+      }
+      expect(find.text('كسر 21 — بنجرة'), findsWidgets);
+      final description = tester.widget<TextField>(find.byKey(const Key('scrap-entry-description')));
+      expect(description.controller!.text, isEmpty, reason: 'the next line starts with none');
+      final lines = await save(tester, api);
+      expect([for (final l in lines) (l['name'], l['karat'])], [('كسر 21 — بنجرة', 21.0), ('كسر 24', 24.0)]);
+    });
+
+    testWidgets('«سطر تصنيف» offers the scrap categories alone, and takes a description', (tester) async {
+      final api = FakeSalesApi(categories: categories);
+      await open(tester, api: api);
+      await tester.tap(find.byTooltip('سطر تصنيف'));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(Dialog);
+      expect(find.descendant(of: dialog, matching: find.text('بنجرة ذهب 21')), findsNothing);
+      expect(find.descendant(of: dialog, matching: find.text('كسر 18')), findsNothing);
+      await tester.tap(find.descendant(of: dialog, matching: find.text('كسر 21')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('scrap-line-description')), 'خاتم');
+      await tester.enterText(find.descendant(of: dialog, matching: find.widgetWithText(TextFormField, 'المبلغ (اختياري)')), '3000');
+      await tester.tap(find.descendant(of: dialog, matching: find.text('إضافة')).last);
+      await tester.pumpAndSettle();
+      final lines = await save(tester, api);
+      expect([for (final l in lines) l['name']], ['كسر 21 — خاتم']);
     });
   });
 }

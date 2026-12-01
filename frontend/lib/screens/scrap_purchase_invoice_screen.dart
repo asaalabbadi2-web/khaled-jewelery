@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../utils/photo_resize.dart';
+import '../utils/gold_kind.dart';
 import '../utils/piece_number.dart';
 import '../widgets/gold_photos.dart';
 import '../api_service.dart';
@@ -127,7 +128,8 @@ class _ScrapPurchaseInvoiceScreenState
   // Items List
   final List<InvoiceItem> _items = [];
 
-  // 🆕 تصنيفات (للتسمية فقط في سطور شراء من عميل)
+  // Its scrap categories alone (ADR-107 §5; the owner, 1 Dec 2026): one per karat -- the
+  // server books every line on its karat's «كسر» whatever it is named.
   List<Map<String, dynamic>> _categories = [];
   bool _isLoadingCategories = false;
   String? _categoriesError;
@@ -283,10 +285,10 @@ class _ScrapPurchaseInvoiceScreenState
     try {
       final api = _api;
       final response = await api.getCategories();
-      final parsed = response
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
+      final parsed = categoriesOfKind(
+        response.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
+        scrap: true,
+      );
 
       parsed.sort((a, b) {
         final an = (a['name'] ?? '').toString();
@@ -317,7 +319,7 @@ class _ScrapPurchaseInvoiceScreenState
     if (_categories.isEmpty) {
       _showError(
         _categoriesError ??
-            'لا توجد تصنيفات. أنشئ تصنيفاً أولاً من شاشة الأصناف.',
+            'لا توجد تصنيفات كسر فاعلة: أنشئها من شاشة التصنيفات.',
       );
       return;
     }
@@ -335,7 +337,7 @@ class _ScrapPurchaseInvoiceScreenState
     if (result == null || !mounted) return;
 
     _addScrapLine(
-      name: result.categoryName,
+      name: scrapLineName(result.categoryName, result.description),
       karat: result.karat,
       standing: result.weight,
       stones: result.stonesWeight,
@@ -348,7 +350,7 @@ class _ScrapPurchaseInvoiceScreenState
   /// A line typed in the entry row: one piece, no wage — those are the
   /// dialog's.
   void _addEnteredScrap(ScrapPurchaseEntry e) => _addScrapLine(
-    name: '${e.category['name'] ?? ''}',
+    name: scrapLineName('${e.category['name'] ?? ''}', e.description),
     karat: e.karat.toDouble(),
     standing: e.standing,
     stones: e.stones,
@@ -3960,6 +3962,7 @@ class _ScrapPurchaseInvoiceScreenState
 
 class _ScrapCategoryLineResult {
   final String categoryName;
+  final String description;
   final double amountCash;
   final double karat;
   final double weight;
@@ -3969,6 +3972,7 @@ class _ScrapCategoryLineResult {
 
   const _ScrapCategoryLineResult({
     required this.categoryName,
+    this.description = '',
     required this.amountCash,
     required this.karat,
     required this.weight,
@@ -3997,6 +4001,7 @@ class _ScrapCategoryLineDialog extends StatefulWidget {
 class _ScrapCategoryLineDialogState extends State<_ScrapCategoryLineDialog> {
   final _formKey = GlobalKey<FormState>();
   final _searchController = TextEditingController();
+  final _descriptionController = TextEditingController();
   final _weightController = TextEditingController(text: '1.0');
   final _stonesWeightController = TextEditingController(text: '0');
   final _wageController = TextEditingController(text: '0');
@@ -4032,6 +4037,7 @@ class _ScrapCategoryLineDialogState extends State<_ScrapCategoryLineDialog> {
   @override
   void dispose() {
     _searchController.dispose();
+    _descriptionController.dispose();
     _weightController.dispose();
     _stonesWeightController.dispose();
     _wageController.dispose();
@@ -4100,6 +4106,7 @@ class _ScrapCategoryLineDialogState extends State<_ScrapCategoryLineDialog> {
     Navigator.of(context).pop(
       _ScrapCategoryLineResult(
         categoryName: name,
+        description: _descriptionController.text,
         amountCash: amount,
         karat: _selectedKarat.toDouble(),
         weight: weight,
@@ -4165,7 +4172,7 @@ class _ScrapCategoryLineDialogState extends State<_ScrapCategoryLineDialog> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        'يُستخدم اسم التصنيف للتسمية فقط ولا يؤثر على حركة التصنيفات.',
+                        'تصنيف الكسر لعياره، وما اشتُري في الوصف.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurface.withValues(alpha: 0.75),
                         ),
@@ -4318,6 +4325,17 @@ class _ScrapCategoryLineDialogState extends State<_ScrapCategoryLineDialog> {
                             ],
                           );
                         },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        key: const Key('scrap-line-description'),
+                        controller: _descriptionController,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          labelText: 'الوصف (اختياري)',
+                          hintText: 'ما اشتُري: بنجرة، خاتم…',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<int>(

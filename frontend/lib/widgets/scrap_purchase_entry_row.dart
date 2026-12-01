@@ -19,6 +19,9 @@ class ScrapPurchaseEntry {
   /// Where its standing weight came from (ADR-106): 'scale' or 'typed'; null with no weight.
   final String? weightSource;
 
+  /// What was bought, said beside its scrap category (ADR-107 §5); empty, none.
+  final String description;
+
   const ScrapPurchaseEntry({
     required this.category,
     required this.karat,
@@ -26,6 +29,7 @@ class ScrapPurchaseEntry {
     required this.stones,
     required this.amount,
     this.weightSource,
+    this.description = '',
   });
 }
 
@@ -36,7 +40,9 @@ int? _categoryKarat(Map<String, dynamic> category) {
   return _buyableKarats.contains(k) ? k : null;
 }
 
-/// A scrap purchase's lines typed in one row (SALES-UX-9): the category,
+/// A scrap purchase's lines typed in one row (SALES-UX-9): the scrap category
+/// (its kind, ADR-107 §5 -- the screen hands the scrap ones alone) and what was
+/// bought in a description beside it (the owner, 1 Dec 2026), then
 /// its karat, the standing weight, the stones and the amount paid; Enter adds
 /// the line and returns to the standing weight. 610 of the 776 scrap
 /// purchases on the 6 Oct copy are of one line, and a dialog opened for each.
@@ -70,6 +76,7 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
   final _stones = TextEditingController();
   final _amount = TextEditingController();
   final _categoryText = TextEditingController();
+  final _description = TextEditingController();
   final _categoryFocus = FocusNode();
   final _standingFocus = FocusNode();
   final _stonesFocus = FocusNode();
@@ -112,6 +119,7 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
     _stones.dispose();
     _amount.dispose();
     _categoryText.dispose();
+    _description.dispose();
     _categoryFocus.dispose();
     _standingFocus.dispose();
     _stonesFocus.dispose();
@@ -160,6 +168,7 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
         stones: stones,
         amount: amount,
         weightSource: standing > 0 ? _scaleField.sent : null,
+        description: _description.text,
       ),
     );
     _scaleField.saved();
@@ -171,6 +180,7 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
       _karat = _startKarat;
     });
     _categoryText.clear();
+    _description.clear();
     _standing.clear();
     _stones.clear();
     _amount.clear();
@@ -293,6 +303,17 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
           children: [
             SizedBox(width: 200, child: category),
             karat,
+            // optional, so Enter on the category goes on to the weight; a tap reaches it
+            SizedBox(
+              width: 180,
+              child: TextField(
+                key: const Key('scrap-entry-description'),
+                controller: _description,
+                decoration: _decoration('الوصف (اختياري)'),
+                textInputAction: TextInputAction.next,
+                onSubmitted: (_) => _standingFocus.requestFocus(),
+              ),
+            ),
             _number(
               keyName: 'standing',
               controller: _standing,
