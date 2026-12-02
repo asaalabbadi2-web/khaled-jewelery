@@ -6,6 +6,7 @@ from typing import Dict, Iterable, List, Optional
 
 from sqlalchemy import and_, func, or_
 
+from accounting.balances import counted_line_filters
 from models import Account, JournalEntry, JournalEntryLine, Office, Supplier, db
 
 _DB_COLUMN_CACHE: Dict[tuple, bool] = {}
@@ -127,27 +128,10 @@ def _supplier_scope(suppliers):
 
     allowed_account_ids = list({int(x) for x in allowed_account_to_supplier.keys() if x})
 
-    # Legacy DB robustness:
-    # Some datasets have NULLs in is_draft/is_posted even if the model declares them non-nullable.
-    # Use COALESCE to avoid accidentally excluding valid historical entries.
-    jl_filters = [
-        func.coalesce(JournalEntry.is_deleted, False) == False,
-        func.coalesce(JournalEntryLine.is_deleted, False) == False,
-    ]
-    if _db_has_column('journal_entry', 'is_draft') and _db_has_column('journal_entry', 'is_posted'):
-        # A posted entry (is_posted=True) MUST always be included even if is_draft was
-        # accidentally left True (data inconsistency after invoice/voucher workflows).
-        # Only exclude genuine unposted drafts: is_draft=True AND is_posted=False.
-        jl_filters.append(
-            or_(
-                func.coalesce(JournalEntry.is_posted, False) == True,
-                func.coalesce(JournalEntry.is_draft, False) == False,
-            )
-        )
-    elif _db_has_column('journal_entry', 'is_draft'):
-        jl_filters.append(func.coalesce(JournalEntry.is_draft, False) == False)
-    elif _db_has_column('journal_entry', 'is_posted'):
-        jl_filters.append(func.coalesce(JournalEntry.is_posted, True) == True)
+    # What counts: the one definition the ledger, the account statement and the
+    # balances read (STMT-SUPPLIER-RELAXED, 3 Dec 2026). It was «posted OR not a
+    # draft», COALESCEd for NULLs no production row carries (0 on the 1 Dec copy).
+    jl_filters = counted_line_filters()
 
     # A cancelled reservation's entries are read as they are: its execution's
     # reversal names the purchase, not the reservation, and leaving out the
@@ -377,8 +361,7 @@ def compute_live_customer_balances(customers: Iterable, before=None) -> Dict[int
             )
             .join(JournalEntry, JournalEntry.id == JournalEntryLine.journal_entry_id)
             .join(Account, Account.id == JournalEntryLine.account_id)
-            .filter(JournalEntry.is_posted == True, JournalEntry.is_deleted == False,
-                    JournalEntryLine.is_deleted == False,
+            .filter(*counted_line_filters(),  # posted, not a draft, not deleted (STMT-SUPPLIER-RELAXED)
                     customer_line_clause(int(c.id), getattr(c, 'account_id', None), own_all),
                     *((JournalEntry.date < before,) if before is not None else ()))
             .one()

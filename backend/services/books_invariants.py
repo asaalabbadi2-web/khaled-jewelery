@@ -240,9 +240,10 @@ def check_orphan_posted_entries() -> list:
 def check_unposted_entries_in_limbo() -> list:
     """posted=False yet not a draft.
 
-    The one state the readers disagree about: party_live_balances counts it
-    (or_(is_posted, not is_draft)), the account and safe-box readers do not. So
-    the same entry moves a supplier's balance and not the ledger. Invoice 3132's
+    The one state the readers disagreed about: party_live_balances counted it
+    (or_(is_posted, not is_draft)), the account and safe-box readers did not -- the
+    same entry moved a supplier's balance and not the ledger, until every reader
+    read counted_line_filters (STMT-SUPPLIER-RELAXED, 3 Dec 2026). Invoice 3132's
     three entries sat here from the moment it was rejected, distorting supplier
     15 by -20.742 g-eq and -1,322.50 -- before anything was deleted.
 

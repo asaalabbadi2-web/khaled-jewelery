@@ -95,14 +95,10 @@ def test_the_ledger_the_statement_and_the_balances_agree(auth_headers, books):
         == pytest.approx(100.0)
 
 
-@pytest.mark.xfail(strict=True, reason='Known Gap STMT-SUPPLIER-RELAXED (architecture-v1 §4.6): the supplier '
-                                        'statement counts an unposted entry that is not a draft')
 def test_the_supplier_statement_counts_only_what_counts(auth_headers):
-    """The supplier statement's own filter is «posted OR not a draft», not the
-    one definition: an unposted entry left not-a-draft (the limbo the nightly
-    check reports) moves the supplier's statement and no balance. None exists
-    on the 10 Oct copy. When the statement reads counted_line_filters this
-    passes, and strict xfail fails the build until the marker goes."""
+    """STMT-SUPPLIER-RELAXED's witness, a law since 3 Dec 2026: an unposted entry
+    left not-a-draft (the limbo the nightly check reports) does not move the
+    supplier's statement -- it reads counted_line_filters, the one definition."""
     from models import Supplier
     supplier = Supplier(supplier_code=f'S-{uuid.uuid4().hex[:6]}', name=f'مورد {uuid.uuid4().hex[:6]}')
     db.session.add(supplier)
@@ -207,3 +203,83 @@ def test_the_supplier_ledger_answers(auth_headers):
     assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
     movements = resp.get_json()['movements']
     assert [m['entry_number'] for m in movements] == [je.entry_number]
+
+
+@pytest.fixture
+def parties():
+    """A supplier and a customer, each with a line in every state an entry has: one that counts (100)
+    and five that do not -- a draft (500), unposted not a draft (700), posted but left a draft (1100),
+    its entry deleted (900), its line deleted (300)."""
+    from models import Customer, Supplier
+    from accounting.chart_tree import CUSTOMER_RECEIVABLES_ROOT, SUPPLIER_PAYABLES_ROOT
+    from accounting.mappings import DEFAULT_MAPPING_OPERATION_TYPE, require_account
+    customer = Customer(name=f'عميل {uuid.uuid4().hex[:6]}', customer_code=f'C-{uuid.uuid4().hex[:6]}')
+    supplier = Supplier(supplier_code=f'S-{uuid.uuid4().hex[:6]}', name=f'مورد {uuid.uuid4().hex[:6]}')
+    db.session.add_all([customer, supplier])
+    db.session.flush()
+    receivable = Account(account_number=f'12{uuid.uuid4().hex[:5]}', name='مدينون', type='Asset',
+                         parent_id=require_account(DEFAULT_MAPPING_OPERATION_TYPE, CUSTOMER_RECEIVABLES_ROOT))
+    payable = Account(account_number=f'21{uuid.uuid4().hex[:5]}', name='دائنون', type='Liability',
+                      parent_id=require_account(DEFAULT_MAPPING_OPERATION_TYPE, SUPPLIER_PAYABLES_ROOT))
+    other = _account()
+    db.session.add_all([receivable, payable])
+    db.session.flush()
+    states = [
+        (100.0, dict(is_posted=True, is_draft=False), False),
+        (500.0, dict(is_posted=False, is_draft=True), False),
+        (700.0, dict(is_posted=False, is_draft=False), False),
+        (1100.0, dict(is_posted=True, is_draft=True), False),
+        (900.0, dict(is_posted=True, is_draft=False, is_deleted=True), False),
+        (300.0, dict(is_posted=True, is_draft=False), True),
+    ]
+    for amount, entry, line_deleted in states:
+        je = JournalEntry(entry_number=f'JE-P-{uuid.uuid4().hex[:8]}', date=datetime(2026, 10, 1),
+                          description='اختبار', entry_type='عادي', created_by='t', **entry)
+        db.session.add(je)
+        db.session.flush()
+        db.session.add_all([
+            JournalEntryLine(journal_entry_id=je.id, account_id=receivable.id, customer_id=customer.id,
+                             cash_debit=amount, is_deleted=line_deleted, description='اختبار'),
+            JournalEntryLine(journal_entry_id=je.id, account_id=payable.id, supplier_id=supplier.id,
+                             cash_credit=amount, is_deleted=line_deleted, description='اختبار'),
+            JournalEntryLine(journal_entry_id=je.id, account_id=other.id, cash_debit=0.0,
+                             is_deleted=line_deleted, description='اختبار'),
+        ])
+    db.session.flush()
+    return supplier, customer
+
+
+def _supplier_statement(client, headers, s, c):
+    return abs(client.get(f'/api/suppliers/{s.id}/statement', headers=headers).get_json()['closing_balance_cash'])
+
+
+def _supplier_movements(client, headers, s, c):
+    movements = client.get(f'/api/suppliers/{s.id}/ledger', headers=headers).get_json()['movements']
+    return abs(sum(m['cash_credit'] - m['cash_debit'] for m in movements))
+
+
+def _supplier_live(client, headers, s, c):
+    from services.party_live_balances import compute_live_supplier_balances
+    return abs(compute_live_supplier_balances([s])[s.id]['cash'])
+
+
+def _customer_statement(client, headers, s, c):
+    return abs(client.get(f'/api/customers/{c.id}/statement', headers=headers).get_json()['closing_balance_cash'])
+
+
+def _customer_live(client, headers, s, c):
+    from services.party_live_balances import compute_live_customer_balances
+    return abs(compute_live_customer_balances([c])[c.id]['cash'])
+
+
+@pytest.mark.parametrize('read', [_supplier_statement, _supplier_movements, _supplier_live,
+                                  _customer_statement, _customer_live],
+                         ids=['supplier statement', 'supplier movements', 'supplier balance',
+                              'customer statement', 'customer balance'])
+def test_every_party_reader_counts_only_what_counts(auth_headers, parties, read):
+    """STMT-SUPPLIER-RELAXED closed (3 Dec 2026): a party's statement, movements and live balance
+    read the one definition (counted_line_filters) the ledger, the account statement and the stored
+    balance read -- not «posted OR not a draft», which counted an unposted entry left not-a-draft and
+    a posted one left a draft; nor «posted» alone. Only the 100 counts."""
+    supplier, customer = parties
+    assert read(flask_app.test_client(), auth_headers, supplier, customer) == pytest.approx(100.0)

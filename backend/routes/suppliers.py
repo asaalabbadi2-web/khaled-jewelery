@@ -525,21 +525,17 @@ def get_supplier_ledger(supplier_id):
             ),
         )
 
-    # Exclude genuine unposted drafts (is_draft=True AND is_posted=False).
-    # Posted entries must always appear even if is_draft was accidentally left True.
-    _draft_posted_filter = or_(
-        func.coalesce(JournalEntry.is_posted, False) == True,
-        func.coalesce(JournalEntry.is_draft, False) == False,
-    )
+    # What counts: the one definition the ledger, the account statement and the
+    # balances read (STMT-SUPPLIER-RELAXED, 3 Dec 2026 -- it was «posted OR not a
+    # draft», which counted an unposted entry left not-a-draft).
+    from accounting.balances import counted_line_filters
     base_query_relaxed = (
         JournalEntryLine.query
         .join(JournalEntry, JournalEntry.id == JournalEntryLine.journal_entry_id)
         .options(contains_eager(JournalEntryLine.journal_entry))
         .join(Account, JournalEntryLine.account_id == Account.id)
         .filter(supplier_line_filter)
-        .filter(JournalEntryLine.is_deleted.is_(False))
-        .filter(JournalEntry.is_deleted.is_(False))
-        .filter(_draft_posted_filter)
+        .filter(*counted_line_filters())
     )
 
     base_query = base_query_relaxed.filter(account_filter)
@@ -817,21 +813,17 @@ def get_supplier_weight_statement(supplier_id):
             ),
         )
 
-    # Exclude genuine unposted drafts (is_draft=True AND is_posted=False).
-    # Posted entries must always appear even if is_draft was accidentally left True.
-    _draft_posted_filter = or_(
-        func.coalesce(JournalEntry.is_posted, False) == True,
-        func.coalesce(JournalEntry.is_draft, False) == False,
-    )
+    # What counts: the one definition the ledger, the account statement and the
+    # balances read (STMT-SUPPLIER-RELAXED, 3 Dec 2026 -- it was «posted OR not a
+    # draft», which counted an unposted entry left not-a-draft).
+    from accounting.balances import counted_line_filters
     base_query_relaxed = (
         JournalEntryLine.query
         .join(JournalEntry)
         .options(contains_eager(JournalEntryLine.journal_entry))
         .join(Account, JournalEntryLine.account_id == Account.id)
         .filter(supplier_line_filter)
-        .filter(JournalEntryLine.is_deleted.is_(False))
-        .filter(JournalEntry.is_deleted.is_(False))
-        .filter(_draft_posted_filter)
+        .filter(*counted_line_filters())
     )
 
     base_query = base_query_relaxed.filter(account_filter)
