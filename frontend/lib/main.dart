@@ -23,6 +23,8 @@ import 'screens/change_password_screen.dart';
 import 'screens/initial_setup_screen.dart';
 import 'screens/items_or_pieces_screen.dart';
 import 'widgets/archive_banner.dart';
+import 'src/ios_web_text_fields_platform.dart';
+import 'src/pointer_end_guard_platform.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +32,13 @@ Future<void> main() async {
   // Make Flutter web use clean paths like /setup instead of /#/setup.
   // Set web URL strategy only when running on web.
   url_strategy.setPathUrlStrategy();
+
+  // The iPhone's browser dropped the end of a touch while its own text tools ran over a field -- the
+  // screen held where it was pulled, a field deaf, two selections and two magnifiers (ADR-108): its text
+  // fields are Flutter's alone, and a touch whose end is lost all the same is ended by the guard. Once,
+  // before the app; the web only.
+  await settleIosWebTextFields();
+  installPointerEndGuard();
 
   final authProvider = AuthProvider();
   await authProvider.init();
