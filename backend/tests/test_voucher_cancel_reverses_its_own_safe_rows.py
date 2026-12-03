@@ -29,8 +29,6 @@ def _sequence_past_both():
         "(select coalesce(max(id), 0) from voucher), (select coalesce(max(id), 0) from invoice_payment)) + 1000)"))
 
 
-@pytest.mark.xfail(strict=True, reason='VOUCHER-CANCEL-SAFE-1: rows matched by ref_id, not by the entry they were '
-                                       'written for')
 def test_a_payment_whose_id_is_its_voucher_s_keeps_its_row(app, auth_headers, monkeypatch):
     client = app.test_client()
     _sequence_past_both()

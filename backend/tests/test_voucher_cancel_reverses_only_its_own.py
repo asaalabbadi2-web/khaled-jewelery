@@ -187,6 +187,7 @@ class TestTheSafeBoxReversalTakesOnlyItsOwnRows:
             je = _entry([(5000.0, None)], reference_type='voucher')
             v.journal_entry_id = je.id
             db.session.add(SafeBoxTransaction(safe_box_id=box.id, ref_type='voucher', ref_id=v.id,
+                                              voucher_id=v.id,  # as every voucher's writer now says
                                               direction='out', amount_cash=5000.0,
                                               created_at=datetime.now(), created_by='t'))
             db.session.commit()
@@ -201,9 +202,12 @@ class TestTheSafeBoxReversalTakesOnlyItsOwnRows:
             assert reversed_cash == [('in', 5000.0)], reversed_cash
             assert InvoicePayment.query.get(ip_id) is not None
 
-    def test_its_own_payment_keyed_row_is_still_reversed(self):
-        """When the payment names this voucher as its source, a payment-keyed
-        row with the same number is the voucher's own."""
+    def test_a_payment_keyed_row_the_invoice_wrote_is_not_the_voucher_s(self):
+        """When the payment names this voucher as its source, a payment-keyed row with the same number
+        was still the voucher's under the old rule -- and reversed with it while the ledger reversed the
+        voucher's entry alone (VOUCHER-CANCEL-SAFE-1). That row is the invoice's, written for its
+        payment's entry; the voucher's are the rows that say they are its (voucher_id): its own row is
+        reversed, once, and the invoice's stays."""
         with app.app_context():
             number = 800000 + int(_uid(), 16) % 90000
             box = _box()
@@ -213,6 +217,9 @@ class TestTheSafeBoxReversalTakesOnlyItsOwnRows:
             ip.source_voucher_id = v.id
             je = _entry([(1200.0, None)], reference_type='voucher')
             v.journal_entry_id = je.id
+            db.session.add(SafeBoxTransaction(safe_box_id=box.id, ref_type='invoice_payment', ref_id=v.id,
+                                              invoice_payment_id=number, voucher_id=v.id, direction='in',
+                                              amount_cash=1200.0, created_at=datetime.now(), created_by='t'))
             db.session.commit()
             v_id = v.id
 

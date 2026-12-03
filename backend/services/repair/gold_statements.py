@@ -65,7 +65,7 @@ sb as (
   select coalesce(t.invoice_id::text,
                   case when t.ref_type in ('invoice_gold', 'invoice_gold_reversal') then t.ref_id::text end,
                   case when t.ref_type in ('voucher', 'voucher_reversal') then (select case when v.reference_type = 'invoice'
-                       then v.reference_id::text else 'voucher:' || v.id end from voucher v where v.id = t.ref_id) end,
+                       then v.reference_id::text else 'voucher:' || v.id end from voucher v where v.id = t.voucher_id) end,
                   coalesce(t.ref_type, '') || ':' || coalesce(t.ref_id::text, '')) k,
          sum(case when t.direction = 'in' then 1 else -1 end * coalesce(t.weight_18k, 0)) w18,
          sum(case when t.direction = 'in' then 1 else -1 end * coalesce(t.weight_21k, 0)) w21,

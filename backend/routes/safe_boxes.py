@@ -1431,7 +1431,7 @@ def create_safe_box_transfer_voucher():
             _st_total = _st18 + _st21 + _st22 + _st24
             if _st_total > 0:
                 _sbts = SafeBoxTransaction.query.filter_by(
-                    ref_id=voucher.id, ref_type='voucher'
+                    voucher_id=voucher.id, ref_type='voucher'
                 ).all()
                 for _sbt in _sbts:
                     if _sbt.safe_box_id == from_safe.id and _sbt.direction == 'out':
@@ -1661,6 +1661,7 @@ def correct_safe_box_karat(safe_box_id):
             direction='out',
             ref_type='voucher',
             ref_id=voucher.id,
+            voucher_id=voucher.id,
             created_by=created_by,
             notes=f'تصحيح عيار — خروج {from_karat}k',
             **kw_out,
@@ -1670,6 +1671,7 @@ def correct_safe_box_karat(safe_box_id):
             direction='in',
             ref_type='voucher',
             ref_id=voucher.id,
+            voucher_id=voucher.id,
             created_by=created_by,
             notes=f'تصحيح عيار — دخول {to_karat}k',
             **kw_in,

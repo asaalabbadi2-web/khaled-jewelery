@@ -951,9 +951,10 @@ def get_pending_settlement_transactions():
     # from one clearing safe to another (e.g. تابي → تمارا).  The destination
     # safe receives an SBT in/voucher with no invoice_payment_id.
     #
-    # Reversals: a voucher_reversal SBT shares the same ref_id as the original
-    # transfer SBT it cancels.  We match by ref_id to exclude fully-reversed
-    # transfers rather than proportionally reducing all of them.
+    # Reversals: a voucher_reversal SBT belongs to the voucher whose transfer SBT
+    # it cancels -- matched by voucher_id (whose row it is; VOUCHER-CANCEL-SAFE-1),
+    # not by ref_id, to exclude fully-reversed transfers rather than
+    # proportionally reducing all of them.
     try:
         transfer_in_sbts = (
             SafeBoxTransaction.query
@@ -983,7 +984,7 @@ def get_pending_settlement_transactions():
             reversed_ref_ids = set()
             reversal_by_ref = {}  # ref_id → total reversed amount
             for r in reversal_out_sbts:
-                rid = r.ref_id
+                rid = r.voucher_id
                 if rid is not None:
                     reversed_ref_ids.add(rid)
                     reversal_by_ref[rid] = reversal_by_ref.get(rid, 0.0) + float(r.amount_cash or 0)
@@ -991,9 +992,9 @@ def get_pending_settlement_transactions():
             remaining_transfer_credit = transfer_out_remaining_after_ips
             for tx in transfer_in_sbts:
                 tx_amount = float(tx.amount_cash or 0)
-                if tx.ref_id is not None and tx.ref_id in reversed_ref_ids:
+                if tx.voucher_id is not None and tx.voucher_id in reversed_ref_ids:
                     # Partially or fully reversed: compute net remaining
-                    reversed_amt = reversal_by_ref.get(tx.ref_id, tx_amount)
+                    reversed_amt = reversal_by_ref.get(tx.voucher_id, tx_amount)
                     tx_remaining = max(0.0, round(tx_amount - reversed_amt, 2))
                 else:
                     tx_remaining = round(tx_amount, 2)

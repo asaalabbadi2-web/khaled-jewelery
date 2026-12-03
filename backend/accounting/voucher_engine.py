@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from sqlalchemy import and_, or_
 
 from models import (
     db,
@@ -349,46 +348,14 @@ def _append_safe_transactions_for_voucher(voucher: 'Voucher', created_by=None):
         return []
 
     # ── Idempotency guard: prevent double-posting ──────────────────────────
-    # We always store SBTs with ref_id=voucher.id.  However, legacy rows created
-    # by an older code version used ref_id=invoice_payment.id (≠ voucher.id).
-    # A later invoice_payment row can coincidentally share the same numeric id as
-    # this voucher, causing a false-positive match and silently skipping SBT creation.
-    # Fix: when this voucher is linked to an invoice, require the SBT's invoice_id
-    # to also match so we don't confuse unrelated records.
-    # Fix 2: for standalone vouchers (not linked to any invoice), only look for
-    # ref_type='voucher' SBTs — never 'invoice_payment', because old-code SBTs used
-    # invoice_payment.id as ref_id which can collide with the new voucher.id numerically.
-    linked_invoice_id_pre = None
-    try:
-        if (getattr(voucher, 'reference_type', None) == 'invoice') and getattr(voucher, 'reference_id', None):
-            linked_invoice_id_pre = int(voucher.reference_id)
-    except Exception:
-        linked_invoice_id_pre = None
-
-    if linked_invoice_id_pre is not None:
-        _guard_q = SafeBoxTransaction.query.filter(
-            SafeBoxTransaction.ref_id == voucher.id,
-            SafeBoxTransaction.ref_type.in_(['voucher', 'invoice_payment']),
-            SafeBoxTransaction.invoice_id == linked_invoice_id_pre,
-        )
-    else:
-        # A voucher not linked to an invoice may still name its invoice payment
-        # in its notes: its rows are then written as 'invoice_payment' (below),
-        # and a guard that looked for 'voucher' alone wrote them again on a second
-        # call (12 such vouchers on the 17 Oct copy, none on a safe yet -- TEST-003).
-        # Matched by the payment it names too, so no legacy row collides.
-        named_payment_id = None
-        try:
-            _notes = json.loads(getattr(voucher, 'notes', None) or '{}')
-            if isinstance(_notes, dict) and _notes.get('invoice_payment_id') not in (None, '', False):
-                named_payment_id = int(_notes.get('invoice_payment_id'))
-        except Exception:
-            named_payment_id = None
-        own_rows = SafeBoxTransaction.ref_type == 'voucher'
-        if named_payment_id is not None:
-            own_rows = or_(own_rows, and_(SafeBoxTransaction.ref_type == 'invoice_payment',
-                                          SafeBoxTransaction.invoice_payment_id == named_payment_id))
-        _guard_q = SafeBoxTransaction.query.filter(SafeBoxTransaction.ref_id == voucher.id, own_rows)
+    # The rows this voucher already wrote are the rows that say so (voucher_id). They were matched by
+    # ref_id, which is a voucher's id on some rows and a payment's on others: a payment row whose id
+    # happened to equal this voucher's skipped its rows, and a guard looking for 'voucher' alone wrote a
+    # payment-naming voucher's rows twice (TEST-003). VOUCHER-CANCEL-SAFE-1, 3 Dec 2026.
+    _guard_q = SafeBoxTransaction.query.filter(
+        SafeBoxTransaction.voucher_id == voucher.id,
+        SafeBoxTransaction.ref_type.in_(['voucher', 'invoice_payment']),
+    )
 
     existing_count = _guard_q.count()
     if existing_count > 0:
@@ -463,6 +430,7 @@ def _append_safe_transactions_for_voucher(voucher: 'Voucher', created_by=None):
                 safe_box_id=sb.id,
                 ref_type=effective_ref_type,
                 ref_id=voucher.id,
+                voucher_id=voucher.id,  # whose row it is (VOUCHER-CANCEL-SAFE-1)
                 invoice_id=linked_invoice_id,
                 invoice_payment_id=linked_invoice_payment_id,
                 payment_method_id=linked_payment_method_id or pm_by_safe_id.get(sb.id),
@@ -607,6 +575,7 @@ def _append_safe_transactions_for_voucher(voucher: 'Voucher', created_by=None):
             safe_box_id=sb.id,
             ref_type=effective_ref_type,
             ref_id=voucher.id,
+            voucher_id=voucher.id,  # whose row it is (VOUCHER-CANCEL-SAFE-1)
             invoice_id=linked_invoice_id,
             invoice_payment_id=linked_invoice_payment_id,
             payment_method_id=linked_payment_method_id or pm_by_safe_id.get(sb.id),

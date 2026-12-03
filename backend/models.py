@@ -4143,6 +4143,11 @@ class SafeBoxTransaction(db.Model):
     )
     payment_method_id = db.Column(db.Integer, db.ForeignKey('payment_method.id', ondelete='SET NULL'), nullable=True)
 
+    # The voucher that wrote this row, when a voucher did (VOUCHER-CANCEL-SAFE-1, 3 Dec 2026): ref_id is a
+    # voucher's id on some rows and a payment's on others, and the two coincide -- whose row it is is read
+    # here, never from ref_id. Empty on a row no voucher wrote, and on an old one not proven a voucher's.
+    voucher_id = db.Column(db.Integer, db.ForeignKey('voucher.id', ondelete='SET NULL'), nullable=True, index=True)
+
     # Direction: in/out
     direction = db.Column(db.String(10), nullable=False, default='in')
 

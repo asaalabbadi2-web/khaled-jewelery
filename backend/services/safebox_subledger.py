@@ -157,15 +157,15 @@ def subledger_keyed_breakdown(safe_box_id, ignore_ref_types=DEFAULT_IGNORED_REF_
         key = (str(r.ref_type or ''), int(r.ref_id or 0))
         gl_keyed[key] = float(r.gl_signed or 0.0)
 
-    legacy_invoice_payment = and_(
+    # A payment row a voucher wrote is the voucher's, as its entry is: keyed by the voucher that says
+    # it wrote it (voucher_id), never by a ref_id that may be a payment's (VOUCHER-CANCEL-SAFE-1).
+    voucher_payment_row = and_(
         sb_ref_type_norm == 'invoice_payment',
-        func.coalesce(SafeBoxTransaction.invoice_payment_id, 0) != 0,
-        func.coalesce(SafeBoxTransaction.ref_id, 0) != 0,
-        SafeBoxTransaction.ref_id != SafeBoxTransaction.invoice_payment_id,
+        SafeBoxTransaction.voucher_id.isnot(None),
     )
-    sb_ref_type_key = case((legacy_invoice_payment, 'voucher'), else_=sb_ref_type_norm)
+    sb_ref_type_key = case((voucher_payment_row, 'voucher'), else_=sb_ref_type_norm)
     sb_ref_id_key = case(
-        (legacy_invoice_payment, cast(SafeBoxTransaction.ref_id, Integer)),
+        (voucher_payment_row, cast(SafeBoxTransaction.voucher_id, Integer)),
         else_=cast(SafeBoxTransaction.ref_id, Integer),
     )
 

@@ -31,7 +31,7 @@ sb as (
                   case when t.ref_type='invoice_payment' then (select p.invoice_id::text from invoice_payment p
                        where p.id=coalesce(t.invoice_payment_id,t.ref_id)) end,
                   case when t.ref_type in ('voucher','voucher_reversal') then (select case when v.reference_type='invoice'
-                       then v.reference_id::text else 'voucher:'||v.id end from voucher v where v.id=t.ref_id) end,
+                       then v.reference_id::text else 'voucher:'||v.id end from voucher v where v.id=t.voucher_id) end,
                   t.ref_type||':'||coalesce(t.ref_id::text,'')) k,
          sum(case when t.direction='in' then 1 else -1 end*coalesce(t.amount_cash,0)) amt, min(t.created_at) d
   from safe_box_transaction t, box

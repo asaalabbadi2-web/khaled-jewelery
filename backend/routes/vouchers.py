@@ -69,51 +69,27 @@ from journal_entry_guard import LEGACY_VOUCHER_MESSAGE, voucher_state_problem
 
 vouchers_bp = Blueprint('vouchers', __name__)
 
-def _is_own_safe_box_row(voucher: Voucher, tx: SafeBoxTransaction) -> bool:
-    """Whether *tx* is a safe-box row this voucher wrote -- shown, not assumed.
-
-    An 'invoice_payment' row's ref_id is EITHER a voucher id OR an
-    invoice_payment id (_validate_safe_box_transaction_or_raise). A row keyed
-    by a payment belongs to this voucher only when that payment names it as
-    its source, or the voucher's notes declare that payment; a matching number
-    proves nothing. Cancelling voucher 638, a 5,000.00 bank payment, once
-    reversed payment #638 -- another invoice's 30,400.00 cash receipt.
-    """
-    if tx.ref_type == 'voucher':
-        return True
-    if tx.invoice_payment_id != tx.ref_id:
-        return True  # keyed by the voucher; the validator checked the pairing
-    payment = InvoicePayment.query.get(tx.invoice_payment_id)
-    if payment is not None and payment.source_voucher_id == voucher.id:
-        return True
-    try:
-        declared = json.loads(voucher.notes).get('invoice_payment_id') if voucher.notes else None
-        return declared is not None and int(declared) == int(tx.invoice_payment_id)
-    except (ValueError, TypeError, AttributeError):
-        return False
-
-
 def _append_safe_reversal_transactions_for_voucher(voucher: Voucher, created_by=None, reason=None):
     """Append reversing SafeBoxTransaction rows for a previously-approved voucher."""
     if not voucher or not getattr(voucher, 'id', None):
         return []
 
+    # Its own rows are the ones it wrote -- voucher_id, never a matching ref_id: a payment's row keyed
+    # by a payment whose id equals the voucher's is not the voucher's (VOUCHER-CANCEL-SAFE-1; cancelling
+    # voucher 638, a 5,000.00 bank payment, once reversed payment #638 -- another invoice's 30,400.00).
     # Avoid double reversal
     existing_reversal = (
-        SafeBoxTransaction.query.filter_by(ref_type='voucher_reversal', ref_id=voucher.id)
+        SafeBoxTransaction.query.filter_by(ref_type='voucher_reversal', voucher_id=voucher.id)
         .order_by(SafeBoxTransaction.id.desc())
         .first()
     )
     if existing_reversal:
         return []
 
-    original = [
-        tx for tx in SafeBoxTransaction.query.filter(
-            SafeBoxTransaction.ref_id == voucher.id,
-            SafeBoxTransaction.ref_type.in_(['voucher', 'invoice_payment']),
-        ).all()
-        if _is_own_safe_box_row(voucher, tx)
-    ]
+    original = SafeBoxTransaction.query.filter(
+        SafeBoxTransaction.voucher_id == voucher.id,
+        SafeBoxTransaction.ref_type.in_(['voucher', 'invoice_payment']),
+    ).all()
     if not original:
         return []
 
@@ -123,6 +99,7 @@ def _append_safe_reversal_transactions_for_voucher(voucher: Voucher, created_by=
             safe_box_id=tx.safe_box_id,
             ref_type='voucher_reversal',
             ref_id=voucher.id,
+            voucher_id=voucher.id,
             payment_method_id=tx.payment_method_id,
             direction='out' if (tx.direction or 'in') == 'in' else 'in',
             amount_cash=float(tx.amount_cash or 0.0),
@@ -1557,7 +1534,7 @@ def cancel_voucher(voucher_id):
         else:
             SafeBoxTransaction.query.filter(
                 SafeBoxTransaction.ref_type == 'voucher',
-                SafeBoxTransaction.ref_id == voucher.id,
+                SafeBoxTransaction.voucher_id == voucher.id,  # its own (VOUCHER-CANCEL-SAFE-1)
             ).delete(synchronize_session=False)
 
         voucher.status = 'cancelled'

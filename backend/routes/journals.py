@@ -902,8 +902,8 @@ def soft_delete_journal_entry(id):
             #    (ref_type='voucher_reversal', ref_id = the original voucher id).
             #    These become orphans the moment the reversal JE is deleted.
             if entry.reference_type == 'voucher_reversal' and entry.reference_id:
-                SafeBoxTransaction.query.filter_by(
-                    ref_type='voucher_reversal', ref_id=int(entry.reference_id)
+                SafeBoxTransaction.query.filter_by(  # the voucher's own (VOUCHER-CANCEL-SAFE-1)
+                    ref_type='voucher_reversal', voucher_id=int(entry.reference_id)
                 ).delete(synchronize_session=False)
         except Exception:
             pass
@@ -911,8 +911,8 @@ def soft_delete_journal_entry(id):
             # 3. If this JE is for a voucher being un-approved/deleted, also remove
             #    the voucher SBTs so the sub-ledger stays consistent.
             if entry.reference_type == 'voucher' and entry.reference_id:
-                SafeBoxTransaction.query.filter_by(
-                    ref_type='voucher', ref_id=int(entry.reference_id)
+                SafeBoxTransaction.query.filter_by(  # the voucher's own (VOUCHER-CANCEL-SAFE-1)
+                    ref_type='voucher', voucher_id=int(entry.reference_id)
                 ).delete(synchronize_session=False)
         except Exception:
             pass
@@ -1088,16 +1088,16 @@ def delete_journal_entry(id):
         try:
             # If this is a voucher_reversal JE → orphan voucher_reversal SBTs
             if entry.reference_type == 'voucher_reversal' and entry.reference_id:
-                SafeBoxTransaction.query.filter_by(
-                    ref_type='voucher_reversal', ref_id=int(entry.reference_id)
+                SafeBoxTransaction.query.filter_by(  # the voucher's own (VOUCHER-CANCEL-SAFE-1)
+                    ref_type='voucher_reversal', voucher_id=int(entry.reference_id)
                 ).delete(synchronize_session=False)
         except Exception:
             pass
         try:
             # If this is a voucher JE being hard-deleted → remove its voucher SBTs
             if entry.reference_type == 'voucher' and entry.reference_id:
-                SafeBoxTransaction.query.filter_by(
-                    ref_type='voucher', ref_id=int(entry.reference_id)
+                SafeBoxTransaction.query.filter_by(  # the voucher's own (VOUCHER-CANCEL-SAFE-1)
+                    ref_type='voucher', voucher_id=int(entry.reference_id)
                 ).delete(synchronize_session=False)
         except Exception:
             pass

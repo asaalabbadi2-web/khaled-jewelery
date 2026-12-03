@@ -85,7 +85,7 @@ def settlements_holding(voucher_id: int) -> list[str]:
     from models import InvoicePayment, SafeBoxTransaction, Voucher
     payment_ids = {p.id for p in InvoicePayment.query.filter_by(source_voucher_id=voucher_id)}
     payment_ids |= {t.invoice_payment_id for t in SafeBoxTransaction.query.filter(
-        SafeBoxTransaction.ref_type == 'invoice_payment', SafeBoxTransaction.ref_id == voucher_id,
+        SafeBoxTransaction.ref_type == 'invoice_payment', SafeBoxTransaction.voucher_id == voucher_id,
         SafeBoxTransaction.invoice_payment_id.isnot(None))}
     if not payment_ids:
         return []
