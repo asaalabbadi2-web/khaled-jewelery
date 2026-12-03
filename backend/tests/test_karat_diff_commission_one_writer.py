@@ -168,19 +168,32 @@ def test_the_nightly_check_names_a_posted_document_without_its_commission(suppli
     assert f'invoice:{inv.id}' not in {f.subject_key for f in CHECKS[COMMISSION_NOT_WRITTEN]()}
 
 
-@pytest.mark.xfail(strict=True, reason='GOLD24K-001: the 24k settlement commission is written only by the later '
-                                       'posting -- an invoice posted at creation carries none (no invoice used it '
-                                       'by 12 Oct 2026); it has two writers too, the invoice\'s and the voucher\'s')
-def test_a_24k_settlement_posted_at_creation_carries_its_commission(auth_headers, supplier):
+def test_the_24k_settlement_is_refused_by_the_invoice_and_by_the_voucher(auth_headers, supplier):
+    """GOLD24K-001 closed (the owner, 3 Dec 2026): «السداد بذهب صافي عيار 24» had two writers of its own and
+    none at an invoice's creation; no screen sent it since 27 Oct 2026 and no document of 2026 used it.
+    Paying in another karat is the karat-difference commission (this file's one writer). Refused in its
+    words, and nothing written."""
     _auto_post(True)
     g.pop('current_user', None)
-    resp = flask_app.test_client().post('/api/invoices', headers=auth_headers, json={
+    client = flask_app.test_client()
+    invoices_before = Invoice.query.count()
+    resp = client.post('/api/invoices', headers=auth_headers, json={
         'invoice_type': 'شراء', 'supplier_id': supplier.id, 'gold_type': 'new',
         'date': datetime.now().isoformat(), 'total': 1000.0,
         'gold24k_settlement': True, 'gold24k_weight': 10.0, 'gold24k_commission_per_gram': 5.0,
         'gold24k_commission_total': 50.0,
         'items': categorized([{'name': 'سلسال', 'karat': 21, 'weight': 10.0, 'quantity': 1, 'price': 1000.0}])})
-    assert resp.status_code == 201, resp.get_data(as_text=True)[:300]
-    invoice_id = resp.get_json()['id']
-    assert JournalEntry.query.filter(JournalEntry.reference_type == 'invoice', JournalEntry.reference_id == invoice_id,
-                                     JournalEntry.description.like('عمولة السداد بذهب صافي%')).count() == 1
+    assert resp.status_code == 400, resp.get_data(as_text=True)[:300]
+    assert resp.get_json()['error'] == 'gold24k_settlement_retired'
+    assert 'فرق العيار' in resp.get_json()['message']
+    assert Invoice.query.count() == invoices_before
+
+    from models import Voucher
+    vouchers_before = Voucher.query.count()
+    resp = client.post('/api/vouchers', headers=auth_headers, json={
+        'voucher_type': 'payment', 'date': datetime.now().isoformat(), 'party_type': 'supplier',
+        'supplier_id': supplier.id, 'account_lines': [],
+        'gold24k_settlement': True, 'gold24k_weight': 6.0, 'gold24k_commission_total': 30.0})
+    assert resp.status_code == 400, resp.get_data(as_text=True)[:300]
+    assert resp.get_json()['error'] == 'gold24k_settlement_retired'
+    assert Voucher.query.count() == vouchers_before

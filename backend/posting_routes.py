@@ -2148,9 +2148,6 @@ def post_invoice_document(invoice: Invoice, posted_by: str) -> None:
     _append_safe_transactions_for_invoice_gold(invoice, created_by=posted_by)
 
     _create_deferred_payment_entries(invoice, posted_by=posted_by)
-    if getattr(invoice, 'gold24k_settlement', False):
-        from routes.invoices import _create_gold24k_settlement_entries  # not `routes`: moved in July (POST-001)
-        _create_gold24k_settlement_entries(invoice, posted_by=posted_by)
     write_karat_diff_commission(invoice, reference_type='invoice', label=f'فاتورة #{invoice.invoice_number}',
                                 by=posted_by, now=now)
     for je in JournalEntry.query.filter_by(reference_type='invoice', reference_id=invoice.id,
@@ -3490,7 +3487,7 @@ def approve_voucher(voucher_id):
             voucher.approved_at = datetime.now()
             voucher.approved_by = approved_by
             _append_safe_transactions_for_voucher(voucher, created_by=approved_by)
-            # ترحيل قيود gold24k المرتبطة
+            # ترحيل القيود المرتبطة بالسند
             _now_ts = datetime.now()
             for _je in JournalEntry.query.filter_by(
                 reference_type='voucher', reference_id=voucher_id, is_posted=False
@@ -3523,7 +3520,7 @@ def approve_voucher(voucher_id):
 
         _append_safe_transactions_for_voucher(voucher, created_by=approved_by)
 
-        # ترحيل قيود عمولة الذهب الصافي المرتبطة بهذا السند (gold24k)
+        # ترحيل القيود المرتبطة بهذا السند
         now_ts3 = datetime.now()
         for _linked_je in JournalEntry.query.filter_by(
             reference_type='voucher', reference_id=voucher_id, is_posted=False
@@ -3747,7 +3744,7 @@ def approve_vouchers_batch():
 
                 _append_safe_transactions_for_voucher(voucher, created_by=approved_by)
 
-                # ترحيل قيود العمولات/الرسوم المرتبطة (gold24k + karat_diff)
+                # ترحيل القيود المرتبطة بالسند
                 _now_ts = datetime.now()
                 for _je in JournalEntry.query.filter_by(
                     reference_type='voucher', reference_id=voucher_id, is_posted=False

@@ -31,6 +31,25 @@ class CommissionRefused(ValueError):
     pass
 
 
+# «السداد بذهب صافي عيار 24» -- retired (GOLD24K-001; the owner, 3 Dec 2026, «موافق»): its own two writers
+# (the invoice's at the later posting, the voucher's inline) never wrote at an invoice's creation, no screen
+# has sent it since 27 Oct 2026 (ADR-062), and no invoice or voucher of 2026 used it. Paying a supplier in a
+# karat other than the one owed is this module's commission: «عمولة السداد بعيار أعلى ورسوم السداد بعيار
+# أقل» -- 21 documents of 2026 on the 1 Dec copy. The invoice's columns stay, empty; nothing writes them.
+RETIRED_24K_FIELDS = ('gold24k_settlement', 'gold24k_weight', 'gold24k_commission_per_gram',
+                      'gold24k_commission_total')
+
+
+def retired_24k_refusal(data):
+    """The refusal, in its words, of a document sending the retired 24k settlement -- None if it sends none."""
+    sent = sorted(k for k in RETIRED_24K_FIELDS if isinstance(data, dict) and k in data)
+    if not sent:
+        return None
+    return {'error': 'gold24k_settlement_retired', 'fields': sent,
+            'message': 'السداد بذهب صافي عيار 24 أُلغي — السداد بعيار غير المستحق يُسجَّل بتسوية فرق العيار '
+                       '(عمولة السداد بعيار أعلى، ورسوم السداد بعيار أقل)'}
+
+
 def _written(reference_type: str, reference_id: int, account_id: int) -> bool:
     return (db.session.query(JournalEntry.id)
             .join(JournalEntryLine, JournalEntryLine.journal_entry_id == JournalEntry.id)

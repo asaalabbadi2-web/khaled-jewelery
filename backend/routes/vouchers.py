@@ -606,10 +606,6 @@ def _upsert_voucher_from_payload(voucher, data, *, is_create=False):
         'receiver_name',
         'created_by',
         'account_lines',
-        'gold24k_settlement',
-        'gold24k_weight',
-        'gold24k_commission_per_gram',
-        'gold24k_commission_total',
         'karat_diff_settlement',
         'karat_diff_owed_karat',
         'karat_diff_paid_karat',
@@ -621,6 +617,10 @@ def _upsert_voucher_from_payload(voucher, data, *, is_create=False):
         'invoice_ids',
         'expense_vat',
     }
+    from accounting.karat_diff_commission import retired_24k_refusal
+    retired = retired_24k_refusal(data)
+    if retired:
+        return jsonify(retired), 400
     unknown_keys = sorted(set(data.keys()) - allowed_keys)
     if unknown_keys:
         return jsonify({
@@ -841,50 +841,6 @@ def _upsert_voucher_from_payload(voucher, data, *, is_create=False):
     from services.expense_vat import keep_invoice
     keep_invoice(voucher, expense_vat_invoice, by=actor(), now=datetime.now())
 
-    # عمولة السداد بذهب صافي — قيد العمولة فقط (حركة الوزن مدعومة من سطور السند)
-    if data.get('gold24k_settlement') and voucher.voucher_type == 'payment' and voucher.supplier_id:
-        # Asked before the entry, whose failures are only printed: an unmapped
-        # role refuses the voucher rather than drop its commission (CHART-002).
-        if float(data.get('gold24k_commission_total') or 0) > 0:
-            try:
-                revenue_account_id = require_account(DEFAULT_MAPPING_OPERATION_TYPE, 'karat_diff_revenue')
-            except AccountNotMapped as exc:
-                return jsonify({'error': 'account_mapping_missing', 'message': str(exc)}), 400
-        try:
-            g24_weight = float(data.get('gold24k_weight') or 0)
-            g24_commission_per_gram = float(data.get('gold24k_commission_per_gram') or 0)
-            g24_commission_total = float(data.get('gold24k_commission_total') or 0)
-
-            if g24_commission_total > 0:
-                supplier = Supplier.query.get(voucher.supplier_id)
-                if supplier:
-                    supplier_cash_account_id = supplier.account_id
-
-                    if supplier_cash_account_id:
-                        je_commission = JournalEntry(
-                            entry_number=_generate_journal_entry_number(entry_date=voucher.date),
-                            date=voucher.date,
-                            description=f'عمولة السداد بذهب صافي — سند #{voucher.voucher_number} ({g24_weight:.3f} جم × {g24_commission_per_gram:.2f} ر.س)',
-                            reference_type='voucher',
-                            reference_id=voucher.id,
-                            is_posted=False,
-                            created_by=voucher.created_by or 'system',
-                        )
-                        db.session.add(je_commission)
-                        db.session.flush()
-                        db.session.add(JournalEntryLine(
-                            journal_entry_id=je_commission.id,
-                            account_id=supplier_cash_account_id,
-                            cash_debit=g24_commission_total, cash_credit=0,
-                        ))
-                        db.session.add(JournalEntryLine(
-                            journal_entry_id=je_commission.id,
-                            account_id=revenue_account_id,
-                            cash_debit=0, cash_credit=g24_commission_total,
-                        ))
-        except Exception as _g24_err:
-            print(f"[_upsert_voucher] خطأ في قيود السداد بذهب صافي: {_g24_err}")
-
     # عمولة / رسوم فرق العيار — تخزين فقط، القيود تُنشأ عند الاعتماد
     voucher.karat_diff_earn_total = float(data.get('karat_diff_earn_total') or 0)
     voucher.karat_diff_pay_total = float(data.get('karat_diff_pay_total') or 0)
@@ -1012,7 +968,12 @@ def create_voucher():
     - notes
     """
     data = request.get_json()
-    
+    # The retired 24k settlement is refused first, whatever else the voucher says (GOLD24K-001).
+    from accounting.karat_diff_commission import retired_24k_refusal
+    retired = retired_24k_refusal(data)
+    if retired:
+        return jsonify(retired), 400
+
     # Validation
     if not isinstance(data, dict) or 'voucher_type' not in data:
         return jsonify({'error': 'voucher_type is required'}), 400
@@ -1267,7 +1228,7 @@ def approve_voucher(voucher_id):
         # Ledger: append SafeBoxTransaction rows for any safe-box lines
         _append_safe_transactions_for_voucher(voucher, created_by=approved_by)
 
-        # رحّل كل القيود المرتبطة بالسند (gold24k وغيرها)
+        # رحّل كل القيود المرتبطة بالسند
         _now = datetime.now()
         for _je in JournalEntry.query.filter_by(
             reference_type='voucher', reference_id=voucher_id, is_posted=False

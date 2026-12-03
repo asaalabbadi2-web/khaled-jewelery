@@ -115,13 +115,13 @@ def test_a_karat_difference_the_shop_pays_is_owed_to_the_supplier(unposted_purch
     assert _entries(invoice_id, PAY) == [(True, {(expense, 50.0, 0), (supplier_account, 0, 50.0)})]
 
 
-def test_a_24k_settlement_commission_is_charged_to_the_supplier(unposted_purchase, auth_headers):
-    invoice_id, supplier_account = unposted_purchase(gold24k_settlement=True, gold24k_weight=10.0,
-                                                     gold24k_commission_per_gram=12.0,
-                                                     gold24k_commission_total=120.0)
-    revenue = _revenue_account()
+def test_an_invoice_s_old_24k_fields_write_nothing_at_its_posting(unposted_purchase, auth_headers):
+    """GOLD24K-001 retired (3 Dec 2026): the later posting wrote «عمولة السداد بذهب صافي» from the
+    invoice's 24k columns -- its own writer, never at creation. The columns stay; nothing writes them."""
+    invoice_id, _ = unposted_purchase(gold24k_settlement=True, gold24k_weight=10.0,
+                                      gold24k_commission_per_gram=12.0, gold24k_commission_total=120.0)
     _post(invoice_id, auth_headers)
-    assert _entries(invoice_id, GOLD24K) == [(True, {(supplier_account, 120.0, 0), (revenue, 0, 120.0)})]
+    assert _entries(invoice_id, GOLD24K) == []
 
 
 def test_an_invoice_with_neither_gets_no_such_entry(unposted_purchase, auth_headers):

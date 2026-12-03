@@ -3111,56 +3111,6 @@ def set_invoice_print_template(invoice_id: int):
     db.session.commit()
     return jsonify(invoice.to_dict())
 
-def _create_gold24k_settlement_entries(invoice, posted_by: str = 'system'):
-    """
-    Create the commission JE for a purchase invoice settled with 24k gold.
-
-    The weight movement is already handled by the existing gold settlement
-    system (SafeBoxTransactions + weight JEs from gold_settlements).
-    We only add: Dr. Supplier cash account / Cr. إيرادات عمولة السداد بذهب صافي
-    """
-    if not invoice.gold24k_settlement or not invoice.gold24k_commission_total:
-        return
-
-    commission_total = float(invoice.gold24k_commission_total or 0)
-    if commission_total <= 0:
-        return
-
-    supplier = Supplier.query.get(invoice.supplier_id) if invoice.supplier_id else None
-    if not supplier:
-        return
-
-    supplier_cash_account_id = supplier.account_id
-    if not supplier_cash_account_id:
-        return
-    revenue_account_id = require_account(DEFAULT_MAPPING_OPERATION_TYPE, 'karat_diff_revenue')
-
-    weight = float(invoice.gold24k_weight or 0)
-    je_commission = JournalEntry(
-        entry_number=_generate_journal_entry_number(entry_date=invoice.date),
-        date=invoice.date,
-        description=f'عمولة السداد بذهب صافي — فاتورة #{invoice.invoice_number} ({weight:.3f} جم × {invoice.gold24k_commission_per_gram:.2f} ر.س)',
-        reference_type='invoice',
-        reference_id=invoice.id,
-        is_posted=False,
-        created_by=posted_by,
-    )
-    db.session.add(je_commission)
-    db.session.flush()
-
-    db.session.add(JournalEntryLine(
-        journal_entry_id=je_commission.id,
-        account_id=supplier_cash_account_id,
-        cash_debit=commission_total,
-        cash_credit=0,
-    ))
-    db.session.add(JournalEntryLine(
-        journal_entry_id=je_commission.id,
-        account_id=revenue_account_id,
-        cash_debit=0,
-        cash_credit=commission_total,
-    ))
-
 def _commit_or_flush(defer_commit: bool) -> None:
     """add_invoice's own commit -- deferred (a flush) when a caller writes more in
     the same transaction: the barter sale and its purchase (BARTER-001)."""
@@ -3469,6 +3419,10 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
     refused = refuse_supplier_invoice_without_permission(data.get('invoice_type'))
     if refused:
         return refused
+    from accounting.karat_diff_commission import retired_24k_refusal
+    retired = retired_24k_refusal(data)
+    if retired:
+        return jsonify(retired), 400
 
     # 🆕 خيار أمني: رفض إنشاء الفاتورة بدون توكن
     # يمكن تفعيله من (متغير البيئة) أو من (الإعدادات) عبر الواجهة
@@ -6023,16 +5977,6 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
             settlement_method = data.get('settlement_method') or data.get('settlement_mode')
             if settlement_method is not None:
                 new_invoice.settlement_method = str(settlement_method).strip() or None
-        except Exception:
-            pass
-
-        # --- عمولة السداد بذهب صافي (عيار 24) — قديم، يُبقى للتوافق ---
-        try:
-            if data.get('gold24k_settlement'):
-                new_invoice.gold24k_settlement = True
-                new_invoice.gold24k_weight = _to_float_request(data.get('gold24k_weight', 0.0))
-                new_invoice.gold24k_commission_per_gram = _to_float_request(data.get('gold24k_commission_per_gram', 0.0))
-                new_invoice.gold24k_commission_total = _to_float_request(data.get('gold24k_commission_total', 0.0))
         except Exception:
             pass
 

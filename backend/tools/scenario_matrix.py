@@ -453,22 +453,16 @@ class Matrix:
             return code, ({'detail': body.get('error') or body.get('message')} if code != 200 else {})
         self.run('office_reservation_settled', office)
 
-        # the karat-difference commission, earned and paid, and the 24k net-gold
-        # settlement's commission -- on a supplier's purchase and on a payment voucher
+        # the karat-difference commission, earned and paid -- on a supplier's purchase
+        # and on a payment voucher (the 24k net-gold settlement is retired: GOLD24K-001)
         invoice('supplier_purchase_karat_diff_earned',
                 lambda: {**self.supplier_purchase(w), 'karat_diff_earn_total': 50.0})
         invoice('supplier_purchase_karat_diff_paid',
                 lambda: {**self.supplier_purchase(w), 'karat_diff_pay_total': 40.0})
-        invoice('supplier_purchase_gold24k_settled',
-                lambda: {**self.supplier_purchase(w), 'gold24k_settlement': True, 'gold24k_weight': 10.0,
-                         'gold24k_commission_per_gram': 5.0, 'gold24k_commission_total': 50.0})
         cash_line = {'account_id': cash_acc, 'line_type': 'credit', 'amount_type': 'cash', 'amount': 200.0}
         supplier_line = {'account_id': supp_acc, 'line_type': 'debit', 'amount_type': 'cash', 'amount': 200.0}
         for name, extra in (('voucher_karat_diff_paid', {'karat_diff_pay_total': 25.0}),
-                            ('voucher_karat_diff_earned', {'karat_diff_earn_total': 15.0}),
-                            ('voucher_gold24k_settled', {'gold24k_settlement': True, 'gold24k_weight': 6.0,
-                                                         'gold24k_commission_per_gram': 5.0,
-                                                         'gold24k_commission_total': 30.0})):
+                            ('voucher_karat_diff_earned', {'karat_diff_earn_total': 15.0})):
             self.run(name, lambda e=extra: (self.post('/api/vouchers', {
                 'voucher_type': 'payment', 'date': date.today().isoformat(), 'party_type': 'supplier',
                 'supplier_id': w['supplier'].id, 'account_lines': [supplier_line, cash_line], **e})[0], {}))

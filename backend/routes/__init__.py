@@ -657,8 +657,8 @@ def _generate_employee_code():
 
 
 # Invoices domain → routes/invoices.py
-# (_create_gold24k_settlement_entries; the karat-difference commission is
-#  accounting/karat_diff_commission.py's, item 9)
+# (the karat-difference commission is accounting/karat_diff_commission.py's, item 9;
+#  the 24k net-gold settlement is retired there, GOLD24K-001)
 
 # Invoices domain → routes/invoices.py
 # (POST /invoices — add_invoice, ~5600 lines)
