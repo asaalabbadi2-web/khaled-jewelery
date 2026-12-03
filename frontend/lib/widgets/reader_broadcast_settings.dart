@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+
+import '../services/reader_broadcast.dart';
+import '../theme/app_semantic_colors.dart';
+
+/// «وضع Broadcast» on «فحص القارئ» (the reader app, stage م1): on the reader itself, its broadcast is heard
+/// instead of the field. The reader's own settings name the broadcast -- its action, and the extra that holds
+/// the value: written here as they are there, kept on this device. What came is said under them -- how many
+/// broadcasts, and the extras the last one held -- so a wrong extra is found from what the reader sent.
+class ReaderBroadcastSettings extends StatefulWidget {
+  const ReaderBroadcastSettings({super.key, required this.broadcast});
+  final ReaderBroadcast broadcast;
+
+  @override
+  State<ReaderBroadcastSettings> createState() => _ReaderBroadcastSettingsState();
+}
+
+class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
+  late final _action = TextEditingController(text: widget.broadcast.action);
+  late final _extra = TextEditingController(text: widget.broadcast.extra);
+  late bool _on = widget.broadcast.on;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _action.dispose();
+    _extra.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    await widget.broadcast.save(action: _action.text, extra: _extra.text, on: _on);
+    if (mounted) setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tones = AppSemanticColors.of(context);
+    return ListenableBuilder(
+      listenable: widget.broadcast,
+      builder: (context, _) {
+        final b = widget.broadcast;
+        final changed = _action.text.trim() != b.action || _extra.text.trim() != b.extra || _on != b.on;
+        return Card(
+          key: const Key('reader-broadcast'),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SwitchListTile(
+                key: const Key('reader-broadcast-on'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('القراءة بوضع Broadcast'),
+                subtitle: const Text('يسمع التطبيقُ القارئَ مباشرة بدل أن يكتب في الحقل. '
+                    'اختر في إعداد القارئ وضع الإرسال Broadcast، واكتب هنا اسمي الإجراء والحقل كما هما هناك.'),
+                value: _on,
+                onChanged: (v) => setState(() => _on = v),
+              ),
+              TextField(
+                key: const Key('reader-broadcast-action'),
+                controller: _action,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'اسم الإجراء (Action)'),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                key: const Key('reader-broadcast-extra'),
+                controller: _extra,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'اسم الحقل (Extra)'),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(
+                  child: Text(
+                    b.error != null
+                        ? 'لا يسمع: ${b.error}'
+                        : !b.on
+                            ? 'متوقف: يُقرأ من الحقل'
+                            : b.heard == 0
+                                ? 'يسمع… لم تصل رسالة بعد'
+                                : 'وصلت ${b.heard} رسالة · حقولها: '
+                                    '${b.lastKeys.isEmpty ? 'لا شيء' : b.lastKeys.join('، ')}',
+                    key: const Key('reader-broadcast-state'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: b.error != null ? tones.blocked.fg : null,
+                    ),
+                  ),
+                ),
+                FilledButton(
+                  key: const Key('reader-broadcast-save'),
+                  onPressed: _saving || !changed ? null : _save,
+                  child: const Text('احفظ'),
+                ),
+              ]),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}

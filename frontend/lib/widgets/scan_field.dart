@@ -81,6 +81,12 @@ class _ScanFieldState extends State<ScanField> with AutomaticKeepAliveClientMixi
   Timer? _leftover;
 
   @override
+  void initState() {
+    super.initState();
+    _capture.hearBroadcast(context); // the reader app: its broadcasts, this screen shown
+  }
+
+  @override
   void dispose() {
     _justTakenFor?.cancel();
     _leftover?.cancel();

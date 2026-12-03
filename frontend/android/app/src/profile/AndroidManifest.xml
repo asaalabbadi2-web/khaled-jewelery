@@ -4,4 +4,8 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- The reader's trial build talks to the trial server on the shop's network over HTTP (the reader
+         app, stage م0). The debug build alone: the release build's address and transport are decided at
+         its own stage. -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>

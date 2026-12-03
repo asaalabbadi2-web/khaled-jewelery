@@ -1,0 +1,82 @@
+package com.khaledjewels.app
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+
+/**
+ * The reader app (the owner, 3 Dec 2026: «نريد تطبيق خاص بالقارئ»), stage م1: the handheld's own send mode
+ * Broadcast, heard. Its reader service sends each value it reads as a broadcast -- an action, and the value
+ * in one of its extras -- instead of typing it into the focused field (send mode Focus, the browser's only
+ * way). The action and the extra are the reader's settings, said on the device and sent here by Dart
+ * (services/reader_broadcast.dart); every broadcast of that action is passed on, its value as it came, or,
+ * when the extra named holds none, the names of the extras it did hold -- so the right one can be found.
+ * The value is read in Dart, by the one reading (widgets/reader_capture.dart), never here.
+ */
+class MainActivity : FlutterActivity() {
+    private var receiver: BroadcastReceiver? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "kj/reader/broadcast").setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    val args = arguments as? Map<*, *>
+                    val action = (args?.get("action") as? String)?.trim().orEmpty()
+                    val extra = (args?.get("extra") as? String)?.trim().orEmpty()
+                    if (action.isEmpty()) {
+                        events.error("no_action", "the reader's broadcast action is not set", null)
+                        return
+                    }
+                    stopHearing()
+                    val heard = object : BroadcastReceiver() {
+                        override fun onReceive(context: Context, intent: Intent) {
+                            val bundle = intent.extras
+                            val value: String? = when (val raw = bundle?.get(extra)) {
+                                is String -> raw
+                                is ByteArray -> String(raw, Charsets.UTF_8)
+                                is Array<*> -> raw.filterIsInstance<String>().joinToString("\n")
+                                is ArrayList<*> -> raw.filterIsInstance<String>().joinToString("\n")
+                                else -> null
+                            }
+                            events.success(
+                                mapOf(
+                                    "value" to value,
+                                    "keys" to (bundle?.keySet()?.toList() ?: emptyList<String>()),
+                                )
+                            )
+                        }
+                    }
+                    val filter = IntentFilter(action)
+                    // Android 13+: a receiver of another app's broadcasts says so (the reader's service is not us).
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        registerReceiver(heard, filter, Context.RECEIVER_EXPORTED)
+                    } else {
+                        @Suppress("UnspecifiedRegisterReceiverFlag")
+                        registerReceiver(heard, filter)
+                    }
+                    receiver = heard
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    stopHearing()
+                }
+            }
+        )
+    }
+
+    private fun stopHearing() {
+        receiver?.let { runCatching { unregisterReceiver(it) } }
+        receiver = null
+    }
+
+    override fun onDestroy() {
+        stopHearing()
+        super.onDestroy()
+    }
+}

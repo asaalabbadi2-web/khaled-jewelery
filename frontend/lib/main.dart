@@ -25,6 +25,7 @@ import 'screens/items_or_pieces_screen.dart';
 import 'widgets/archive_banner.dart';
 import 'src/ios_web_text_fields_platform.dart';
 import 'src/pointer_end_guard_platform.dart';
+import 'services/reader_broadcast.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,6 +40,8 @@ Future<void> main() async {
   // before the app; the web only.
   await settleIosWebTextFields();
   installPointerEndGuard();
+  // The reader app (Android): the reader's broadcasts, as its device settings say (stage م1).
+  await ReaderBroadcast.instance.load();
 
   final authProvider = AuthProvider();
   await authProvider.init();

@@ -10,7 +10,7 @@
         android:maxSdkVersion="32"/>
     
     <application
-        android:label="Khaled Jewelery"
+        android:label="مجوهرات خالد"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

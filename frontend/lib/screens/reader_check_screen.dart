@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../api_service.dart';
 import '../theme/app_semantic_colors.dart';
 import '../utils/currency_utils.dart' show formatAmount;
+import '../services/reader_broadcast.dart';
+import '../widgets/reader_broadcast_settings.dart';
 import '../widgets/reader_capture.dart';
 
 /// «فحص القارئ» (ADR-085 ت0; the owner, 21 Nov 2026): how a handheld reader
@@ -22,8 +24,11 @@ import '../widgets/reader_capture.dart';
 /// among them. The reader's button itself reaches the page as F12: its
 /// presses are counted apart, to see that it does.
 class ReaderCheckScreen extends StatefulWidget {
-  const ReaderCheckScreen({super.key, this.api, this.elapsed});
+  const ReaderCheckScreen({super.key, this.api, this.elapsed, this.broadcast});
   final ApiService? api;
+
+  /// The reader's broadcasts (the reader app) -- the app's own unless given (a test's).
+  final ReaderBroadcast? broadcast;
 
   /// Milliseconds from the first read or press -- a stopwatch unless given
   /// (a test's own time).
@@ -52,6 +57,7 @@ class _ReaderCheckScreenState extends State<ReaderCheckScreen> {
   void initState() {
     super.initState();
     _capture.start();
+    _capture.hearBroadcast(context, broadcast: widget.broadcast); // the reader app: its broadcasts, shown
   }
 
   @override
@@ -176,6 +182,10 @@ class _ReaderCheckScreenState extends State<ReaderCheckScreen> {
               style: theme.textTheme.bodyMedium,
             ),
             const SizedBox(height: 12),
+            if ((widget.broadcast ?? ReaderBroadcast.instance).supported) ...[
+              ReaderBroadcastSettings(broadcast: widget.broadcast ?? ReaderBroadcast.instance),
+              const SizedBox(height: 12),
+            ],
             TextField(
               key: const Key('reader-field'),
               controller: _capture.field,

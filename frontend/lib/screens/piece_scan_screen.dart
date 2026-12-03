@@ -232,7 +232,9 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
       elapsed: widget.elapsed,
       pressesBefore: (scan['presses'] as num?)?.toInt() ?? 0,
       clearAfterRead: true,
-    )..start();
+    )
+      ..start()
+      ..hearBroadcast(context); // the reader app: its broadcasts, this screen shown
     _heard
       ..clear()
       ..addAll([for (final r in (scan['reads'] as List? ?? const []).whereType<Map<String, dynamic>>()) if (_isAlert(r)) r['id']]);

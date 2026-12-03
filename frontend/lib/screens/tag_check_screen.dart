@@ -60,6 +60,7 @@ class _TagCheckScreenState extends State<TagCheckScreen> {
   void initState() {
     super.initState();
     _capture.start();
+    _capture.hearBroadcast(context); // the reader app: its broadcasts, this screen shown
   }
 
   @override

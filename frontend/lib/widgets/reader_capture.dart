@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import '../services/reader_broadcast.dart';
 import '../utils/bidi.dart';
 
 /// One thing a handheld reader sent: a value read -- a tag's or a label's
@@ -16,6 +17,9 @@ typedef ReaderEvent = ({String kind, String? value, String gapBefore, int press,
 ///   «4B4A» first -- or a printed code «KJ-», found wherever it is in what was
 ///   typed, so a reader that puts nothing between two is read too;
 /// - its button as the key F12, repeated every ~50 ms while held.
+///
+/// - on the reader app (Android), its send mode Broadcast: each value whole, heard ([heard]) by the
+///   reading of the screen shown ([hearBroadcast]) -- not typed (the reader app, stage م1).
 ///
 /// Events closer than [pressGap] to the one before -- a read or the button --
 /// are one press. Time is a stopwatch from the first event, not the clock:
@@ -113,7 +117,41 @@ class ReaderCapture {
   void dispose() {
     _quiet?.cancel();
     HardwareKeyboard.instance.removeHandler(_key);
+    final hearer = _hearer;
+    if (hearer != null) (_broadcast ?? ReaderBroadcast.instance).detach(hearer);
     field.dispose();
+  }
+
+  ReaderBroadcastHearer? _hearer;
+  ReaderBroadcast? _broadcast;
+
+  /// Hears the reader's broadcasts while [context]'s screen is the one shown -- as the focused field did:
+  /// a screen under another, or under a dialog, hears nothing. Once; let go by [dispose].
+  void hearBroadcast(BuildContext context, {ReaderBroadcast? broadcast}) {
+    if (_hearer != null) return;
+    _broadcast = broadcast;
+    final hearer = (
+      current: () => context.mounted && (ModalRoute.of(context)?.isCurrent ?? true),
+      hear: heard,
+    );
+    _hearer = hearer;
+    (broadcast ?? ReaderBroadcast.instance).attach(hearer);
+  }
+
+  /// What the reader broadcast: its values, each whole -- read by the same rule as what is typed ([value]),
+  /// one press as near reads are, the field untouched.
+  void heard(String text) {
+    final upper = text.toUpperCase();
+    final found = value.allMatches(upper).toList();
+    if (found.isEmpty) return;
+    final now = _now;
+    final press = _pressAt(now);
+    final events = <ReaderEvent>[
+      for (final m in found) (kind: 'read', value: m.group(0)!, gapBefore: '', press: press, ms: now),
+    ];
+    lastValue = events.last.value;
+    lastPress = press;
+    onEvents(events);
   }
 
   bool _key(KeyEvent event) {

@@ -629,7 +629,10 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     if (widget.scrap && !_isEditMode) _loadScrapSafeBox();
     _ensureCategoriesLoaded();
     _loadPaymentMethods(); // 🆕 جلب وسائل الدفع
-    if (_readerPanel && !widget.scrap) _readerCapture.start();   // scrap is sold by weight (ADR-107 §5)
+    if (_readerPanel && !widget.scrap) {   // scrap is sold by weight (ADR-107 §5)
+      _readerCapture.start();
+      _readerCapture.hearBroadcast(context); // the reader app: its broadcasts, this screen shown
+    }
     _backToInput();
     if (_isEditMode) {
       // In edit mode, prefill after data loads

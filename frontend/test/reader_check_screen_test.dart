@@ -2,13 +2,15 @@
 // types each tag it reads into the page's field, as a keyboard would. The
 // page counts the reads -- new and repeated -- says what the reader puts
 // between two (Enter, nothing...), and asks the server what each value is.
-// Nothing is written.
+// Nothing is written. The browser's page: no broadcast to set (the reader app's is
+// test/reader_broadcast_test.dart).
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api_service.dart';
 import 'package:frontend/screens/reader_check_screen.dart';
+import 'package:frontend/services/reader_broadcast.dart';
 import 'package:frontend/theme/app_theme.dart';
 
 const _active = '4B4A00010000000000999960';
@@ -42,7 +44,7 @@ Future<void> _open(WidgetTester tester, _Api api) async {
   tester.view.physicalSize = const Size(390, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(theme: LightTheme.theme, home: ReaderCheckScreen(api: api, elapsed: () => _ms)));
+  await tester.pumpWidget(MaterialApp(theme: LightTheme.theme, home: ReaderCheckScreen(api: api, elapsed: () => _ms, broadcast: ReaderBroadcast(supported: false))));
   await tester.pumpAndSettle();
 }
 
