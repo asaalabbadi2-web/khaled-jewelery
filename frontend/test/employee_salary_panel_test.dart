@@ -23,6 +23,7 @@ class _Server extends PayrollService {
   double advanceFree = 0;
   (double, int?)? paidOwed;
   (double, bool)? tookAdvance;
+  String? reason;
 
   @override
   Future<({double owed, double advanceFree, double advanceCap})> salaryOwed(
@@ -36,7 +37,9 @@ class _Server extends PayrollService {
     required int? paymentAccountId,
     double advance = 0,
     bool consent = false,
+    required String reason,
   }) async {
+    this.reason = reason;
     paidOwed = (amount, paymentAccountId);
     tookAdvance = (advance, consent);
     owed -= amount + advance;
@@ -159,6 +162,15 @@ String _text(WidgetTester tester, String key) => tester
     )
     .controller!
     .text;
+
+/// What the confirm window says it will do, its numbers' direction marks dropped.
+String _effect(WidgetTester tester) => tester
+    .widget<Text>(find.descendant(
+      of: find.byKey(const Key('confirm-effect')),
+      matching: find.byType(Text),
+    ).first)
+    .data!
+    .replaceAll(RegExp('[\u2066-\u2069\u200e\u200f]'), '');
 
 void main() {
   testWidgets('the salary in force, changed from the server\'s day, its parts '
@@ -433,7 +445,18 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('salary-owed-confirm')));
     await _settle(tester);
+    // what it will do, and why -- before anything is written (the owner, 3 Dec 2026)
+    expect(server.paidOwed, isNull, reason: 'nothing written before it is confirmed');
+    expect(_effect(tester), 'يخرج 1,000.00 من «الصندوق»، ويبقى في ذمته 1,700.00');
+    FilledButton record() =>
+        tester.widget<FilledButton>(find.byKey(const Key('confirm-action')));
+    expect(record().onPressed, isNull, reason: 'no reason, no record');
+    await tester.enterText(find.byKey(const Key('confirm-reason')), 'طلبه لسفره');
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('confirm-action')));
+    await _settle(tester);
     expect(server.paidOwed, (1000.0, 2));
+    expect(server.reason, 'طلبه لسفره');
     expect(
       find.byKey(const ValueKey('salary-owed')),
       findsOneWidget,
@@ -495,6 +518,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('salary-owed-consent')));
     await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('salary-owed-confirm')));
+    await _settle(tester);
+    expect(_effect(tester), 'يُخصم 800.00 من سلفته، ويبقى في ذمته 1,900.00');
+    await tester.enterText(find.byKey(const Key('confirm-reason')), 'باتفاقه');
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('confirm-action')));
     await _settle(tester);
     expect(server.paidOwed, (0.0, null), reason: 'no money leaves');
     expect(server.tookAdvance, (800.0, true));

@@ -1135,15 +1135,45 @@ class _PayOwedDialogState extends State<_PayOwedDialog> {
   double _read(TextEditingController c) =>
       double.tryParse(normalizeNumber(c.text)) ?? 0;
 
+  /// «سجّل» says what it will do and asks why, before anything is written (the owner, 3 Dec 2026:
+  /// «لا يكتب سبب ولا تحقق»): the voucher is approved and posted at once, and is not taken back here.
   Future<void> _pay() async {
+    final isAr = widget.isAr;
+    final paid = _read(_amount);
+    final advance = _read(_advance);
+    String money(double v) => ltrIsolate(formatAmount(v));
+    final from = (_accounts ?? const [])
+        .firstWhere((a) => a['id'] == _account, orElse: () => const {})['name'];
+    final left = ((widget.owed - paid - advance) * 100).round() / 100;
+    final reason = await confirmFinancialAction(
+      context,
+      title: isAr ? 'صرف المستحق له' : 'Pay what is owed',
+      effect: [
+        if (paid > 0)
+          isAr ? 'يخرج ${money(paid)} من «$from»' : '${money(paid)} leaves «$from»',
+        if (advance > 0)
+          isAr ? 'يُخصم ${money(advance)} من سلفته' : '${money(advance)} taken against his advance',
+        isAr ? 'يبقى في ذمته ${money(left)}' : '${money(left)} stays owed',
+      ].join(isAr ? '، و' : ', '),
+      facts: [
+        (isAr ? 'المستحق له' : 'Owed', money(widget.owed)),
+        if (paid > 0) (isAr ? 'يُصرف' : 'Paid', money(paid)),
+        if (advance > 0) (isAr ? 'خصم السلفة' : 'Advance', money(advance)),
+      ],
+      reasonLabel: isAr ? 'سبب الصرف' : 'Why it is paid',
+      confirmLabel: isAr ? 'سجّل' : 'Record',
+      destructive: false,
+    );
+    if (reason == null || !mounted) return;
     setState(() => _busy = true);
     try {
       final number = await widget.service.payOwed(
         widget.employeeId,
-        amount: _read(_amount),
-        paymentAccountId: _read(_amount) > 0 ? _account : null,
-        advance: _read(_advance),
+        amount: paid,
+        paymentAccountId: paid > 0 ? _account : null,
+        advance: advance,
         consent: _consent,
+        reason: reason,
       );
       if (!mounted) return;
       AppFeedback.success(

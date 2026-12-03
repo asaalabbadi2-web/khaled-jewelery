@@ -245,6 +245,7 @@ class PayrollService {
     required int? paymentAccountId,
     double advance = 0,
     bool consent = false,
+    required String reason,
   }) async {
     final body =
         _body(
@@ -255,6 +256,7 @@ class PayrollService {
                   'payment_account_id': paymentAccountId,
                   'advance_amount': advance,
                   'consent': consent,
+                  'reason': reason,
                 }),
               ),
             )

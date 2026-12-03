@@ -207,14 +207,14 @@ def test_what_he_left_is_taken_against_his_advance_no_money_leaving(auth_headers
     seen = _call('get', url, auth_headers)[1]
     assert (seen['owed'], seen['advance_free'], seen['advance_cap']) == (7600.0, 7000.0, 810.0), seen
 
-    code, body = _call('post', f'{url}/pay', auth_headers, {'advance_amount': 7100, 'consent': True})
+    code, body = _call('post', f'{url}/pay', auth_headers, {'advance_amount': 7100, 'consent': True, 'reason': 'بطلبه'})
     assert (code, body.get('code')) == (409, 'advance_beyond_balance'), '7,000 is what no plan holds'
-    code, body = _call('post', f'{url}/pay', auth_headers, {'advance_amount': 1000})
+    code, body = _call('post', f'{url}/pay', auth_headers, {'advance_amount': 1000, 'reason': 'بطلبه'})
     assert (code, body.get('code')) == (409, 'advance_over_cap'), 'over 810, his consent'
-    code, body = _call('post', f'{url}/pay', auth_headers, {'advance_amount': 8000, 'consent': True})
+    code, body = _call('post', f'{url}/pay', auth_headers, {'advance_amount': 8000, 'consent': True, 'reason': 'بطلبه'})
     assert (code, body.get('code')) == (409, 'pay_beyond_owed'), 'beyond the 7,600 owed'
 
-    code, body = _call('post', f'{url}/pay', auth_headers, {'advance_amount': 3000, 'consent': True})
+    code, body = _call('post', f'{url}/pay', auth_headers, {'advance_amount': 3000, 'consent': True, 'reason': 'بطلبه'})
     assert code == 201 and body['owed'] == 4600.0, body
     voucher = Voucher.query.filter_by(voucher_number=body['voucher_number']).one()
     advance_account = db.session.get(Employee, employee).account_id
@@ -342,3 +342,51 @@ def test_absence_is_keyed_in_days_and_the_server_reckons_its_riyals(auth_headers
         {'label': 'غياب', 'days': 1, 'amount': 5, 'kind': 'absence'}]})
     row = next(d for d in _line(body, employee)['breakdown']['deductions'] if d['kind'] == 'absence')
     assert row['amount'] == 270.0, 'days said: an amount sent with them is not taken'
+
+
+def test_paying_what_is_owed_says_why_from_a_safe_and_not_ahead(auth_headers, employee):
+    """The owner, 3 Dec 2026 («الصرف من الراتب الباقي في ذمم الموظف ... لا يكتب سبب ولا تحقق»): what is
+    kept owed to him is paid, or taken against his advance, only with its reason -- kept on the voucher --
+    from a cash or bank safe in use (the screen offered no other, the server took any account), and not
+    dated ahead. Each refusal writes nothing."""
+    from datetime import date, timedelta
+    from models import SafeBox, Voucher
+    run = _run(auth_headers)
+    assert _call('post', f"/api/payroll/runs/{run['id']}/approve", auth_headers)[0] == 200
+    code, body = _call('post', f"/api/payroll/runs/{run['id']}/pay", auth_headers, {
+        'lines': [{'payroll_id': _line(run, employee)['id'], 'bank_amount': 0, 'cash_amount': 0}]})
+    assert code == 200, body                                       # he leaves it all: 8,100
+    url = f'/api/employees/{employee}/salary-owed'
+    owed = _call('get', url, auth_headers)[1]['owed']
+    safe = next(a for a in _call('get', '/api/payroll/payment-accounts', auth_headers)[1] if a['type'] == 'cash')
+    vouchers = Voucher.query.count()
+
+    for body in ({'amount': 1000, 'payment_account_id': safe['id']},
+                 {'amount': 1000, 'payment_account_id': safe['id'], 'reason': '   '},
+                 {'advance_amount': 100}):
+        code, said = _call('post', f'{url}/pay', auth_headers, body)
+        assert (code, said.get('code')) == (400, 'reason_required'), (body, said)
+
+    expense = _account('مصروف ليس خزينة', 'Expense')
+    stopped = _account('خزينة موقوفة', 'Asset')
+    db.session.add(SafeBox(name=f'موقوفة {uuid.uuid4().hex[:6]}', safe_type='cash', account_id=stopped.id,
+                           is_active=False))
+    db.session.commit()          # a savepoint under the fence: a refused request's rollback keeps it
+    for account in (expense.id, stopped.id):
+        code, said = _call('post', f'{url}/pay', auth_headers,
+                           {'amount': 1000, 'payment_account_id': account, 'reason': 'بطلبه'})
+        assert (code, said.get('code')) == (400, 'payment_account_not_a_safe'), said
+
+    ahead = (date.today() + timedelta(days=1)).isoformat()
+    code, said = _call('post', f'{url}/pay', auth_headers,
+                       {'amount': 1000, 'payment_account_id': safe['id'], 'reason': 'بطلبه', 'paid_date': ahead})
+    assert (code, said.get('code')) == (400, 'paid_date_in_future'), said
+    assert Voucher.query.count() == vouchers and _call('get', url, auth_headers)[1]['owed'] == owed, \
+        'nothing written by any refusal'
+
+    code, said = _call('post', f'{url}/pay', auth_headers,
+                       {'amount': 1000, 'payment_account_id': safe['id'], 'reason': 'طلبه لسفره'})
+    assert code == 201, said
+    voucher = Voucher.query.filter_by(voucher_number=said['voucher_number']).one()
+    assert voucher.notes == 'طلبه لسفره' and 'طلبه لسفره' in voucher.description, 'its reason, on its voucher'
+    assert said['owed'] == round(owed - 1000, 2)

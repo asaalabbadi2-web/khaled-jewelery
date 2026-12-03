@@ -305,13 +305,20 @@ def advance_room(employee, day) -> dict:
     return {'free': free, 'cap': cap}
 
 
+PAYMENT_SAFE_TYPES = ('cash', 'bank', 'check')   # what «يُصرف من» offers (/payroll/payment-accounts)
+
+
 def pay_owed(employee, *, amount=0.0, payment_account_id=None, advance=0.0, consent=False,
-             paid_date, by: str, now):
+             paid_date, by: str, now, reason=None):
     """What was kept owed to him, paid -- all or part, by its voucher -- and/or
     taken against his advance, no money leaving (the owner, 2 Nov 2026: «نعم
     ابنه»): never beyond what his salary payable holds; the advance no more
     than what no plan holds, and within the cap unless he consented (art. 92).
-    One voucher for both. Caller commits."""
+    One voucher for both. Caller commits.
+
+    And (the owner, 3 Dec 2026: «لا يكتب سبب ولا تحقق»): its reason, written on the voucher
+    (reason_required); paid from a cash or bank safe in use, as the screen offers -- the server took any
+    account (payment_account_not_a_safe); never dated ahead (paid_date_in_future)."""
     from accounting.voucher_engine import _append_safe_transactions_for_voucher, post_entry_of_approved_voucher
     from services.employee_accounts import employee_account
     try:
@@ -321,6 +328,11 @@ def pay_owed(employee, *, amount=0.0, payment_account_id=None, advance=0.0, cons
         raise PayrollRefused('المبلغ رقم') from None
     if amount < 0 or advance < 0 or amount + advance <= 0:
         raise PayrollRefused('المبلغ موجب')
+    reason = str(reason or '').strip()
+    if not reason:
+        raise PayrollRefused('اكتب سبب الصرف', 'reason_required')
+    if paid_date > now.date():
+        raise PayrollRefused('لا يُصرف بتاريخ لم يأتِ بعد', 'paid_date_in_future')
     owed = owed_salary(employee)
     if round(amount + advance, 2) > owed:
         raise PayrollRefused(f'المستحق له في ذمة رواتبه {owed:,.2f}: لا يُصرف ولا يُخصم أكثر منه', 'pay_beyond_owed')
@@ -329,6 +341,11 @@ def pay_owed(employee, *, amount=0.0, payment_account_id=None, advance=0.0, cons
         account = db.session.get(Account, int(payment_account_id)) if payment_account_id else None
         if account is None:
             raise PayrollRefused('حساب الصرف مطلوب')
+        from models import SafeBox
+        if not SafeBox.query.filter(SafeBox.account_id == account.id, SafeBox.is_active.is_(True),
+                                    SafeBox.safe_type.in_(PAYMENT_SAFE_TYPES)).first():
+            raise PayrollRefused(f'«{account.name}» ليس خزينة نقد أو بنك في الخدمة: يُصرف من خزينة',
+                                 'payment_account_not_a_safe')
     if advance > 0:
         if not employee.account_id:
             raise PayrollRefused(f'لا حساب سلف مربوط لـ {employee.name}', 'advance_account_missing')
@@ -348,9 +365,10 @@ def pay_owed(employee, *, amount=0.0, payment_account_id=None, advance=0.0, cons
     except (ValueError, IndexError):
         sequence = 1
     voucher = Voucher(voucher_number=f'{prefix}-{sequence:04d}', voucher_type='payment', date=paid_date,
-                      description=f'مستحق رواتب {employee.name}: صرف وخصم سلفة' if amount and advance
-                      else (f'خصم سلفة من مستحق رواتب {employee.name}' if advance
-                            else f'صرف مستحق رواتب {employee.name}'),
+                      description=(f'مستحق رواتب {employee.name}: صرف وخصم سلفة' if amount and advance
+                                   else (f'خصم سلفة من مستحق رواتب {employee.name}' if advance
+                                         else f'صرف مستحق رواتب {employee.name}')) + f' — {reason}',
+                      notes=reason,
                       status='pending', created_by=by, party_type='other', party_name=employee.name,
                       reference_type='salary_owed', reference_id=int(employee.id),
                       employee_id=int(employee.id), amount_cash=round(amount + advance, 2))

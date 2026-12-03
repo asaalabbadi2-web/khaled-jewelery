@@ -323,9 +323,9 @@ def test_a_salary_is_paid_part_by_bank_part_by_cash_the_rest_kept_owed(auth_head
     # what he left is paid later, all or part, never beyond what the books owe him
     owed = f"/api/employees/{staff['joined']}/salary-owed"
     assert _call('get', owed, auth_headers)[1]['owed'] == 2700.0
-    code, body = _call('post', f'{owed}/pay', auth_headers, {'amount': 3000, 'payment_account_id': cash})
+    code, body = _call('post', f'{owed}/pay', auth_headers, {'amount': 3000, 'payment_account_id': cash, 'reason': 'بطلبه'})
     assert (code, body.get('code')) == (409, 'pay_beyond_owed'), body
-    code, body = _call('post', f'{owed}/pay', auth_headers, {'amount': 1000, 'payment_account_id': cash})
+    code, body = _call('post', f'{owed}/pay', auth_headers, {'amount': 1000, 'payment_account_id': cash, 'reason': 'بطلبه'})
     assert code == 201 and body['owed'] == 1700.0, body
     later = Voucher.query.filter_by(voucher_number=body['voucher_number']).one()
     assert (later.amount_cash, later.employee_id, later.created_by) == (1000.0, staff['joined'], 'admin')

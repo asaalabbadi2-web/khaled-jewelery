@@ -590,7 +590,7 @@ def pay_salary_owed(employee_id):
         day = date.fromisoformat(str(data.get('paid_date') or datetime.now().date().isoformat()))
         voucher = pay_owed(employee, amount=data.get('amount'), payment_account_id=data.get('payment_account_id'),
                            advance=data.get('advance_amount'), consent=bool(data.get('consent')),
-                           paid_date=day, by=actor(), now=datetime.now())
+                           paid_date=day, by=actor(), now=datetime.now(), reason=data.get('reason'))
     except PayrollRefused as refused:               # a ValueError too: caught first
         db.session.rollback()
         return _payroll_refusal(refused, 409 if refused.code in ('pay_beyond_owed', 'advance_beyond_balance',
