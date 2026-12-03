@@ -194,6 +194,7 @@ def record_count_entry(session_id: int):
         karat          (float, required)
         counted_weight (float, required)
         safe_box_id    (int,   required when the session counts every location)
+        weight_source  ('scale' | 'typed', optional -- where the weight came from, ADR-106)
     """
     from services.inventory_count_service import InventoryCountService
 
@@ -218,6 +219,7 @@ def record_count_entry(session_id: int):
             counted_by=_current_user(),
             now=datetime.now(),
             safe_box_id=data.get('safe_box_id'),
+            weight_source=data.get('weight_source'),
         )
         is_opening = getattr(s, 'session_type', 'periodic') == 'opening'
         db.session.commit()
@@ -458,6 +460,7 @@ def _count_line(ln, reveal_expected: bool = False, is_opening: bool = False, ret
         'counted_by':       ln.counted_by,
         'counted_at':       ln.counted_at.isoformat() if ln.counted_at else None,
         'notes':            ln.notes,
+        'weight_source':    ln.weight_source,
         # its count when the approver last sent the session back (رفض العدّ), or
         # absent -- never returned
         **({'count_before_return': returned.get(str(ln.id))} if returned is not None else {}),

@@ -74,6 +74,7 @@ class InventoryService {
     required double karat,
     required double countedWeight,
     int? safeBoxId,
+    String? weightSource,
   }) async {
     final resp = await _api.authedPut(
       '/inventory/count/$sessionId/entry',
@@ -82,6 +83,8 @@ class InventoryService {
         'karat': karat,
         'counted_weight': countedWeight,
         if (safeBoxId != null) 'safe_box_id': safeBoxId,
+        // where the weight came from (ADR-106): 'scale' or 'typed'
+        if (weightSource != null) 'weight_source': weightSource,
       }),
     );
     _check(resp, 'تعذّر حفظ القراءة');

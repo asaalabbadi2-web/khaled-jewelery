@@ -195,10 +195,15 @@ class InventoryCountService:
 
     @classmethod
     def record_count(cls, session, category_id, karat: float, counted_weight: float, counted_by: str = '',
-                     *, now, safe_box_id=None) -> 'InventoryCountLine':
+                     *, now, safe_box_id=None, weight_source=None) -> 'InventoryCountLine':
         """Record (or update) the counted weight of one line; a line the stock did
-        not hold is created at an expected zero."""
+        not hold is created at an expected zero. *weight_source* is where the weight
+        came from -- 'scale' or 'typed' as the screen says, None not said (ADR-106);
+        any other word refused before anything is written."""
         from models import InventoryCountLine, db
+        from services.scale import weight_source as _weight_source
+
+        source = _weight_source(weight_source)
 
         if session.status not in ('open', 'counting'):
             raise ValueError(f'لا يمكن تسجيل عد — حالة الجلسة: {session.status}')
@@ -229,6 +234,7 @@ class InventoryCountService:
         line.variance = round(line.counted_weight - float(line.expected_weight or 0.0), 4)
         line.counted_by = counted_by or None
         line.counted_at = now
+        line.weight_source = source
         if session.status == 'open':
             session.status = 'counting'
         db.session.flush()

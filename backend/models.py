@@ -7070,6 +7070,11 @@ class InventoryCountLine(db.Model):
     counted_by = db.Column(db.String(100), nullable=True)
     counted_at = db.Column(db.DateTime, nullable=True)
     notes      = db.Column(db.Text, nullable=True)
+    # Where the counted weight came from (ADR-106): 'scale' or 'typed', as the screen said;
+    # NULL when not said -- a line before this, a «بلا تصنيف» derived, an uncounted line zeroed.
+    weight_source = db.Column(db.String(8), db.CheckConstraint(
+        "weight_source IS NULL OR weight_source IN ('scale', 'typed')",
+        name='ck_inventory_count_line_weight_source'), nullable=True)
 
     __table_args__ = (
         # One line per bucket per session
@@ -7094,6 +7099,7 @@ class InventoryCountLine(db.Model):
             'counted_by':          self.counted_by,
             'counted_at':          self.counted_at.isoformat() if self.counted_at else None,
             'notes':               self.notes,
+            'weight_source':       self.weight_source,
         }
 
 

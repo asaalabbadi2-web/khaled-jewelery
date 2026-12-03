@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../api_service.dart';
 import '../models/inventory_models.dart';
 import '../models/safe_box_model.dart';
+import '../providers/settings_provider.dart';
 import '../services/inventory_service.dart';
+import '../services/scale/scale_field.dart';
+import '../services/scale/scale_link.dart';
+import '../services/scale/scale_service.dart';
+import '../widgets/scale_strip.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_utils.dart' show formatGrams;
 import '../utils/two_places.dart';
@@ -39,7 +45,10 @@ String countLineLabel(CountLine line, {bool withLocation = true}) {
 
 class InventoryCountScreen extends StatefulWidget {
   final int? sessionId;
-  const InventoryCountScreen({super.key, this.sessionId});
+
+  /// The app's one scale (ADR-106); none given, the app's own, if any.
+  final ScaleService? scale;
+  const InventoryCountScreen({super.key, this.sessionId, this.scale});
 
   @override
   State<InventoryCountScreen> createState() => _InventoryCountScreenState();
@@ -47,6 +56,14 @@ class InventoryCountScreen extends StatefulWidget {
 
 class _InventoryCountScreenState extends State<InventoryCountScreen> {
   final _svc = InventoryService(ApiService());
+
+  // The scale (ADR-106; the owner, 3 Dec 2026: «نعم، ابنه»): a category's gold on the pan written as
+  // its counted weight once stable, the next after the pan was empty again; a weight typed by hand never
+  // overwritten; where each weight came from sent with it.
+  ScaleService? _scale;
+
+  Map<String, dynamic> get _settings =>
+      Provider.of<SettingsProvider?>(context, listen: false)?.settings ?? const {};
 
   CountSession? _session;
   bool _loading = true;
@@ -60,6 +77,8 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
   void initState() {
     super.initState();
     _lineStates = [];
+    _scale = widget.scale ?? Provider.of<ScaleService?>(context, listen: false);
+    _scale?.autoConnect(ScalePortSettings.fromSettings(_settings));
     if (widget.sessionId != null) {
       _loadSession(widget.sessionId!);
     } else {
@@ -134,7 +153,7 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
 
   // ── Save entry ────────────────────────────────────────────────────────────
 
-  Future<void> _saveEntry(_LineState ls, double value) async {
+  Future<void> _saveEntry(_LineState ls, double value, String? source) async {
     // «بلا تصنيف» (no category) is counted like any line (ADR-045) -- but in a
     // classification count the server takes it, never typed (19 Nov 2026).
     if (_session == null) return;
@@ -142,7 +161,10 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
       AppFeedback.info(context, 'في تصنيف المخزون يُؤخذ «بلا تصنيف» تلقائيًا: زِن التصنيف وحده');
       return;
     }
-    setState(() => ls.status = CountLineStatus.saving);
+    setState(() {
+      ls.status = CountLineStatus.saving;
+      ls.tried = (weight: value, source: source);
+    });
     try {
       final updated = await _svc.recordEntry(
         sessionId: _session!.id,
@@ -150,6 +172,7 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
         karat: ls.line.karat,
         countedWeight: value,
         safeBoxId: ls.line.safeBoxId ?? _session!.safeBoxId,
+        weightSource: source,
       );
       final refreshed = await _svc.getSession(_session!.id);
       setState(() {
@@ -213,13 +236,20 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
     });
   }
 
-  Future<void> _saveAndAdvance(int index, double value) async {
+  Future<void> _saveAndAdvance(int index, double value, String? source) async {
     final ls = _lineStates[index];
     if (ls.status == CountLineStatus.saving) return;
     // Advance immediately — don't block on network for scale-paced rhythm
     _advanceFromIndex(index);
     // Save in background; errors surface via SnackBar in _saveEntry
-    _saveEntry(ls, value);
+    _saveEntry(ls, value, source);
+  }
+
+  /// A failed save sent again as it was tried -- its weight and where it came
+  /// from; the line's own weight is still the last saved one.
+  void _retry(int index) {
+    final tried = _lineStates[index].tried;
+    if (tried != null) _saveAndAdvance(index, tried.weight, tried.source);
   }
 
   String _itemLabel(CountLine line) =>
@@ -236,7 +266,9 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
       ),
       builder: (_) => _AddItemSheet(
         fixedLocationId: _session!.safeBoxId,
-        onAdd: (safeBoxId, safeBoxName, categoryId, categoryName, karat, weight) async {
+        scale: _scale,
+        settings: _settings,
+        onAdd: (safeBoxId, safeBoxName, categoryId, categoryName, karat, weight, source) async {
           Navigator.pop(context);
           // Create a temporary _LineState so the row appears immediately
           final tempLine = CountLine(
@@ -252,7 +284,7 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
           );
           final ls = _LineState(line: tempLine);
           setState(() => _lineStates.add(ls));
-          await _saveEntry(ls, weight);
+          await _saveEntry(ls, weight, source);
         },
       ),
     );
@@ -857,11 +889,10 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
                       key: ValueKey(_lineStates[i].line.id),
                       ls: _lineStates[i],
                       session: s,
-                      onSave: (val) => _saveEntry(_lineStates[i], val),
+                      onSave: (val) => _saveEntry(_lineStates[i], val, 'typed'),
                       onRetry: (ls) {
-                        if (ls.line.countedWeight != null) {
-                          _saveEntry(ls, ls.line.countedWeight!);
-                        }
+                        final tried = ls.tried;
+                        if (tried != null) _saveEntry(ls, tried.weight, tried.source);
                       },
                     ),
                   ),
@@ -932,12 +963,10 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
                 key: ValueKey(idx),
                 ls: current,
                 session: s,
-                onSaveAndAdvance: (v) => _saveAndAdvance(idx, v),
-                onRetry: () {
-                  if (current.line.countedWeight != null) {
-                    _saveAndAdvance(idx, current.line.countedWeight!);
-                  }
-                },
+                scale: _scale,
+                settings: _settings,
+                onSaveAndAdvance: (v, source) => _saveAndAdvance(idx, v, source),
+                onRetry: () => _retry(idx),
                 onPrev: idx > 0 ? () => setState(() => _currentIndex = idx - 1) : null,
                 onNext: idx < _lineStates.length - 1
                     ? () => setState(() => _currentIndex = idx + 1)
@@ -990,12 +1019,10 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
                       key: ValueKey(idx),
                       ls: current,
                       session: s,
-                      onSaveAndAdvance: (v) => _saveAndAdvance(idx, v),
-                      onRetry: () {
-                        if (current.line.countedWeight != null) {
-                          _saveAndAdvance(idx, current.line.countedWeight!);
-                        }
-                      },
+                      scale: _scale,
+                      settings: _settings,
+                      onSaveAndAdvance: (v, source) => _saveAndAdvance(idx, v, source),
+                      onRetry: () => _retry(idx),
                       onPrev: idx > 0 ? () => setState(() => _currentIndex = idx - 1) : null,
                       onNext: idx < _lineStates.length - 1
                           ? () => setState(() => _currentIndex = idx + 1)
@@ -1387,10 +1414,18 @@ class _FocusedCard extends StatefulWidget {
     required this.onRetry,
     this.onPrev,
     this.onNext,
+    this.scale,
+    this.settings = const {},
   });
   final _LineState ls;
   final CountSession session;
-  final ValueChanged<double> onSaveAndAdvance;
+
+  /// The weight and where it came from: 'scale' or 'typed' (ADR-106).
+  final void Function(double weight, String source) onSaveAndAdvance;
+
+  /// The app's scale, or none: the field is typed as before.
+  final ScaleService? scale;
+  final Map<String, dynamic> settings;
   final VoidCallback onRetry;
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
@@ -1403,6 +1438,11 @@ class _FocusedCardState extends State<_FocusedCard> {
   late final TextEditingController _ctrl;
   late final FocusNode _focus;
 
+  /// The scale writes the field (ADR-106): a line's card is new for each line,
+  /// so its first weight is taken only after the pan was seen empty -- the last
+  /// category's gold is never taken for this one.
+  late final ScaleField _scaleField;
+
   @override
   void initState() {
     super.initState();
@@ -1410,13 +1450,26 @@ class _FocusedCardState extends State<_FocusedCard> {
       text: widget.ls.line.countedWeight?.toStringAsFixed(3) ?? '',
     );
     _focus = FocusNode();
+    _scaleField = ScaleField(scale: widget.scale, controller: _ctrl, onTaken: _scaleTook)
+      ..accepts = (() => mounted && widget.ls.status != CountLineStatus.saving)
+      ..start();
+    // a line counted from the scale: the scale may write it again
+    if (widget.ls.line.isCounted && widget.ls.line.weightSource == 'scale') _scaleField.source = 'scale';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
     });
   }
 
+  void _scaleTook() {
+    if (!mounted) return;
+    setState(() {});
+    _focus.requestFocus();
+    _ctrl.selection = TextSelection(baseOffset: 0, extentOffset: _ctrl.text.length);
+  }
+
   @override
   void dispose() {
+    _scaleField.dispose();
     _ctrl.dispose();
     _focus.dispose();
     super.dispose();
@@ -1427,7 +1480,7 @@ class _FocusedCardState extends State<_FocusedCard> {
     if (text.endsWith('.')) return;
     final val = double.tryParse(text);
     if (val == null) return;
-    widget.onSaveAndAdvance(val);
+    widget.onSaveAndAdvance(val, _scaleField.sent);
   }
 
   @override
@@ -1499,17 +1552,27 @@ class _FocusedCardState extends State<_FocusedCard> {
               const SizedBox(height: 28),
               // Weight input — oversized for scale reading
               TextField(
+                key: const Key('count-weight'),
                 controller: _ctrl,
                 focusNode: _focus,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [twoPlaceGrams],
                 textInputAction: TextInputAction.done,
+                // typed by hand -- or the scale's figure edited: the hand's (ADR-106)
+                onChanged: (text) => setState(() => _scaleField.typed(text)),
                 onSubmitted: (_) => _submit(),
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 36, fontWeight: FontWeight.bold),
                 decoration: InputDecoration(
                   suffixText: 'جم',
                   suffixStyle: TextStyle(fontSize: 18, color: _cs(context).onSurfaceVariant),
+                  prefixIcon: _scaleField.source == 'scale'
+                      ? const Tooltip(
+                          key: Key('count-weight-from-scale'),
+                          message: 'من الميزان',
+                          child: Icon(Icons.scale),
+                        )
+                      : null,
                   hintText: '0.00',
                   hintStyle: TextStyle(
                     fontSize: 36,
@@ -1535,6 +1598,16 @@ class _FocusedCardState extends State<_FocusedCard> {
                   ),
                 ),
               ),
+              if (widget.scale != null) ...[
+                const SizedBox(height: 10),
+                ScaleStrip(
+                  scale: widget.scale!,
+                  settings: widget.settings,
+                  keyPrefix: 'count',
+                  canTake: !saving,
+                  onTake: (grams) => setState(() => _scaleField.take(grams)),
+                ),
+              ],
               const SizedBox(height: 16),
               if (ls.line.changedSinceReturn) ...[
                 _BeforeReturn(grams: ls.line.countBeforeReturn!),
@@ -2951,12 +3024,18 @@ class _OpenSessionSheetState extends State<_OpenSessionSheet> {
 // ── Add Item Sheet (opening sessions) ────────────────────────────────────────
 
 class _AddItemSheet extends StatefulWidget {
-  const _AddItemSheet({required this.onAdd, this.fixedLocationId});
+  const _AddItemSheet({required this.onAdd, this.fixedLocationId, this.scale, this.settings = const {}});
   /// The session's location -- null: it counts every location, and the line's
   /// is chosen here (ADR-045).
   final int? fixedLocationId;
+
+  /// The last: where the weight came from -- 'scale' or 'typed' (ADR-106).
   final void Function(int? safeBoxId, String? safeBoxName, int categoryId,
-      String categoryName, double karat, double weight) onAdd;
+      String categoryName, double karat, double weight, String source) onAdd;
+
+  /// The app's scale, or none: the weight is typed as before.
+  final ScaleService? scale;
+  final Map<String, dynamic> settings;
 
   @override
   State<_AddItemSheet> createState() => _AddItemSheetState();
@@ -2974,6 +3053,16 @@ class _AddItemSheetState extends State<_AddItemSheet> {
   final _weightCtrl = TextEditingController();
   final _weightFocus = FocusNode();
 
+  late final ScaleField _scaleField = ScaleField(
+    scale: widget.scale,
+    controller: _weightCtrl,
+    onTaken: () {
+      if (!mounted) return;
+      setState(() => _error = null);
+      _weightFocus.requestFocus();
+    },
+  );
+
   bool _loadingCats = true;
   bool _creatingCat = false;
   bool _submitting = false;
@@ -2987,10 +3076,14 @@ class _AddItemSheetState extends State<_AddItemSheet> {
     _loadCategories();
     if (widget.fixedLocationId == null) _loadLocations();
     _searchCtrl.addListener(_onSearchChanged);
+    _scaleField
+      ..accepts = (() => mounted && !_submitting)
+      ..start();
   }
 
   @override
   void dispose() {
+    _scaleField.dispose();
     _searchCtrl.dispose();
     _weightCtrl.dispose();
     _weightFocus.dispose();
@@ -3101,6 +3194,7 @@ class _AddItemSheetState extends State<_AddItemSheet> {
       _selectedCategory!['name'] as String? ?? '—',
       _selectedKarat,
       weight,
+      _scaleField.sent,
     );
   }
 
@@ -3280,6 +3374,7 @@ class _AddItemSheetState extends State<_AddItemSheet> {
 
             // ── Weight ────────────────────────────────────────────────────
             TextField(
+              key: const Key('count-add-weight'),
               controller: _weightCtrl,
               focusNode: _weightFocus,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -3291,11 +3386,26 @@ class _AddItemSheetState extends State<_AddItemSheet> {
                 labelText: 'الوزن',
                 hintText: '0.00',
                 suffixText: 'جم',
+                prefixIcon: _scaleField.source == 'scale'
+                    ? const Tooltip(message: 'من الميزان', child: Icon(Icons.scale))
+                    : null,
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10)),
               ),
+              // typed by hand -- or the scale's figure edited: the hand's (ADR-106)
+              onChanged: (text) => setState(() => _scaleField.typed(text)),
               onSubmitted: (_) => _submit(),
             ),
+            if (widget.scale != null) ...[
+              const SizedBox(height: 8),
+              ScaleStrip(
+                scale: widget.scale!,
+                settings: widget.settings,
+                keyPrefix: 'count-add',
+                canTake: !_submitting,
+                onTake: (grams) => setState(() => _scaleField.take(grams)),
+              ),
+            ],
 
             if (_error != null) ...[
               const SizedBox(height: 8),
@@ -3339,6 +3449,9 @@ class _LineState {
   CountLine line;
   CountLineStatus status = CountLineStatus.idle;
   DateTime? savedAt;
+
+  /// The last save sent -- what a retry sends again.
+  ({double weight, String? source})? tried;
   _LineState({required this.line});
 }
 

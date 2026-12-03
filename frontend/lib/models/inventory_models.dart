@@ -345,6 +345,10 @@ class CountLine {
   /// sent back, or not counted then.
   final double? countBeforeReturn;
 
+  /// Where its counted weight came from (ADR-106): 'scale' or 'typed'; null --
+  /// not said (counted before, derived, or zeroed at closing).
+  final String? weightSource;
+
   // UI-only state — not from API
   final CountLineStatus uiStatus;
 
@@ -364,6 +368,7 @@ class CountLine {
     this.countedAt,
     this.notes,
     this.countBeforeReturn,
+    this.weightSource,
     this.uiStatus = CountLineStatus.idle,
   });
 
@@ -396,6 +401,7 @@ class CountLine {
     countedAt: countedAt ?? this.countedAt,
     notes: notes,
     countBeforeReturn: countBeforeReturn,
+    weightSource: weightSource,
     uiStatus: uiStatus ?? this.uiStatus,
   );
 
@@ -421,6 +427,7 @@ class CountLine {
         : null,
     notes: j['notes'] as String?,
     countBeforeReturn: (j['count_before_return'] as num?)?.toDouble(),
+    weightSource: j['weight_source'] as String?,
   );
 }
 
