@@ -480,7 +480,7 @@ def refuse_piece_sales(invoice_type, items) -> None:
     ADR-045; ADR-085 law 3): a piece in the stock -- not sold twice; its
     receipt's invoice completed -- never sold with its wage unknown (law 8);
     the line its weight and its invoice's wage per gram; a category tracked
-    by the piece sold by its pieces."""
+    by the piece sold by its pieces -- a catalogue item of it too."""
     if (invoice_type or '').strip() != 'بيع':
         return
     for n, line in enumerate(items or [], start=1):
@@ -495,7 +495,13 @@ def refuse_piece_sales(invoice_type, items) -> None:
             continue
         piece = db.session.get(Item, int(item_id))
         if not is_piece(piece):
-            continue                                    # not a piece: the catalogue's own rules
+            # a catalogue item (I-): the catalogue's own rules -- but a category by the piece is sold by
+            # its pieces, its old item's gold too (the owner, 3 Dec 2026: «نعم، أغلقها»)
+            category = db.session.get(Category, piece.category_id) if piece is not None and piece.category_id else None
+            if category is not None and (category.tracking or 'weight') == 'piece':
+                raise PieceRefused('piece_category_sold_by_piece',
+                                   f'السطر {n}: «{category.name}» يُباع بقطعه: امسح رقم القطعة')
+            continue
         if piece.uncoded_at is not None:
             raise PieceRefused('piece_uncoded', f'السطر {n}: القطعة {piece.item_code} أُلغي ترميزها: لا تُباع برقمها')
         if piece_held(piece.id) <= GRAM:

@@ -102,3 +102,24 @@ def test_the_sale_route_refuses_it(auth_headers, world, roles, showroom, bangles
     piece = _piece(auth_headers, world, showroom, bangles_by_the_piece, invoiced=False)
     status, body = _call(auth_headers, {'invoice_type': 'بيع', 'gold_type': 'new', 'items': [_line(piece)]})
     assert status == 400 and body['error'] == 'piece_wage_unknown', body
+
+
+def test_a_catalogue_item_of_a_piece_category_is_not_sold_by_its_weight(auth_headers, world, roles, showroom,
+                                                                       bangles_by_the_piece):
+    """The owner, 3 Dec 2026 («نعم، أغلقها»): a catalogue item (I-) of a category tracked by the piece
+    sold its gold by weight past the law -- the check passed every item not a piece. On the 1 Dec copy,
+    I-000002 «ذهب صافي عيار 24» of «سبايك ذهب عيار 24», the one category by the piece. A catalogue
+    item of a category by weight is sold as before."""
+    from models import Category, Item
+    piece = _piece(auth_headers, world, showroom, bangles_by_the_piece)
+    old = Item(item_code=f'I-{uuid.uuid4().hex[:6]}', name='ذهب صافي', karat='21', weight=0.0, price=0.0,
+               category_id=piece.category_id)
+    by_weight = Category(name=f'تصنيف {uuid.uuid4().hex[:6]}', karat='21')
+    db.session.add_all([old, by_weight])
+    db.session.flush()
+    plain = Item(item_code=f'I-{uuid.uuid4().hex[:6]}', name='خاتم', karat='21', weight=0.0, price=0.0,
+                 category_id=by_weight.id)
+    db.session.add(plain)
+    db.session.flush()
+    assert _refusal([{'item_id': old.id, 'karat': 21, 'weight': 5.0}]) == 'piece_category_sold_by_piece'
+    assert _refusal([{'item_id': plain.id, 'karat': 21, 'weight': 5.0}]) is None
