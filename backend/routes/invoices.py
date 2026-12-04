@@ -3867,13 +3867,22 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
             except ReturnOfAnotherYear as refusal:
                 return jsonify({'error': 'return_of_another_year', 'message': str(refusal)}), 400
 
+            # A customer's return names its customer -- its original's (ADR-110 §7):
+            # it posts on the customer's own account, never on the role «customers»
+            # (a group, refused by ADR-095) nor the cash safe. All 28 returns of 2026
+            # named theirs (the 4 Dec 2026 copy).
+            if invoice_type in ('مرتجع بيع', 'مرتجع شراء') and not data.get('customer_id'):
+                return jsonify({'error': 'return_needs_customer',
+                                'message': 'المرتجع يُرد إلى عميل فاتورته: اختر العميل أو افتح المرتجع من فاتورته الأصلية'}), 400
             # التحقق من تطابق العميل/المورد
+            _customer_mismatch = {'error': 'return_customer_mismatch',
+                                  'message': 'عميل المرتجع غير عميل فاتورته الأصلية'}
             if invoice_type == 'مرتجع بيع' and original_invoice.invoice_type == 'بيع':
                 if original_invoice.customer_id != data.get('customer_id'):
-                    return jsonify({'error': 'Customer ID must match original invoice'}), 400
+                    return jsonify(_customer_mismatch), 400
             elif invoice_type == 'مرتجع شراء' and original_invoice.invoice_type == 'شراء من عميل':
                 if original_invoice.customer_id != data.get('customer_id'):
-                    return jsonify({'error': 'Customer ID must match original invoice'}), 400
+                    return jsonify(_customer_mismatch), 400
             elif invoice_type == 'مرتجع شراء (مورد)':
                 original_type = (original_invoice.invoice_type or '').strip()
                 is_supplier_purchase = (
@@ -7361,7 +7370,6 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
             # ══════════════════════════════════════════════════════════
 
             cash_acc_id          = get_account_id_for_mapping('مرتجع بيع', 'cash')
-            customers_acc_id     = get_account_id_for_mapping('مرتجع بيع', 'customers')
             sales_returns_acc_id = get_account_id_for_mapping('مرتجع بيع', 'sales_returns')
             if not sales_returns_acc_id:
                 sales_returns_acc_id = (
@@ -7416,11 +7424,8 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
 
             # ─── استخدام je_adapter كامل (يشمل VAT + وزن) ───
             import je_adapter as _je_adapter  # noqa: local import
-            _je_party_sale_ret = (
-                party_account
-                or (Account.query.get(customers_acc_id) if customers_acc_id else None)
-            )
-            acc_id = customers_acc_id or cash_acc_id or (party_account.id if party_account else None)
+            # the customer's own account: a return names its customer (ADR-110 §7)
+            _je_party_sale_ret = party_account
 
             if _je_party_sale_ret and inventory_accounts and sales_returns_acc_id:
                 _je_adapter.sale_return_je_for_invoice(
@@ -7564,7 +7569,6 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
             
             # 🔥 استخدام الربط المحاسبي
             cash_acc_id = get_account_id_for_mapping('مرتجع شراء', 'cash')
-            customers_acc_id = get_account_id_for_mapping('مرتجع شراء', 'customers')
             purchase_returns_acc_id = (
                 require_account('مرتجع شراء', 'purchase_returns')
             )
@@ -7594,7 +7598,7 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
             # as the sale return reads it (RETURN-OWED-1): the five returns on the
             # 6 Oct copy (37,670) were debited to the parent «customers» account
             # 1200 while their refunds were credited to the customer's own.
-            acc_id = (party_account.id if party_account else None) or customers_acc_id or cash_acc_id
+            acc_id = party_account.id   # a return names its customer (ADR-110 §7)
             create_dual_journal_entry(
                 journal_entry_id=journal_entry.id,
                 account_id=acc_id,
