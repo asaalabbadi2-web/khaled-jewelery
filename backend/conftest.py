@@ -212,6 +212,8 @@ def initialize_db():
         from models import Settings
         if Settings.query.first() is None:
             db.session.add(Settings(main_karat=21))
+        # the test shop is numbered as 2026's database (ADR-110 law 3: never assumed)
+        Settings.query.update({'chart_numbering': '2026'})
 
         db.session.commit()
 

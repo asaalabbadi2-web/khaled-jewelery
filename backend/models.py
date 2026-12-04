@@ -3289,6 +3289,10 @@ class Settings(db.Model):
     # 🆕 تعطيل bootstraps عند بدء التشغيل (مفيد بعد Full System Wipe)
     # عندما True: لا يتم seed لشجرة الحسابات أو حسابات الدعم تلقائياً عند تشغيل السيرفر.
     disable_startup_bootstrap = db.Column(db.Boolean, default=False)
+    # How this database numbers a new account (ADR-110 law 3): '2026' -- the chart 2026 was
+    # built with -- or 'template', the system template's fixed lengths. Never assumed: a
+    # database that does not say refuses to make an account (account_number_generator).
+    chart_numbering = db.Column(db.String(16), nullable=True)
 
     # ==========================================
     # 🆕 Gamification Targets

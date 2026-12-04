@@ -15,8 +15,29 @@ from models import Account, db
 # _numbers_in_range: the numeric test happens in Python.
 
 
-# Max allowed digits for any auto-generated account number (prevent unbounded growth).
+# Max allowed digits for any auto-generated account number (prevent unbounded growth):
+# 2026's chart stops at 10; the template's party (10) has its weight twin at 11 (ADR-110).
 _MAX_ACCOUNT_DIGITS = 10
+_MAX_TEMPLATE_DIGITS = 11
+
+# How a database numbers a new account (ADR-110 law 3), from its settings -- never assumed.
+NUMBERING_2026, NUMBERING_TEMPLATE = '2026', 'template'
+# the template's fixed lengths: a parent's length -> its children's
+TEMPLATE_CHILD_LENGTH = {1: 2, 2: 3, 3: 5, 5: 10}
+
+
+class ChartNumberingUnknown(ValueError):
+    """The database does not say how it numbers accounts: no account is made."""
+
+
+def chart_numbering() -> str:
+    from models import Settings
+    row = Settings.query.first()
+    value = getattr(row, 'chart_numbering', None) if row else None
+    if value not in (NUMBERING_2026, NUMBERING_TEMPLATE):
+        raise ChartNumberingUnknown('لا يُعرف ترقيم شجرة هذه القاعدة، فلا يُنشأ حساب: يُضبط ترقيمها أولًا '
+                                    '(ترقيم 2026 أو ترقيم القالب، ADR-110)')
+    return value
 
 
 def _digits_only(value: str) -> str:
@@ -91,6 +112,15 @@ def _compute_child_range_and_step(parent_account_number: str) -> tuple[int, int,
 
     parent_len = len(parent_digits)
     parent_int = int(parent_digits)
+
+    if chart_numbering() == NUMBERING_TEMPLATE:
+        # the template's fixed lengths (ADR-110 law 3): 1 -> 2 -> 3 -> 5 -> a party's 10
+        child_len = TEMPLATE_CHILD_LENGTH.get(parent_len)
+        if child_len is None:
+            raise ValueError(f'لا حساب تحت {parent_account_number} في ترقيم القالب: '
+                             f'يُنشأ الحساب تحت أب من 1 أو 2 أو 3 أو 5 خانات')
+        width = 10 ** (child_len - parent_len)
+        return parent_int * width + 1, parent_int * width + width - 1, 1, child_len
 
     if parent_len == 1:
         # 1 -> 11..19
@@ -167,10 +197,11 @@ def _suggest_next_weight_child_number(weight_parent_number: str) -> tuple[str, b
     # unusable in practice; cap at _MAX_ACCOUNT_DIGITS to keep the chart manageable.
     from accounting.twins import twin_number
     weight_start_str = twin_number(start_range)
-    if len(weight_start_str) > _MAX_ACCOUNT_DIGITS:
+    limit = _MAX_TEMPLATE_DIGITS if chart_numbering() == NUMBERING_TEMPLATE else _MAX_ACCOUNT_DIGITS
+    if len(weight_start_str) > limit:
         raise ValueError(
             f'رقم الحساب الوزني الأب {weight_parent_number} عميق جداً ({len(weight_start_str)} خانة). '
-            f'الحد الأقصى المسموح به {_MAX_ACCOUNT_DIGITS} خانات. '
+            f'الحد الأقصى المسموح به {limit} خانات. '
             f'يُرجى اختيار أب من مستوى أعلى في الشجرة.'
         )
 
@@ -278,7 +309,7 @@ def get_next_party_account_number(parent_account_number: str) -> str:
     if not parent_digits:
         raise ValueError('رقم الحساب الأب غير صالح')
 
-    if len(parent_digits) == 3:
+    if len(parent_digits) == 3 and chart_numbering() == NUMBERING_2026:
         parent_int = int(parent_digits)
 
         # 1) Try 4-digit sequential (up to 100 accounts)
