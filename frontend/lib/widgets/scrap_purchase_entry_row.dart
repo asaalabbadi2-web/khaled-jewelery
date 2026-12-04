@@ -239,6 +239,9 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
         key: const Key('scrap-entry-category'),
         controller: controller,
         focusNode: focus,
+        // a scrap purchase starts at its category (the owner, 4 Dec 2026): the quick
+        // field above it is the rare piece of ours bought back
+        autofocus: true,
         decoration: _decoration('التصنيف'),
         textInputAction: TextInputAction.next,
         onChanged: (_) {

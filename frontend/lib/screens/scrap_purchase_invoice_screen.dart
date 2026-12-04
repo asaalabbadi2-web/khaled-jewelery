@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../utils/photo_resize.dart';
 import '../utils/gold_kind.dart';
 import '../utils/piece_number.dart';
+import '../widgets/reader_capture.dart';
 import '../widgets/gold_photos.dart';
 import '../api_service.dart';
 import '../theme/app_breakpoints.dart';
@@ -135,7 +136,6 @@ class _ScrapPurchaseInvoiceScreenState
   String? _categoriesError;
 
   // 🆕 قائمة أصناف شراء بسيطة (اسم + عيار)
-  List<Map<String, dynamic>> _purchaseItems = [];
 
   // Gold Price & Settings
   // Each karat's price as the server makes it -- the closing office's (OFFICE-PRICE-1).
@@ -197,7 +197,6 @@ class _ScrapPurchaseInvoiceScreenState
       _purchaseNotesController.clear();
       _goldCondition = _goldConditionOptions[1];
     });
-    _smartInputFocus.requestFocus();
   }
 
   @override
@@ -212,9 +211,7 @@ class _ScrapPurchaseInvoiceScreenState
     _loadPaymentMethods(); // 🆕 جلب وسائل الدفع
     _loadDefaultSafeBox(); // 🆕 تحميل الخزينة النقدية
     _loadPurchaseBaseline();
-    _loadPurchaseItems();
     _ensureCategoriesLoaded();
-    _smartInputFocus.requestFocus();
     if (_isEditMode) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _prefillFromExistingInvoice());
     }
@@ -469,33 +466,6 @@ class _ScrapPurchaseInvoiceScreenState
     }
   }
 
-  Future<void> _loadPurchaseItems() async {
-    try {
-      final apiService = _api;
-      final response = await apiService.getPurchaseItems();
-      if (!mounted) return;
-      final normalized = response
-          .whereType<Map<String, dynamic>>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-      setState(() {
-        _purchaseItems = normalized;
-      });
-    } catch (e) {
-      debugPrint('⚠️ فشل تحميل قائمة أصناف الشراء: $e');
-      if (mounted) {
-        setState(() {
-          _purchaseItems = [];
-        });
-      }
-      _showError(e, title: 'فشل تحميل أصناف الشراء');
-    }
-  }
-
-  List<Map<String, dynamic>> get _availableItemsForPurchase {
-    return _purchaseItems;
-  }
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -737,131 +707,27 @@ class _ScrapPurchaseInvoiceScreenState
   // }
 
   // ==================== Smart Input Processing ====================
+  /// The quick field is a piece of ours bought back (ADR-107 §4): its number
+  /// typed, or its label read. A scrap purchase is never a catalogue item --
+  /// none in 1,130 of its lines on the 1 Dec copy -- its gold a scrap
+  /// category's, typed in the row above (the owner, 4 Dec 2026: «نعم، ابنه»).
   Future<void> _processSmartInput(String input) async {
-    if (input.trim().isEmpty) return;
-    // A number alone is a piece of ours, asked of the server (ADR-107 §4).
-    if (isPieceNumber(input)) return _addSoldPiece(input.trim());
-
-    debugPrint('🔍 البحث عن: "$input"');
-    debugPrint('📦 عدد الأصناف المتاحة: ${_availableItemsForPurchase.length}');
-
-    try {
-      // البحث بالترتيب: Barcode → Item Code → Name
-      Map<String, dynamic>? foundItem;
-
-      // 1. البحث بالباركود
-      foundItem = _availableItemsForPurchase.firstWhere((item) {
-        final barcode = item['barcode']?.toString().toLowerCase();
-        final match = barcode == input.toLowerCase();
-        if (match) debugPrint('✅ تطابق بالباركود: ${item['name']}');
-        return match;
-      }, orElse: () => {});
-
-      // 2. البحث برقم الصنف
-      if (foundItem.isEmpty) {
-        foundItem = _availableItemsForPurchase.firstWhere((item) {
-          final code = item['item_code']?.toString().toLowerCase();
-          final match = code == input.toLowerCase();
-          if (match) debugPrint('✅ تطابق برقم الصنف: ${item['name']}');
-          return match;
-        }, orElse: () => {});
-      }
-
-      // 3. البحث بالاسم
-      if (foundItem.isEmpty) {
-        foundItem = _availableItemsForPurchase.firstWhere((item) {
-          final name = item['name']?.toString().toLowerCase();
-          final match = name?.contains(input.toLowerCase()) ?? false;
-          if (match) debugPrint('✅ تطابق بالاسم: ${item['name']}');
-          return match;
-        }, orElse: () => {});
-      }
-
-      if (foundItem.isNotEmpty) {
-        debugPrint('✨ تمت إضافة: ${foundItem['name']}');
-        _addItemFromData(foundItem);
-        _smartInputController.clear();
-        _smartInputFocus.requestFocus();
-
-        if (mounted) {
-          AppFeedback.success(context, 'تمت إضافة: ${foundItem['name']}');
-        }
-      } else {
-        debugPrint('❌ لم يتم العثور على الصنف');
-        _showError('⚠️ لم يتم العثور على الصنف');
-      }
-    } catch (e) {
-      debugPrint('🔴 خطأ في البحث: $e');
-      _showError(e, title: 'خطأ في البحث');
-    }
+    final typed = input.trim();
+    if (typed.isEmpty) return;
+    if (isPieceNumber(typed)) return _addSoldPiece(typed);
+    _showError('اكتب رقم القطعة التي بعناها، أو امسح بطاقتها. الكسر يُكتب في صفّ التصنيف أعلاه.');
   }
 
-  Future<void> _addItemFromData(Map<String, dynamic> itemData) async {
-    debugPrint('➕ إضافة صنف: ${itemData['name']} (ID: ${itemData['id']})');
-    debugPrint(
-      '   البيانات الخام: karat=${itemData['karat']}, wage=${itemData['wage']}',
-    );
-
-    // تحديث سعر الذهب قبل إضافة الصنف
-    try {
-      final apiService = _api;
-      final priceData = await apiService.getGoldPrice();
-      final fresh = GoldPrices.fromResponse(priceData);
-      if (fresh.known) {
-        if (mounted) {
-          setState(() {
-            _goldPrices = fresh;
-            _marketBuy = GoldPrices.fromResponse(priceData, buy: true);
-        WidgetsBinding.instance.addPostFrameCallback((_) => showLiveGoldPrice(priceData));
-          });
-        }
-        debugPrint(
-          '💰 سعر الذهب المحدث: $_goldPrice24k ${context.read<SettingsProvider>().currencySymbolText}/جم',
-        );
-      } else {
-        debugPrint(
-          '⚠️ سعر الذهب غير صالح في الاستجابة: ${priceData['price_24k']}',
-        );
-      }
-    } catch (e) {
-      debugPrint('⚠️ فشل تحديث سعر الذهب: $e');
-      // الاستمرار باستخدام السعر الحالي
+  /// The handheld reader types a label's code whole and its Enter never
+  /// reaches the field (the owner, 22 Nov 2026): a printed code is taken as it
+  /// comes, the field emptied for the next one -- as the sale takes it.
+  void _smartInputChanged(String value) {
+    final codes = ReaderCapture.printedCodesIn(value);
+    if (codes.isNotEmpty) {
+      _smartInputController.clear();
+      codes.forEach(_addSoldPiece);
     }
-
-    // تحويل آمن للقيم
-    double karat = _parseDouble(itemData['karat']);
-    if (karat <= 0) {
-      karat = _settingsProvider.mainKarat.toDouble();
-    }
-
-    // شراء الكسر: الوزن القائم والعدد تُدخل يدوياً
-    double wage = 0.0;
-    double weight = 0.0;
-    double standingWeight = 0.0;
-    double stonesWeight = 0.0;
-    int quantity = 1;
-
-    final parsedId = _parseInt(itemData['id']);
-
-    setState(() {
-      _items.add(
-        InvoiceItem(
-          itemId: parsedId,
-          name: itemData['name'] ?? '',
-          barcode: itemData['barcode'] ?? '',
-          karat: karat,
-          standingWeight: standingWeight,
-          stonesWeight: stonesWeight,
-          quantity: quantity,
-          weight: weight,
-          wage: wage,
-          purchasePrices: _effectivePurchasePrices,
-          mainKarat: _settingsProvider.mainKarat,
-        ),
-      );
-      _respreadIfAsked();
-      debugPrint('📋 عدد الأصناف الآن: ${_items.length}');
-    });
+    setState(() {});
   }
 
   /// A piece we sold, bought back as scrap (ADR-107 §4; the owner, 30 Nov 2026:
@@ -1798,156 +1664,6 @@ class _ScrapPurchaseInvoiceScreenState
     }
   }
 
-  Future<void> _showItemSelectionDialog() async {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    await showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          'اختر صنف',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 400,
-          child: ListView.builder(
-            itemCount: _availableItemsForPurchase.length,
-            itemBuilder: (context, index) {
-              final item = _availableItemsForPurchase[index];
-              return ListTile(
-                leading: Icon(Icons.inventory_2, color: colorScheme.primary),
-                title: Text(item['name'] ?? ''),
-                subtitle: Text(
-                  'عيار: ${item['karat']}',
-                  style: theme.textTheme.bodySmall,
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _addItemFromData(item);
-                },
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton.icon(
-            onPressed: () async {
-              Navigator.pop(context);
-              await _showAddPurchaseItemDialog();
-            },
-            icon: const Icon(Icons.add),
-            label: const Text('إضافة صنف'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showAddPurchaseItemDialog() async {
-    final theme = Theme.of(context);
-    final nameController = TextEditingController();
-    String selectedKarat = _settingsProvider.mainKarat.toString();
-
-    try {
-      await showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(
-            'إضافة صنف شراء',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'اسم الصنف *',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: selectedKarat,
-                decoration: const InputDecoration(
-                  labelText: 'العيار',
-                  border: OutlineInputBorder(),
-                ),
-                items: const ['14', '18', '21', '22', '24']
-                    .map(
-                      (k) => DropdownMenuItem<String>(
-                        value: k,
-                        child: Text('عيار $k'),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) {
-                  if (value == null) return;
-                  selectedKarat = value;
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameController.text.trim();
-                if (name.isEmpty) {
-                  AppFeedback.error(context, 'اسم الصنف مطلوب');
-                  return;
-                }
-
-                try {
-                  final api = _api;
-                  final created = await api.createPurchaseItem(
-                    name: name,
-                    karat: selectedKarat,
-                  );
-
-                  if (!mounted) return;
-                  setState(() {
-                    _purchaseItems = [
-                      Map<String, dynamic>.from(created),
-                      ..._purchaseItems,
-                    ];
-                  });
-
-                  Navigator.pop(context);
-                  await _addItemFromData(Map<String, dynamic>.from(created));
-
-                  if (mounted) {
-                    AppFeedback.success(this.context, 'تمت إضافة: ${created['name']}');
-                  }
-                } catch (e) {
-                  if (!mounted) return;
-                  AppFeedback.error(context, e);
-                }
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      nameController.dispose();
-    }
-  }
-
   // ==================== UI Build ====================
   @override
   Widget build(BuildContext context) {
@@ -2725,13 +2441,13 @@ class _ScrapPurchaseInvoiceScreenState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'إدخال سريع',
+                      'قطعة من مبيعاتنا',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     Text(
-                      'باركود • اسم • رقم صنف',
+                      'بطاقتها أو رقمها: تُشترى كسرًا',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w500,
                       ),
@@ -2749,13 +2465,6 @@ class _ScrapPurchaseInvoiceScreenState
               ),
               const SizedBox(width: 8),
               _buildQuickButton(
-                Icons.list_alt,
-                _tone.ready.fg,
-                'قائمة',
-                _showItemSelectionDialog,
-              ),
-              const SizedBox(width: 8),
-              _buildQuickButton(
                 Icons.category_outlined,
                 _tone.warning.fg,
                 'سطر تصنيف',
@@ -2769,14 +2478,13 @@ class _ScrapPurchaseInvoiceScreenState
           TextField(
             controller: _smartInputController,
             focusNode: _smartInputFocus,
-            autofocus: true,
             style: theme.textTheme.titleLarge?.copyWith(
               fontWeight: FontWeight.w500,
             ),
             decoration: InputDecoration(
-              labelText: 'امسح الباركود أو ابحث...',
+              labelText: 'امسح بطاقة القطعة أو اكتب رقمها',
               labelStyle: theme.textTheme.bodyMedium,
-              hintText: 'YAS000001 • اسم الصنف • I-000001',
+              hintText: 'رقم القطعة (1 = KJ-000001)',
               hintStyle: theme.textTheme.bodySmall,
               prefixIcon: Icon(Icons.search, color: colorScheme.primary),
               suffixIcon: _smartInputController.text.isNotEmpty
@@ -2796,7 +2504,7 @@ class _ScrapPurchaseInvoiceScreenState
                 borderSide: BorderSide(color: colorScheme.primary, width: 2),
               ),
             ),
-            onChanged: (value) => setState(() {}),
+            onChanged: _smartInputChanged,
             onSubmitted: _processSmartInput,
           ),
         ],

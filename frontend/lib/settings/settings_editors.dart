@@ -342,7 +342,6 @@ final Map<String, EditorSpec> editors = {
   // البيع والفواتير
   'allow_discount': const EditorSpec(EditorKind.toggle),
   'default_discount_rate': const EditorSpec(EditorKind.percent, max: 50, dependsOn: 'allow_discount'),
-  'allow_manual_invoice_items': const EditorSpec(EditorKind.toggle),
   'allow_partial_invoice_payments': const EditorSpec(EditorKind.toggle),
   'require_auth_for_invoice_create': const EditorSpec(EditorKind.toggle),
   // الضريبة -- all four level 3: changed one at a time, through the confirmation

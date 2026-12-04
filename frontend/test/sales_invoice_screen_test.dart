@@ -376,6 +376,15 @@ void main() {
       {'id': 3, 'name': 'اساور 21', 'karat': 21, 'tracking': 'piece'},
     ];
 
+    testWidgets('the row offers the categories sold by weight, never one by the piece (4 Dec 2026)',
+        (tester) async {
+      await open(tester, api: FakeSalesApi(categories: shopCategories));
+      await tester.enterText(find.byKey(const Key('sales-entry-category')), 'ذهب');
+      await tester.pumpAndSettle();
+      expect(find.text('عقد ذهب 21'), findsWidgets);
+      expect(find.text('طقم ذهب 21'), findsNothing, reason: 'sold by its pieces: scan them');
+    });
+
     testWidgets('a piece line sells a part of it only for whoever may split', (tester) async {
       await open(tester, api: FakeSalesApi(categories: shopCategories)..stockItems = [set], items: [set]);
       await scan(tester, 'KJ-000123');
@@ -700,16 +709,17 @@ void main() {
       expect(find.text('21'), findsWidgets);
     });
 
-    testWidgets('the manual line says its weight is the line\'s, and does '
-        'not say the count multiplies it', (tester) async {
-      await open(tester, api: FakeSalesApi());
-
-      await tester.tap(find.byTooltip('إضافة صنف يدوي'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('الوزن الكلي للسطر (جم)'), findsOneWidget);
-      expect(find.textContaining('سيُضرب'), findsNothing);
-      expect(find.text('العدد'), findsWidgets);
+    testWidgets('no manual item nor category dialog: the row is the sale\'s, its setting gone '
+        '(4 Dec 2026)', (tester) async {
+      // the old setting said off: it hid the row with the manual item -- no longer read
+      await open(tester,
+          api: FakeSalesApi(categories: const [{'id': 1, 'name': 'عقد ذهب 21', 'karat': 21}]),
+          appSettings: const {'allow_manual_invoice_items': false});
+      expect(find.byTooltip('إضافة صنف يدوي'), findsNothing);
+      expect(find.byTooltip('سطر تصنيف'), findsNothing);
+      expect(find.byTooltip('فعّل من الإعدادات لإضافة صنف يدوي'), findsNothing);
+      expect(find.byKey(const Key('sales-entry-category')), findsOneWidget,
+          reason: 'the row, whatever a setting says');
     });
   });
 

@@ -5,6 +5,12 @@
 List<Map<String, dynamic>> categoriesOfKind(List<Map<String, dynamic>> all, {required bool scrap}) =>
     [for (final c in all) if ((c['is_scrap'] == true) == scrap && c['is_active'] != false) c];
 
+/// A sale's category row: the categories sold by weight -- one tracked by the
+/// piece is sold by its pieces, its line refused by the server (ADR-087 R3.2;
+/// the owner, 4 Dec 2026: «نعم، ابنه»).
+List<Map<String, dynamic>> soldByWeight(List<Map<String, dynamic>> categories) =>
+    [for (final c in categories) if (c['tracking'] != 'piece') c];
+
 /// A scrap purchase line's name (the owner, 1 Dec 2026: «تصنيفات الكسر مع امكانية اضافة وصف»):
 /// its scrap category, and what was bought beside it when said.
 String scrapLineName(String category, String description) {

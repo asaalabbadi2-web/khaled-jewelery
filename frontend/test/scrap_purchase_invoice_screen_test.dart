@@ -737,7 +737,7 @@ void main() {
     };
 
     Future<void> scan(WidgetTester tester, String code) async {
-      await tester.enterText(find.widgetWithText(TextField, 'امسح الباركود أو ابحث...'), code);
+      await tester.enterText(find.widgetWithText(TextField, 'امسح بطاقة القطعة أو اكتب رقمها'), code);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
     }
@@ -750,6 +750,26 @@ void main() {
       await scan(tester, '5');
       expect(api.piecesAsked, ['5'], reason: 'the server reads the number');
       expect(find.textContaining('KJ-000005'), findsWidgets, reason: 'the line names the piece');
+    });
+
+    testWidgets('the reader\'s label is taken as it comes, no Enter (4 Dec 2026)', (tester) async {
+      final api = FakeSalesApi()
+        ..piecesByTyped = {'KJ-000005': sold}
+        ..piecesOutByTyped = {'KJ-000005': {'state': 'sold', 'words': 'ليست في المخزون — بيعت 2026-11-02'}};
+      await open(tester, api: api);
+      await tester.enterText(find.widgetWithText(TextField, 'امسح بطاقة القطعة أو اكتب رقمها'), 'KJ-000005');
+      await tester.pumpAndSettle();
+      expect(api.piecesAsked, ['KJ-000005']);
+      expect(find.textContaining('KJ-000005 —'), findsWidgets, reason: 'the line names the piece');
+    });
+
+    testWidgets('a name is not searched: a scrap purchase is never a catalogue item (4 Dec 2026)', (tester) async {
+      final api = FakeSalesApi();
+      await open(tester, api: api);
+      expect(find.byTooltip('قائمة'), findsNothing, reason: 'no catalogue list');
+      await scan(tester, 'خاتم');
+      expect(api.piecesAsked, isEmpty);
+      expect(find.textContaining('اكتب رقم القطعة التي بعناها'), findsOneWidget);
     });
 
     testWidgets('a piece in the stock is not bought, and says why', (tester) async {

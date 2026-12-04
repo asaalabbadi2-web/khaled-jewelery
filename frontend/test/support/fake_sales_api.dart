@@ -224,9 +224,6 @@ class FakeSalesApi extends ApiService {
   Future<List<dynamic>> getPaymentMethods() async => methods;
 
   @override
-  Future<List<dynamic>> getPurchaseItems() async => [];
-
-  @override
   Future<double?> getSuggestedPurchasePrice() async => null;
 
   @override

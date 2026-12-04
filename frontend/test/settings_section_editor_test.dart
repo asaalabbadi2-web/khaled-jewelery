@@ -21,7 +21,7 @@ class _Api extends ApiService {
     'company_name': 'مجوهرات خالد', 'company_address': 'الطائف', 'company_phone': '0500000000',
     'company_tax_number': '311326867900003', 'company_cr_number': '4032050276', 'show_company_logo': true,
     'invoice_prefix': 'INV', 'currency_symbol': 'ر.س', 'decimal_places': 2, 'date_format': 'DD/MM/YYYY',
-    'allow_discount': true, 'default_discount_rate': 0.05, 'allow_manual_invoice_items': false,
+    'allow_discount': true, 'default_discount_rate': 0.05,
     'allow_partial_invoice_payments': false, 'require_auth_for_invoice_create': true,
   };
 

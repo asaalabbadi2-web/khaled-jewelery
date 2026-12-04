@@ -206,8 +206,6 @@ class SettingsProvider with ChangeNotifier {
 
   bool get allowDiscount =>
       _safeBool(_settings['allow_discount'], fallback: true);
-  bool get allowManualInvoiceItems =>
-      _safeBool(_settings['allow_manual_invoice_items'], fallback: true);
 
   /// VAT on sales, apart from purchases (SALES-VAT-1): the company's setting,
   /// not a switch kept on each device.

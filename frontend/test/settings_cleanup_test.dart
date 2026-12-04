@@ -1,8 +1,7 @@
 // The old settings screen is gone into the center (settings spec v2, phase 7
 // cleanup; its last setting, the voucher auto-approval, moved once D2 was
 // decided, ADR-104): «حول النظام» is a page of its own; a screen that sends
-// the user to a setting opens the center on it (the sales invoice's manual
-// item, which said a tab that no longer holds it); nothing opens the old
+// the user to a setting opens the center on it; nothing opens the old
 // screen, and no words name its tabs.
 import 'dart:io';
 
@@ -26,7 +25,6 @@ class _Api extends ApiService {
   Future<Map<String, dynamic>> getSettings() async => {
         'voucher_auto_post': autoPost,
         'allow_partial_invoice_payments': false,
-        'allow_manual_invoice_items': false,
       };
 
   @override
@@ -87,11 +85,11 @@ void main() {
   for (final size in _sizes.values) {
     testWidgets('a screen that sends the user to a setting opens the center on it (${size.width})', (tester) async {
       await open(tester,
-          SettingsCenterScreen(initialSetting: 'allow_manual_invoice_items', financialAllowed: false, settingsAllowed: true, api: _Api()),
+          SettingsCenterScreen(initialSetting: 'allow_partial_invoice_payments', financialAllowed: false, settingsAllowed: true, api: _Api()),
           size: size);
       expect(find.byKey(const Key('settings-editor-salesInvoices')), findsOneWidget);
       final box = tester.widget<Container>(find.ancestor(
-        of: find.byKey(const Key('settings-row-allow_manual_invoice_items')),
+        of: find.byKey(const Key('settings-row-allow_partial_invoice_payments')),
         matching: find.byType(Container),
       ).first);
       expect(((box.decoration as BoxDecoration).border as Border).top.width, 2, reason: 'framed');
@@ -111,7 +109,8 @@ void main() {
     }
     expect(opens, isEmpty, reason: 'the old screen is gone (D2 decided, ADR-104)');
     expect(names, isEmpty);
+    // «الصنف اليدوي في الفاتورة» is gone (4 Dec 2026): no screen sends the user to it
     final sale = File('lib/screens/sales_invoice_screen_v2.dart').readAsStringSync();
-    expect(sale.contains("SettingsCenterScreen(initialSetting: 'allow_manual_invoice_items')"), isTrue);
+    expect(sale.contains('allow_manual_invoice_items'), isFalse);
   });
 }

@@ -1581,55 +1581,6 @@ class ApiService {
     }
   }
 
-  // ============================================
-  // 🧾 Purchase Items - قائمة أصناف الشراء المبسطة
-  // ============================================
-
-  Future<List<dynamic>> getPurchaseItems() async {
-    final response = await _authedGet(Uri.parse('$_baseUrl/purchase-items'));
-    if (response.statusCode == 200) {
-      return json.decode(utf8.decode(response.bodyBytes));
-    } else {
-      throw _apiError(response);
-    }
-  }
-
-  Future<Map<String, dynamic>> createPurchaseItem({
-    required String name,
-    required String karat,
-    String? description,
-  }) async {
-    final response = await _authedPost(
-      Uri.parse('$_baseUrl/purchase-items'),
-      headers: {'Content-Type': 'application/json; charset=UTF-8'},
-      body: json.encode({
-        'name': name,
-        'karat': karat,
-        if (description != null) 'description': description,
-      }),
-    );
-    if (response.statusCode == 201) {
-      return json.decode(utf8.decode(response.bodyBytes));
-    } else {
-      final error = json.decode(utf8.decode(response.bodyBytes));
-      throw ApiException.text(
-        error['error'] ?? 'Failed to create purchase item',
-      );
-    }
-  }
-
-  Future<void> deletePurchaseItem(int id) async {
-    final response = await _authedDelete(
-      Uri.parse('$_baseUrl/purchase-items/$id'),
-    );
-    if (response.statusCode != 200) {
-      final error = json.decode(utf8.decode(response.bodyBytes));
-      throw ApiException.text(
-        error['error'] ?? 'Failed to delete purchase item',
-      );
-    }
-  }
-
   // Invoice Methods
   Future<Map<String, dynamic>> getInvoices({
     int page = 1,
