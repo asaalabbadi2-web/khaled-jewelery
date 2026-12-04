@@ -15,7 +15,7 @@ from models import (
     VoucherAccountLine,
 )
 
-from auth_decorators import require_permission
+from auth_decorators import require_any_permission, require_permission
 
 admin_bp = Blueprint('admin', __name__)
 
@@ -41,6 +41,7 @@ def _temp_pdf_lazy_cleanup():
 
 
 @admin_bp.route('/temp-pdf', methods=['POST'])
+@require_any_permission('print.invoices', 'print.reports', 'print.statements')   # who prints (OPEN-WRITE-1)
 def upload_temp_pdf():
     """
     Accept raw PDF bytes (Content-Type: application/pdf).

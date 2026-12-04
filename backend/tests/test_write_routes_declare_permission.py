@@ -18,6 +18,7 @@ Static by nature: it reads each route's decorator stack in the source.
 Run:
     python -m pytest tests/test_write_routes_declare_permission.py -v
 """
+import ast
 import pathlib
 import re
 
@@ -26,6 +27,8 @@ DECLARES = re.compile(r'@(require_permission|require_any_permission|require_admi
 SKIP = ('tests/', '.pytest_db', 'devtools/', 'tools/', 'alembic/', 'venv/', '/test_')
 
 ALLOWED = {
+    ('internal_routes.py', 'sync_online_order'):
+        'service-to-service: no user, the view checks X-Internal-Secret (SEC-003)',
     ('auth_routes.py', 'change_password'):
         "sign-in and own-account actions (public, or acting on the caller's own session)",
     ('auth_routes.py', 'confirm_password_reset'):
@@ -68,8 +71,6 @@ ALLOWED = {
         'checks users.change_permissions in its body; the decorator would make it visible',
     ('permissions_routes.py', 'update_user_role'):
         'checks users.change_permissions in its body; the decorator would make it visible',
-    ('routes/admin.py', 'upload_temp_pdf'):
-        'any signed-in user may upload the PDF of the invoice they print',
     ('routes/employees.py', 'check_goal_progress'):
         "the caller's own: it reads the signed-in user's employee and nobody else's",
     ('routes/employees.py', 'request_my_leave'):
@@ -97,25 +98,44 @@ def _python_sources():
                 yield pathlib.Path(root) / name
 
 
+WRITE_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}
+
+
+def _decorator_name(d):
+    f = d.func if isinstance(d, ast.Call) else d
+    return f.attr if isinstance(f, ast.Attribute) else getattr(f, 'id', '')
+
+
+def _routes_a_write(d):
+    """`@bp.route(..., methods=[... a write ...])` -- on one line or many, its path '' too -- or `@bp.post(...)`."""
+    if not isinstance(d, ast.Call) or not isinstance(d.func, ast.Attribute):
+        return False
+    if d.func.attr in ('post', 'put', 'patch', 'delete'):
+        return True
+    if d.func.attr != 'route':
+        return False
+    return any(k.arg == 'methods' and any(isinstance(e, ast.Constant) and str(e.value).upper() in WRITE_METHODS
+                                          for e in ast.walk(k.value))
+               for k in d.keywords)
+
+
 def write_routes_without_permission():
+    """Reads each function's decorators by the parser, not by the line: until 4 Dec 2026 a line pattern
+    missed a blueprint's root path ('') -- creating an office and a branch went unseen (OPEN-WRITE-1) --
+    and would have missed a decorator over several lines or the `.post(...)` form."""
     found = set()
     for p in sorted(_python_sources()):
         rel = str(p.relative_to(BACKEND))
         if any(s in '/' + rel for s in SKIP) or rel.startswith('test_'):
             continue
-        lines = p.read_text(encoding='utf-8', errors='ignore').split('\n')
-        for i, line in enumerate(lines):
-            m = re.match(r"\s*@(\w+)\.route\(\s*['\"]([^'\"]+)['\"](.*)\)", line)
-            if not m or not re.search(r"'(POST|PUT|PATCH|DELETE)'", m.group(3)):
+        for node in ast.walk(ast.parse(p.read_text(encoding='utf-8'))):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            j, stack = i + 1, []
-            while j < len(lines) and not lines[j].lstrip().startswith('def '):
-                stack.append(lines[j])
-                j += 1
-            if any(DECLARES.search(s) for s in stack):
+            if not any(_routes_a_write(d) for d in node.decorator_list):
                 continue
-            fn = re.match(r'\s*def (\w+)', lines[j]).group(1)
-            found.add((rel, fn))
+            if any(DECLARES.search('@' + _decorator_name(d)) for d in node.decorator_list):
+                continue
+            found.add((rel, node.name))
     return found
 
 

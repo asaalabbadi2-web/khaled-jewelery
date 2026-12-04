@@ -44,6 +44,7 @@ def get_branch(branch_id: int):
 
 
 @branches_bp.route('', methods=['POST'])
+@require_permission('business.setup')      # creating, as editing and deleting (OPEN-WRITE-1)
 def create_branch():
     """إنشاء فرع جديد."""
     try:

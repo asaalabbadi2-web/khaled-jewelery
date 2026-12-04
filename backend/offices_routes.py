@@ -366,6 +366,7 @@ def get_office(office_id):
 
 
 @offices_bp.route('', methods=['POST'])
+@require_permission('business.setup')      # creating, as editing and deleting (OPEN-WRITE-1)
 def create_office():
     """إنشاء مكتب جديد"""
     try:

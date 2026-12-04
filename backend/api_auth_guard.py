@@ -72,6 +72,7 @@ AUDITOR_MAY_WRITE = {
     ('/api/auth/me/photo', 'PATCH'): 'its own photo',
     ('/api/vat-returns/preview', 'POST'): 'a reading sent by POST: the return computed, nothing written',
     ('/api/statements/qr-sign', 'POST'): 'the verification code of a statement it prints',
+    ('/api/temp-pdf', 'POST'): 'a PDF it prints, held for the printer',
 }
 
 
