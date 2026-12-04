@@ -182,11 +182,16 @@ def _check(session):
             for je in entries:
                 if je.is_posted and not inv.is_posted and je.id in taken_back:
                     continue
+                if je.is_deleted:
+                    # A deleted entry counts nowhere, whatever its flag: wrong only
+                    # under an invoice that stands posted (#32 and #36, retracted on
+                    # 4 Dec 2026 with their entries deleted on 9 Feb, left as they were).
+                    if inv.is_posted:
+                        problems.append(f'entry {je.id} is deleted but invoice {inv_id} stands posted')
+                    continue
                 if bool(je.is_posted) != bool(inv.is_posted):
                     problems.append(f'entry {je.id} is {"posted" if je.is_posted else "unposted"} '
                                     f'but invoice {inv_id} is {"posted" if inv.is_posted else "unposted"}')
-                elif inv.is_posted and je.is_deleted:
-                    problems.append(f'entry {je.id} is deleted but invoice {inv_id} stands posted')
         for je_id, ref_type, ref_id in pending['deleted_entries']:
             if ref_type == 'invoice' and ref_id and session.get(Invoice, ref_id) is not None:
                 problems.append(f'entry {je_id} of invoice {ref_id} was deleted while the invoice remains')

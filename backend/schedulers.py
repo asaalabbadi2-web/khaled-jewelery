@@ -63,11 +63,6 @@ def _start_books_invariants(app):
     return start_books_invariants_scheduler(app)
 
 
-def _start_gold_acquisition_reconciliation(app):
-    from gold_acquisition_reconciliation_scheduler import start_gold_acquisition_reconciliation_scheduler
-    return start_gold_acquisition_reconciliation_scheduler(app)
-
-
 def _start_period_expense(app):
     from period_expense_scheduler import start_period_expense_scheduler
     return start_period_expense_scheduler(app)
@@ -80,7 +75,6 @@ _SCHEDULER_STARTERS: dict[str, object] = {
     'backup':                           _start_backup,
     'safebox_reconciliation':           _start_safebox_reconciliation,
     'books_invariants':                 _start_books_invariants,
-    'gold_acquisition_reconciliation':  _start_gold_acquisition_reconciliation,
     'period_expense':                   _start_period_expense,
 }
 

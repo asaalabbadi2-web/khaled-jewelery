@@ -538,47 +538,13 @@ def get_supplier_ledger(supplier_id):
         .filter(*counted_line_filters())
     )
 
+    # The balance's one rule (services/party_live_balances._supplier_scope): a
+    # tagged line on the supplier's own accounts or the payables group, never
+    # on any account. A «relaxed» reading -- every tagged line -- was taken
+    # whenever the two disagreed, and took a settlement adjustment's offset
+    # lines with it, so the adjustment moved nothing (the owner, 4 Dec 2026:
+    # «التسوية لا تؤثر على رصيد كشف الحساب»; 17 of 27 statements on that copy).
     base_query = base_query_relaxed.filter(account_filter)
-
-    try:
-        relaxed_count = base_query_relaxed.count()
-        strict_count = base_query.count()
-        if relaxed_count > strict_count:
-            def _nets(q):
-                row = (
-                    q.with_entities(
-                        func.coalesce(func.sum(JournalEntryLine.cash_debit), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.cash_credit), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.debit_18k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.credit_18k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.debit_21k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.credit_21k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.debit_22k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.credit_22k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.debit_24k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.credit_24k), 0.0),
-                    ).first()
-                )
-                cd, cc, d18, c18, d21, c21, d22, c22, d24, c24 = row or (0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-                return (
-                    float(cd or 0.0) - float(cc or 0.0),
-                    float(d18 or 0.0) - float(c18 or 0.0),
-                    float(d21 or 0.0) - float(c21 or 0.0),
-                    float(d22 or 0.0) - float(c22 or 0.0),
-                    float(d24 or 0.0) - float(c24 or 0.0),
-                )
-
-            strict_nets = _nets(base_query)
-            relaxed_nets = _nets(base_query_relaxed)
-            eps_cash = 0.01
-            eps_gold = 0.0005
-            if (
-                abs(strict_nets[0] - relaxed_nets[0]) > eps_cash
-                or any(abs(a - b) > eps_gold for a, b in zip(strict_nets[1:], relaxed_nets[1:]))
-            ):
-                base_query = base_query_relaxed
-    except Exception:
-        pass
 
     # A cancelled reservation's entries are read as they are: each execution and
     # each cancellation has its own reversal (RESERVATION-BALANCE-1).
@@ -826,47 +792,9 @@ def get_supplier_weight_statement(supplier_id):
         .filter(*counted_line_filters())
     )
 
+    # The balance's one rule, as the ledger above reads it: no «relaxed» reading
+    # (the owner, 4 Dec 2026: «التسوية لا تؤثر على رصيد كشف الحساب»).
     base_query = base_query_relaxed.filter(account_filter)
-
-    try:
-        relaxed_count = base_query_relaxed.count()
-        strict_count = base_query.count()
-        if relaxed_count > strict_count:
-            def _nets(q):
-                row = (
-                    q.with_entities(
-                        func.coalesce(func.sum(JournalEntryLine.cash_debit), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.cash_credit), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.debit_18k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.credit_18k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.debit_21k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.credit_21k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.debit_22k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.credit_22k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.debit_24k), 0.0),
-                        func.coalesce(func.sum(JournalEntryLine.credit_24k), 0.0),
-                    ).first()
-                )
-                cd, cc, d18, c18, d21, c21, d22, c22, d24, c24 = row or (0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-                return (
-                    float(cd or 0.0) - float(cc or 0.0),
-                    float(d18 or 0.0) - float(c18 or 0.0),
-                    float(d21 or 0.0) - float(c21 or 0.0),
-                    float(d22 or 0.0) - float(c22 or 0.0),
-                    float(d24 or 0.0) - float(c24 or 0.0),
-                )
-
-            strict_nets = _nets(base_query)
-            relaxed_nets = _nets(base_query_relaxed)
-            eps_cash = 0.01
-            eps_gold = 0.0005
-            if (
-                abs(strict_nets[0] - relaxed_nets[0]) > eps_cash
-                or any(abs(a - b) > eps_gold for a, b in zip(strict_nets[1:], relaxed_nets[1:]))
-            ):
-                base_query = base_query_relaxed
-    except Exception:
-        pass
 
     # A cancelled reservation's entries are read as they are: each execution and
     # each cancellation has its own reversal (RESERVATION-BALANCE-1).

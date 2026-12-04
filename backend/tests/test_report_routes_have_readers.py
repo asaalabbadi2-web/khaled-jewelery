@@ -21,8 +21,6 @@ FRONTEND = pathlib.Path(__file__).resolve().parents[2] / 'frontend' / 'lib'
 READ_ELSEWHERE = {
     '/reports/inventory_reconciliation': 'tools/scenario_matrix.py (the release rehearsal)',
     '/reports/bridge-balance-monitor': 'tools/scenario_matrix.py (the release rehearsal)',
-    '/reports/gold_acquisition_reconciliation': 'the nightly reconciliation reads its service; '
-                                                'tests/test_gold_acquisition_reconciliation.py',
 }
 
 

@@ -107,6 +107,8 @@ def test_the_supplier_statement_counts_only_what_counts(auth_headers):
     other = _account()
     db.session.add(payable)
     db.session.flush()
+    supplier.account_id = payable.id   # its own account, as every supplier on production (27 of 27, 4 Dec 2026)
+    db.session.flush()
     for amount, posted in ((100.0, True), (50.0, False)):
         je = JournalEntry(entry_number=f'JE-S-{uuid.uuid4().hex[:8]}', date=datetime(2026, 10, 1),
                           description='اختبار', entry_type='عادي', is_posted=posted, is_draft=False,
@@ -187,6 +189,8 @@ def test_the_supplier_ledger_answers(auth_headers):
     payable = Account(account_number=f'21{uuid.uuid4().hex[:5]}', name='دائنون', type='Liability')
     other = _account()
     db.session.add(payable)
+    db.session.flush()
+    supplier.account_id = payable.id   # its own account, as every supplier on production (27 of 27, 4 Dec 2026)
     db.session.flush()
     je = JournalEntry(entry_number=f'JE-L-{uuid.uuid4().hex[:8]}', date=datetime(2026, 10, 1),
                       description='اختبار', entry_type='عادي', is_posted=True, is_draft=False, created_by='t')

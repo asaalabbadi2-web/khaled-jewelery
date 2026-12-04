@@ -54,7 +54,6 @@ READERS = {
     'routes/pieces.py': 'derived',                   # «محطة ترميز القطع»: a receipt line, its pieces, its rest (R3.4)
     'services/return_lines.py': 'derived',           # a return's share of its original
     'services/return_vat.py': 'derived',             # a return's VAT from its original's lines
-    'services/gold_acquisition_reconciliation.py': 'derived',
     'metrics/points_metric.py': 'rule',              # the race: as posted + the correction in its period
     'points/engine.py': 'rule',
     'services/invoice_corrections.py': 'correction',

@@ -134,3 +134,27 @@ def test_an_invoice_whose_posted_entry_was_reversed_by_an_entry_may_be_written(a
     db.session.get(Invoice, inv['id']).weight_closing_status = 'cancelled'
     db.session.flush()
     _check(db.session)   # passes: the posted entry was taken back
+
+
+def test_an_invoice_whose_entry_is_deleted_may_be_retracted(auth_headers, world):
+    """A deleted entry counts nowhere, whatever its posted flag: under an invoice
+    that stands posted it is wrong (above), under a retracted one it is not. #32
+    and #36 kept their entries deleted on 9 Feb 2026 -- flagged posted, in a month
+    now closed -- and were retracted on 4 Dec 2026 without touching them."""
+    from journal_entry_guard import _check
+    inv = _create(auth_headers, world, 'scrap_purchase_unpaid', held=False)
+    je = _entry_of(inv['id'])
+    # 9 Feb's state, which the database refuses to make today: the old delete path
+    from posted_entry_trigger import PURGE_SETTING
+    db.session.execute(db.text(f"SET LOCAL {PURGE_SETTING} = 'on'"))
+    db.session.execute(db.text('UPDATE journal_entry SET is_deleted = true WHERE id = :id'), {'id': je.id})
+    db.session.execute(db.text(f"SET LOCAL {PURGE_SETTING} = ''"))
+    db.session.expire_all()
+    invoice = db.session.get(Invoice, inv['id'])
+    invoice.is_posted, invoice.status = False, 'rejected'
+    db.session.flush()
+    _check(db.session)   # passes: the deleted entry, posted flag and all, counts nowhere
+    invoice.is_posted = True
+    db.session.flush()
+    with pytest.raises(DocumentEntryTouchedAlone):
+        _check(db.session)   # still refused: a deleted entry under an invoice that stands posted

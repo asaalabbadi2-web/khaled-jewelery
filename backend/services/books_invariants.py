@@ -93,6 +93,7 @@ PIECE_SPLIT_UNBALANCED = 'PIECE_SPLIT_UNBALANCED'
 RETURNED_PIECE_UNLABELED = 'RETURNED_PIECE_UNLABELED'
 UNCONFIRMED_DEPOSIT = 'UNCONFIRMED_DEPOSIT'
 MISSING_COMMISSION_TAX_INVOICE = 'MISSING_COMMISSION_TAX_INVOICE'
+POSTED_INVOICE_WITHOUT_ENTRY = 'POSTED_INVOICE_WITHOUT_ENTRY'
 
 KINDS = (
     ORPHAN_POSTED_ENTRY,
@@ -128,6 +129,7 @@ KINDS = (
     RETURNED_PIECE_UNLABELED,
     UNCONFIRMED_DEPOSIT,
     MISSING_COMMISSION_TAX_INVOICE,
+    POSTED_INVOICE_WITHOUT_ENTRY,
 )
 
 # An invoice in one of these states is retracted: its entries must not count
@@ -448,6 +450,41 @@ def check_retracted_invoices_posted() -> list:
         Fact(RETRACTED_INVOICE_POSTED, f'invoice:{inv.id}', round(float(inv.total or 0.0), 2), {
             'invoice_type': inv.invoice_type, 'number': inv.invoice_type_id, 'status': inv.status,
             'total': round(float(inv.total or 0.0), 2),
+        })
+        for inv in rows
+    ]
+
+
+def check_posted_invoices_without_entry() -> list:
+    """A posted invoice that no posted entry books: it counts in every reader
+    of invoices -- the purchases report, a supplier's invoices -- while the
+    books hold nothing of it (the owner, 4 Dec 2026). An entry naming it books
+    it, or, for a purchase an office reservation's settlement made, its
+    reservation's entry. A retracted invoice books nothing by design. On the
+    4 Dec copy: #32 and #36, their entries deleted on 9 Feb by the old delete
+    path while they stayed posted, and #511 and #570, their reservation
+    entries deleted on 30 Jul for one manual entry that names neither. It
+    replaces the monthly acquisition comparison, which netted balanced
+    entries and so alerted minus every month's purchases."""
+    from models import OfficeReservation
+    booked = exists().where(
+        JournalEntry.reference_type == 'invoice', JournalEntry.reference_id == Invoice.id,
+        func.coalesce(JournalEntry.is_posted, False) == True,  # noqa: E712
+        func.coalesce(JournalEntry.is_deleted, False) == False)  # noqa: E712
+    by_reservation = exists().where(
+        OfficeReservation.purchase_invoice_id == Invoice.id,
+        JournalEntry.reference_type == 'office_reservation', JournalEntry.reference_id == OfficeReservation.id,
+        func.coalesce(JournalEntry.is_posted, False) == True,  # noqa: E712
+        func.coalesce(JournalEntry.is_deleted, False) == False)  # noqa: E712
+    rows = (Invoice.query
+            .filter(func.coalesce(Invoice.is_posted, False) == True)  # noqa: E712
+            .filter(func.coalesce(Invoice.status, '').notin_(list(RETRACTED_INVOICE_STATUSES)))
+            .filter(~booked, ~by_reservation)
+            .order_by(Invoice.id).all())
+    return [
+        Fact(POSTED_INVOICE_WITHOUT_ENTRY, f'invoice:{inv.id}', round(float(inv.total or 0.0), 2), {
+            'invoice_type': inv.invoice_type, 'number': inv.invoice_type_id, 'status': inv.status,
+            'date': inv.date.date().isoformat() if inv.date else None, 'total': round(float(inv.total or 0.0), 2),
         })
         for inv in rows
     ]
@@ -1165,6 +1202,7 @@ CHECKS = {
     RETURNED_PIECE_UNLABELED: check_returned_pieces_unlabeled,
     UNCONFIRMED_DEPOSIT: check_unconfirmed_deposits,
     MISSING_COMMISSION_TAX_INVOICE: check_missing_commission_tax_invoices,
+    POSTED_INVOICE_WITHOUT_ENTRY: check_posted_invoices_without_entry,
 }
 
 

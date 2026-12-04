@@ -84,7 +84,11 @@ def reject_invoice_document(invoice, *, by, now) -> dict:
 
     # A rejected invoice is an unposted one: its entries stay drafts and count
     # nowhere (ADR-034), and its approval alert is answered.
-    for je in JournalEntry.query.filter_by(reference_type='invoice', reference_id=invoice_id).all():
+    # A deleted entry counts nowhere already and is left as it is -- touching it
+    # wrote into its month, refused once that month is closed (#32 and #36,
+    # whose entries were deleted on 9 Feb 2026; the owner, 4 Dec 2026).
+    for je in JournalEntry.query.filter_by(reference_type='invoice', reference_id=invoice_id,
+                                           is_deleted=False).all():
         je.is_posted = False
         je.is_draft = True
     SystemAlert.query.filter_by(entity_type='Invoice', entity_id=invoice_id, is_reviewed=False).update(
