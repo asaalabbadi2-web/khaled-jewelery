@@ -42,30 +42,49 @@ def _overrides(perms) -> dict:
     return {}
 
 
-def _is_system_admin(user) -> bool:
-    return bool(getattr(user, 'is_admin', False) or getattr(user, 'role', None) == 'system_admin')
+def _is_owner(user) -> bool:
+    """The owner (ADR-110) -- the legacy admin, which signs in no more, as the tests' owner."""
+    return bool(getattr(user, 'is_admin', False) or getattr(user, 'role', None) == 'owner')
+
+
+def _role_of(user) -> str:
+    return 'owner' if _is_owner(user) else (getattr(user, 'role', None) or 'employee')
 
 
 def _guard_and_record(current_user, user, old_role, old_perms):
     """After a user's role or overrides were set: refuse a change of the
-    financial settings permission by anyone but the system admin, or by anyone
-    to themselves; else record every change (append-only). Returns a refusal
+    financial settings permission by anyone but the owner, or by anyone to
+    themselves, and anything ADR-110 law 8 refuses; else record every change (append-only). Returns a refusal
     response, or None. The caller commits, or rolls back on a refusal."""
     import json as _json
     from datetime import datetime as _dt
     from permissions import effective_permissions
     from models import PermissionChange
+    from permissions import refuse_grant
     before, after = _overrides(old_perms), _overrides(user.permissions)
+    # the actor as it stood before this change: one changing itself was just changed in memory
+    itself = isinstance(current_user, AppUser) and current_user.id == user.id
+    actor_role = (old_role or 'employee') if itself else _role_of(current_user)
+    actor_perms = old_perms if itself else getattr(current_user, 'permissions', None)
+    # ADR-110 law 8, its types first: no one touches a user above their own type, or gives one above it
+    refused = refuse_grant(actor_role, actor_perms, old_role, user.role if user.role != old_role else None, None)
+    if refused:
+        return jsonify({'error': refused[0], 'message': refused[1]}), 403
     had = FINANCIAL_SETTINGS in effective_permissions(old_role, old_perms)
     has = FINANCIAL_SETTINGS in effective_permissions(user.role, user.permissions)
     touched = had != has or before.get(FINANCIAL_SETTINGS) != after.get(FINANCIAL_SETTINGS)
     if touched:
-        if not _is_system_admin(current_user):
+        if actor_role != 'owner':
             return jsonify({'error': 'financial_grant_admin_only',
-                            'message': 'صلاحية «الإعدادات المالية والمحاسبية» يمنحها ويسحبها مسؤول النظام وحده'}), 403
-        if isinstance(current_user, AppUser) and current_user.id == user.id:
+                            'message': 'صلاحية «الإعدادات المالية والمحاسبية» يمنحها ويسحبها المالك وحده'}), 403
+        if itself:
             return jsonify({'error': 'financial_grant_to_self',
                             'message': 'لا يمنح أحد لنفسه صلاحية «الإعدادات المالية والمحاسبية» ولا يسحبها منها'}), 403
+    # then: no one grants a permission they do not hold
+    added = {code: on for code, on in after.items() if on and before.get(code) != on}
+    refused = refuse_grant(actor_role, actor_perms, None, None, added)
+    if refused:
+        return jsonify({'error': refused[0], 'message': refused[1]}), 403
     now = _dt.now()   # clock-guard: record-only -- the record's own time (ADR-103)
     actor = getattr(current_user, 'username', None) or 'system'
     rows = []
@@ -234,9 +253,6 @@ def update_user_permissions(user_id):
     if not user:
         return jsonify({'error': 'المستخدم غير موجود'}), 404
     
-    # لا يمكن تعديل صلاحيات مسؤول النظام إلا من مسؤول آخر
-    if user.role == 'system_admin' and not current_user.is_admin:
-        return jsonify({'error': 'لا يمكن تعديل صلاحيات مسؤول النظام'}), 403
     
     data = request.get_json()
     old_role, old_perms = user.role, user.permissions
@@ -247,11 +263,7 @@ def update_user_permissions(user_id):
         if not validate_role(new_role):
             return jsonify({'error': 'دور غير صحيح'}), 400
         
-        # فقط مسؤول النظام يمكنه تعيين دور system_admin
-        if new_role == 'system_admin' and not current_user.is_admin:
-            return jsonify({'error': 'غير مصرح بتعيين دور مسؤول النظام'}), 403
-        
-        user.role = new_role
+        user.role = new_role      # its standing is the guard's (ADR-110 law 8)
     
     # تحديث الصلاحيات المخصصة
     if 'permissions' in data:
@@ -305,10 +317,6 @@ def update_user_role(user_id):
     
     if not new_role or not validate_role(new_role):
         return jsonify({'error': 'دور غير صحيح'}), 400
-    
-    # فقط مسؤول النظام يمكنه تعيين/تعديل دور system_admin
-    if (new_role == 'system_admin' or user.role == 'system_admin') and not current_user.is_admin:
-        return jsonify({'error': 'غير مصرح بتعديل مسؤول النظام'}), 403
     
     old_role, old_perms = user.role, user.permissions
     user.role = new_role

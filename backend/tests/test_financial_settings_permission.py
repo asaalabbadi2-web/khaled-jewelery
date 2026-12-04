@@ -71,8 +71,9 @@ def _versions(user, *keys):
 
 def test_the_permission_is_in_the_catalog_and_no_role_holds_it():
     assert CODE in ALL_PERMISSIONS
-    assert all(CODE not in grants for role, grants in ROLE_PERMISSIONS.items() if role != 'system_admin')
-    assert CODE in effective_permissions('system_admin', None), 'the system admin holds every code, by the code'
+    assert all(CODE not in grants for role, grants in ROLE_PERMISSIONS.items() if role != 'owner')
+    assert CODE in effective_permissions('owner', None), 'the owner holds every code, by the code (ADR-110)'
+    assert CODE not in effective_permissions('system_admin', None), 'the system admin is technical (ADR-110)'
     assert CODE not in effective_permissions('manager', {'system.settings': True})
 
 
@@ -118,7 +119,7 @@ def test_the_weight_closing_settings_and_a_vat_period_ask_it_too(row):
     assert vat.status_code == 403 and vat.get_json()['error'] == 'financial_settings_permission'
 
 
-def test_only_the_system_admin_grants_it(row):
+def test_only_the_owner_grants_it(row):
     granter = _user('manager', {'users.change_permissions': True})
     target = _user('accountant')
     refused = _call('put', f'/api/users/{target.id}/permissions', granter, {'permissions': {CODE: True}})
@@ -126,13 +127,13 @@ def test_only_the_system_admin_grants_it(row):
     assert refused.get_json()['error'] == 'financial_grant_admin_only'
     other = _call('put', f'/api/users/{target.id}/permissions', granter, {'permissions': {'audit.view': True}})
     assert other.status_code == 200, 'any other grant stays theirs'
-    admin = _user('system_admin')
+    admin = _user('owner')
     granted = _call('put', f'/api/users/{target.id}/permissions', admin,
                     {'permissions': {'audit.view': True, CODE: True}})
     assert granted.status_code == 200, granted.get_data(as_text=True)[:300]
     db.session.expire_all()
     assert CODE in effective_permissions(target.role, AppUser.query.get(target.id).permissions)
-    # Withdrawn by the system admin alone too.
+    # Withdrawn by the owner alone too.
     kept = dict(AppUser.query.get(target.id).permissions)
     refused = _call('put', f'/api/users/{target.id}/permissions', granter,
                     {'permissions': {**kept, CODE: False}})
@@ -140,13 +141,13 @@ def test_only_the_system_admin_grants_it(row):
 
 
 def test_no_one_grants_it_to_themselves():
-    admin = _user('system_admin')
+    admin = _user('owner')
     resp = _call('put', f'/api/users/{admin.id}/permissions', admin, {'permissions': {CODE: True}})
     assert resp.status_code == 403 and resp.get_json()['error'] == 'financial_grant_to_self'
 
 
 def test_every_grant_and_role_change_is_recorded_append_only():
-    admin = _user('system_admin')
+    admin = _user('owner')
     target = _user('employee')
     resp = _call('put', f'/api/users/{target.id}/permissions', admin,
                  {'role': 'accountant', 'permissions': {CODE: True}})

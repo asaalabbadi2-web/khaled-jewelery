@@ -2469,12 +2469,12 @@ class _PostingManagementScreenState extends State<PostingManagementScreen>
                 SwitchListTile(
                   title: const Text('ترحيل القيود تلقائياً'),
                   subtitle: Text(
-                    context.watch<AuthProvider>().isSystemAdmin
+                    context.watch<AuthProvider>().isOwner
                         ? 'مفعّل: يُرحَّل القيد اليدوي فور حفظه أيًّا كان منشئه · معطّل: يرحّله غير منشئه'
-                        : 'يغيّره مسؤول النظام وحده',
+                        : 'يغيّره المالك وحده',
                   ),
                   value: _autoPostEntries,
-                  onChanged: _postingLoaded && context.watch<AuthProvider>().isSystemAdmin
+                  onChanged: _postingLoaded && context.watch<AuthProvider>().isOwner
                       ? (_) => _changePosting('auto_post_entries', 'ترحيل القيود تلقائياً', _autoPostEntries,
                           'القيد اليدوي الذي يُحفظ بعد التأكيد يُرحَّل فور حفظه أيًّا كان منشئه، أو يرحّله غير منشئه (ADR-104).')
                       : null,

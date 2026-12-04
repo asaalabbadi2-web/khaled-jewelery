@@ -330,7 +330,7 @@ def test_one_sale_is_served_and_what_is_not_a_standing_sale_is_refused_by_name(a
 
 
 def _put_settings(body):
-    return _put('/api/weight-closing/settings', body, _headers('system_admin'))
+    return _put('/api/weight-closing/settings', body, _headers('owner'))
 
 
 def _put(path, body, headers):

@@ -53,8 +53,42 @@ def _nothing():
 _require_session = require_auth(_nothing)
 
 
+# ADR-110 law 9 (the owner, 4 Dec 2026): the auditor reads and prints -- the chartered accountant,
+# the zakat auditor, a partner -- and writes nothing, on any route, whatever its permission: a
+# permission to read guards some writes (an invoice's print template, an alert's review). Only
+# its own sign-in's acts, and readings sent by POST, each named with why.
+AUDITOR = 'auditor'
+WRITES = frozenset({'POST', 'PUT', 'PATCH', 'DELETE'})
+AUDITOR_MAY_WRITE = {
+    ('/api/auth/logout', 'POST'): 'its own sign-out',
+    ('/api/auth/change-password', 'POST'): 'its own password',
+    ('/api/auth/2fa/setup', 'POST'): 'its own second factor',
+    ('/api/auth/2fa/enable', 'POST'): 'its own second factor',
+    ('/api/auth/2fa/disable', 'POST'): 'its own second factor',
+    ('/api/auth/2fa/verify', 'POST'): 'its own second factor',
+    ('/api/auth/sessions/<int:session_id>/revoke', 'POST'): 'its own sessions',
+    ('/api/auth/sessions/<int:session_id>', 'DELETE'): 'its own sessions',
+    ('/api/auth/sessions/all', 'DELETE'): 'its own sessions',
+    ('/api/auth/me/photo', 'PATCH'): 'its own photo',
+    ('/api/vat-returns/preview', 'POST'): 'a reading sent by POST: the return computed, nothing written',
+    ('/api/statements/qr-sign', 'POST'): 'the verification code of a statement it prints',
+}
+
+
+def refuse_auditor_write(rule, method):
+    """A response refusing the auditor's write (law 9), or None."""
+    from flask import g, jsonify
+    user = getattr(g, 'current_user', None)
+    if (getattr(user, 'role', None) or '').lower() != AUDITOR or method not in WRITES:
+        return None
+    if (rule, method) in AUDITOR_MAY_WRITE:
+        return None
+    return jsonify({'success': False, 'error': 'auditor_reads_only',
+                    'message': 'المراجع يقرأ ويطبع ولا يكتب'}), 403
+
+
 def enforce_session_for_api():
-    """before_request: refuse any /api request without a session, unless public."""
+    """before_request: refuse any /api request without a session, unless public; and the auditor's writes."""
     if request.method == 'OPTIONS':
         return None  # a CORS preflight carries no credentials by design
     if not (request.path or '').startswith('/api/'):
@@ -63,7 +97,10 @@ def enforce_session_for_api():
     method = 'GET' if request.method == 'HEAD' else request.method
     if rule is not None and (rule, method) in PUBLIC_API_ROUTES:
         return None
-    return _require_session()
+    refused = _require_session()
+    if refused is not None:
+        return refused
+    return refuse_auditor_write(rule, method)
 
 
 def install(app) -> None:

@@ -4496,20 +4496,21 @@ class AppUser(db.Model):
 
     @property
     def is_admin(self) -> bool:
-        """مسؤول النظام فقط"""
-        return (self.role or '').lower() == 'system_admin'
-    
+        """The owner (ADR-110): every permission, and the one who approves what they made.
+        The system admin is technical since ADR-110 -- its permissions are its list."""
+        return (self.role or '').lower() == 'owner'
+
     @property
     def is_manager(self) -> bool:
-        """مدير أو أعلى"""
+        """مدير أو أعلى (المالك)"""
         role = (self.role or '').lower()
-        return role in ['system_admin', 'manager']
-    
+        return role in ['owner', 'manager']
+
     @property
     def is_accountant(self) -> bool:
         """محاسب أو أعلى"""
         role = (self.role or '').lower()
-        return role in ['system_admin', 'manager', 'accountant']
+        return role in ['owner', 'manager', 'accountant']
 
     def effective_permissions(self) -> list:
         """The role's grants with this user's overrides on top (ADR-036)."""

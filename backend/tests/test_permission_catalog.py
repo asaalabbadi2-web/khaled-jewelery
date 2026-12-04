@@ -34,49 +34,51 @@ BACKEND = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {'tests', 'venv', 'alembic', 'migrations', '_archived', 'graphify-out', 'backups',
              '__pycache__', 'instance', 'temp_pdfs'}
 
-# The owner's matrix (ADR-036). M manager · C accountant · S storekeeper · E seller.
-# The system admin holds everything.
+# The owner's matrix (ADR-036, ADR-110). M manager · C accountant · S storekeeper · E seller ·
+# A system admin (technical, ADR-110) · R auditor (reads and prints only, ADR-110). The owner holds everything.
 MATRIX = {
-    'users.view': '', 'users.create': '', 'users.edit': '', 'users.delete': '',
-    'users.change_permissions': '', 'system.settings': '', 'system.backup': '', 'system.logs': '',
-    'system.financial_settings': '',   # ADR-103: no role; granted by the system admin alone (26 Nov 2026)
+    'users.view': 'A', 'users.create': 'A', 'users.edit': 'A', 'users.delete': 'A',
+    'users.change_permissions': 'A', 'system.settings': 'A', 'system.backup': 'A', 'system.logs': 'A',
+    'system.financial_settings': '',   # ADR-103: no role; the owner's, granted by the owner alone (ADR-110)
+    'system.restore': '',              # ADR-110 law 7: the restore, the owner's alone
     'business.setup': 'C',
     'accounting.mapping': 'M',   # MAPPING-UI-1: the owner or the manager
     'accounting.period_lock': '',  # ADR-090 law 9: closing and reopening a month, the owner alone
-    'audit.view': 'MC',
-    'employees.view': 'MC', 'employees.create': 'M', 'employees.edit': 'M', 'employees.delete': 'M',
+    'audit.view': 'MCAR',
+    'employees.view': 'MCR', 'employees.create': 'M', 'employees.edit': 'M', 'employees.delete': 'M',
     'employees.payroll': 'MC', 'employees.bonuses': 'M',
     'bonus.calculate': 'MC', 'bonus.approve': 'M', 'bonus.pay': 'MC',
-    'bonus_rule.view': 'MC', 'bonus_rule.create': 'M', 'bonus_rule.update': 'M', 'bonus_rule.delete': 'M',
-    'invoices.view': 'MCE', 'invoices.create': 'MCE', 'invoices.edit': 'MCE', 'invoices.delete': 'MC',
+    'bonus_rule.view': 'MCR', 'bonus_rule.create': 'M', 'bonus_rule.update': 'M', 'bonus_rule.delete': 'M',
+    'invoices.view': 'MCER', 'invoices.create': 'MCE', 'invoices.edit': 'MCE', 'invoices.delete': 'MC',
     'invoices.edit_others': 'MC', 'invoices.delete_others': 'MC', 'invoices.approve': 'M',
-    'invoices.cancel': 'M', 'invoices.unpost': 'M', 'invoices.supplier': 'MC', 'invoices.view_others': 'MC',
+    'invoices.cancel': 'M', 'invoices.unpost': 'M', 'invoices.supplier': 'MC', 'invoices.view_others': 'MCR',
     'invoices.correct': 'M',     # «تصحيح فاتورة»: a separate permission (the owner, 22 Oct 2026)
     'invoices.return': 'MC',     # customers' returns: never the seller's (the owner, 11 Nov 2026)
-    'customers.view': 'MCE', 'customers.create': 'MCE', 'customers.edit': 'MC', 'customers.delete': 'M',
-    'suppliers.view': 'MCE', 'suppliers.create': 'MC', 'suppliers.edit': 'MC', 'suppliers.delete': 'M',
-    'items.view': 'MCSE', 'items.create': 'MS', 'items.edit': 'MS', 'items.delete': 'M', 'items.adjust': 'M', 'items.split': 'M',
+    'customers.view': 'MCER', 'customers.create': 'MCE', 'customers.edit': 'MC', 'customers.delete': 'M',
+    'suppliers.view': 'MCER', 'suppliers.create': 'MC', 'suppliers.edit': 'MC', 'suppliers.delete': 'M',
+    'items.view': 'MCSER', 'items.create': 'MS', 'items.edit': 'MS', 'items.delete': 'M', 'items.adjust': 'M', 'items.split': 'M',
     'items.uncode': 'M',         # «إلغاء ترميز قطعة»: the manager's, given to the coder (the owner, 30 Nov 2026)
-    'gold_price.view': 'MCSE', 'gold_price.update': 'MCSE', 'costing.recompute': 'MC', 'costing.view': 'MC',
-    'inventory.view': 'MCSE', 'inventory.count': 'MS', 'inventory.approve': 'M',
+    'gold_price.view': 'MCSER', 'gold_price.update': 'MCSE', 'costing.recompute': 'MC', 'costing.view': 'MCR',
+    'inventory.view': 'MCSER', 'inventory.count': 'MS', 'inventory.approve': 'M',
     'opening.enter': 'M', 'opening.approve': '',   # «المدير يُدخل، والمالك يعتمد» (6 Nov 2026)
     'receiving.approve_difference': 'M',           # فرق الاستلام فوق الحدّ: «المالك والمدير» (8 Nov 2026, ADR-087)
-    'accounts.view': 'MC', 'accounts.create': 'C', 'accounts.edit': 'C', 'accounts.delete': '',
-    'safe_boxes.view': 'MCSE', 'safe_boxes.create': 'M', 'safe_boxes.edit': 'M', 'safe_boxes.delete': 'M',
+    'accounts.view': 'MCR', 'accounts.create': 'C', 'accounts.edit': 'C', 'accounts.delete': '',
+    'safe_boxes.view': 'MCSER', 'safe_boxes.create': 'M', 'safe_boxes.edit': 'M', 'safe_boxes.delete': 'M',
     'safe_boxes.transfer': 'MCS',
-    'journal.view': 'MC', 'journal.create': 'MC', 'journal.edit': 'MC', 'journal.delete': '',
+    'journal.view': 'MCR', 'journal.create': 'MC', 'journal.edit': 'MC', 'journal.delete': '',
     'journal.post': 'MC', 'journal.unpost': 'M',
-    'vouchers.view': 'MC', 'vouchers.create': 'MC', 'vouchers.edit': 'MC', 'vouchers.approve': 'M', 'vouchers.approve_within_limit': 'C',
+    'vouchers.view': 'MCR', 'vouchers.create': 'MC', 'vouchers.edit': 'MC', 'vouchers.approve': 'M', 'vouchers.approve_within_limit': 'C',
     'vouchers.delete': 'M', 'vouchers.cancel': 'M', 'vouchers.attribute': 'MC',
-    'supplier_settlement_adjustments.view': 'MC', 'supplier_settlement_adjustments.create': 'MC',
+    'supplier_settlement_adjustments.view': 'MCR', 'supplier_settlement_adjustments.create': 'MC',
     'supplier_settlement_adjustments.approve': 'MC', 'supplier_settlement_adjustments.approve_other': 'M',
     'supplier_settlement_adjustments.post': 'MC', 'supplier_settlement_adjustments.reverse': 'MC',
     'supplier_settlement_adjustments.cancel': 'MC',
-    'reports.financial': 'MC', 'dashboard.admin': 'M', 'reports.inventory': 'MCS', 'reports.sales': 'MC', 'reports.purchases': 'MC',
-    'reports.customers': 'MC', 'reports.employees': 'M', 'reports.gold_position': 'MC',
-    'print.invoices': 'MCE', 'print.reports': 'MCS', 'print.statements': 'MC',
+    'reports.financial': 'MCR', 'dashboard.admin': 'MR', 'reports.inventory': 'MCSR', 'reports.sales': 'MCR', 'reports.purchases': 'MCR',
+    'reports.customers': 'MCR', 'reports.employees': 'MR', 'reports.gold_position': 'MCR',
+    'print.invoices': 'MCER', 'print.reports': 'MCSR', 'print.statements': 'MCR',
 }
-LETTER = {'M': 'manager', 'C': 'accountant', 'S': 'storekeeper', 'E': 'employee'}
+LETTER = {'M': 'manager', 'C': 'accountant', 'S': 'storekeeper', 'E': 'employee', 'A': 'system_admin',
+          'R': 'auditor'}
 
 
 def _asked_codes():
@@ -133,8 +135,8 @@ def test_every_code_the_app_asks_for_is_in_the_catalog():
 
 
 def test_the_roles_are_the_owners():
-    assert set(ROLES) == {'system_admin', 'manager', 'accountant', 'storekeeper', 'employee'}
-    assert set(ROLE_PERMISSIONS['system_admin']) == set(ALL_PERMISSIONS)
+    assert set(ROLES) == {'owner', 'system_admin', 'manager', 'accountant', 'storekeeper', 'employee', 'auditor'}
+    assert set(ROLE_PERMISSIONS['owner']) == set(ALL_PERMISSIONS)
 
 
 def test_every_role_holds_exactly_the_owners_matrix():

@@ -2597,7 +2597,7 @@ def system_backup_drive_download(file_id: str):
     )
 
 @system_bp.route('/system/backup/restore', methods=['POST'])
-@require_permission('system.settings')
+@require_permission('system.restore')      # the owner's alone: it replaces the whole books (ADR-110 law 7)
 def system_backup_restore():
     """Restore a system backup from an uploaded ZIP.
 

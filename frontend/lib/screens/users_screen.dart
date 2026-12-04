@@ -551,7 +551,9 @@ class _UsersScreenState extends State<UsersScreen> {
                           final user = _users[index];
                           final roleLabel = isAr
                               ? {
+                                      'owner': 'المالك',
                                       'system_admin': 'مسؤول النظام',
+                                      'auditor': 'مراجع',
                                       'manager': 'مدير فرع',
                                       'accountant': 'محاسب',
                                       'storekeeper': 'أمين مخزون',
@@ -559,7 +561,9 @@ class _UsersScreenState extends State<UsersScreen> {
                                     }[user.role] ??
                                     'مستخدم'
                               : {
+                                      'owner': 'Owner',
                                       'system_admin': 'System Admin',
+                                      'auditor': 'Auditor',
                                       'manager': 'Branch Manager',
                                       'accountant': 'Accountant',
                                       'storekeeper': 'Storekeeper',
@@ -839,9 +843,12 @@ class _UserFormDialogState extends State<UserFormDialog> {
     final isManager = auth.role == 'manager';
     final canChangeRole = isSystemAdmin;
 
-    final allowedRoles = isSystemAdmin
-        ? const ['system_admin', 'manager', 'accountant', 'storekeeper', 'employee']
-        : (isManager ? const ['employee'] : const ['employee']);
+    // ADR-110 law 8: no one gives a type above their own -- the system admin never the owner
+    final allowedRoles = auth.isOwner
+        ? const ['owner', 'system_admin', 'manager', 'accountant', 'storekeeper', 'employee', 'auditor']
+        : isSystemAdmin
+            ? const ['system_admin', 'manager', 'accountant', 'storekeeper', 'employee', 'auditor']
+            : (isManager ? const ['employee'] : const ['employee']);
 
     final effectiveRole = allowedRoles.contains(_role)
         ? _role
@@ -943,7 +950,9 @@ class _UserFormDialogState extends State<UserFormDialog> {
                           child: Text(
                             isAr
                                 ? {
+                                        'owner': 'المالك',
                                         'system_admin': 'مسؤول النظام',
+                                        'auditor': 'مراجع',
                                         'manager': 'مدير فرع',
                                         'accountant': 'محاسب',
                                       'storekeeper': 'أمين مخزون',
@@ -951,7 +960,9 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                       }[r] ??
                                       r
                                 : {
+                                        'owner': 'Owner',
                                         'system_admin': 'System Admin',
+                                        'auditor': 'Auditor',
                                         'manager': 'Branch Manager',
                                         'accountant': 'Accountant',
                                       'storekeeper': 'Storekeeper',

@@ -23,7 +23,9 @@ class Role {
   }
 
   /// الأدوار المعرّفة
+  static const String owner = 'owner';
   static const String systemAdmin = 'system_admin';
+  static const String auditor = 'auditor';
   static const String manager = 'manager';
   static const String accountant = 'accountant';
   static const String storekeeper = 'storekeeper';
@@ -32,8 +34,12 @@ class Role {
   /// تحويل من كود إلى اسم عربي
   static String getDisplayName(String code) {
     switch (code) {
+      case owner:
+        return 'المالك';
       case systemAdmin:
-        return 'مسؤول نظام';
+        return 'مسؤول النظام';
+      case auditor:
+        return 'مراجع';
       case manager:
         return 'مدير';
       case accountant:

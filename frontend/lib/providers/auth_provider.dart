@@ -105,8 +105,12 @@ class AuthProvider extends ChangeNotifier {
   String get role => _currentUser?.role ?? '';
   String get roleDisplayName {
     switch (role) {
+      case 'owner':
+        return 'المالك';
       case 'system_admin':
-        return 'مسؤول نظام';
+        return 'مسؤول النظام';
+      case 'auditor':
+        return 'مراجع';
       case 'manager':
         return 'مدير';
       case 'accountant':
@@ -120,15 +124,17 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// التحقق من كون المستخدم مسؤول نظام
-  bool get isSystemAdmin => role == 'system_admin';
+  /// المالك (ADR-110): كل شيء، ووحده الإعدادات المالية والقفل والاستعادة ومنح الأنواع
+  bool get isOwner => role == 'owner';
 
-  /// التحقق من كون المستخدم مدير أو أعلى
-  bool get isManager => ['system_admin', 'manager'].contains(role);
+  /// من يدير النظام: المالك أو مسؤول النظام التقني (المستخدمون، النسخ، الإعدادات العامة)
+  bool get isSystemAdmin => role == 'owner' || role == 'system_admin';
 
-  /// التحقق من كون المستخدم محاسب أو أعلى
-  bool get isAccountant =>
-      ['system_admin', 'manager', 'accountant'].contains(role);
+  /// المدير أو المالك — مسؤول النظام تقني لا يعتمد ولا يشرف (ADR-110)
+  bool get isManager => ['owner', 'manager'].contains(role);
+
+  /// المحاسب أو أعلى
+  bool get isAccountant => ['owner', 'manager', 'accountant'].contains(role);
 
   Future<void> init() async {
     _loading = true;
@@ -243,14 +249,14 @@ class AuthProvider extends ChangeNotifier {
         var parsedUser = AppUserModel.fromJson(userData);
         final isAdmin = userData['is_admin'] == true;
         if (isAdmin && parsedUser.role.isEmpty) {
-          parsedUser = parsedUser.copyWith(role: 'system_admin');
+          parsedUser = parsedUser.copyWith(role: 'owner');
         }
         final serverRole = (userData['role'] ?? userData['role_code'])
             ?.toString();
         if (serverRole != null && serverRole.isNotEmpty) {
           parsedUser = parsedUser.copyWith(role: serverRole);
         } else if (isAdmin) {
-          parsedUser = parsedUser.copyWith(role: 'system_admin');
+          parsedUser = parsedUser.copyWith(role: 'owner');
         }
 
         _currentUser = parsedUser;
@@ -321,7 +327,7 @@ class AuthProvider extends ChangeNotifier {
           var parsedUser = AppUserModel.fromJson(userData);
           final isAdmin = userData['is_admin'] == true;
           if (isAdmin && parsedUser.role.isEmpty) {
-            parsedUser = parsedUser.copyWith(role: 'system_admin');
+            parsedUser = parsedUser.copyWith(role: 'owner');
           }
           // بعض استجابات السيرفر قد لا تضع role بشكل متسق، فنعطي أولوية للحقول المتاحة.
           final serverRole = (userData['role'] ?? userData['role_code'])
@@ -329,7 +335,7 @@ class AuthProvider extends ChangeNotifier {
           if (serverRole != null && serverRole.isNotEmpty) {
             parsedUser = parsedUser.copyWith(role: serverRole);
           } else if (isAdmin) {
-            parsedUser = parsedUser.copyWith(role: 'system_admin');
+            parsedUser = parsedUser.copyWith(role: 'owner');
           }
 
           _currentUser = parsedUser;

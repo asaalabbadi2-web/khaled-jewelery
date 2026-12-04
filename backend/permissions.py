@@ -8,12 +8,45 @@
 # ==========================================
 
 ROLES = {
-    'system_admin': 'مسؤول نظام',
+    'owner': 'المالك',
+    'system_admin': 'مسؤول النظام',
     'manager': 'مدير',
     'accountant': 'محاسب',
     'storekeeper': 'أمين مخزون',
     'employee': 'بائع',
+    'auditor': 'مراجع',
 }
+
+# A type's standing (ADR-110 law 8): no one grants a type above their own -- the system
+# admin, who manages users, cannot make anyone the owner, themselves included.
+ROLE_RANK = {'owner': 7, 'system_admin': 6, 'manager': 5, 'accountant': 4, 'storekeeper': 3, 'employee': 2,
+             'auditor': 1}
+
+
+def can_grant(actor_role: str, role: str) -> bool:
+    """Whether one of *actor_role* may give a user the type *role* -- never one above their own."""
+    return role in ROLE_RANK and ROLE_RANK.get(actor_role, 0) >= ROLE_RANK[role]
+
+
+def refuse_grant(actor_role: str, actor_permissions, target_old_role: str, target_new_role: str, new_overrides):
+    """ADR-110 law 8, the one place it is said: (error, message) when *actor_role* may not
+    make this change to a user, else None. No one touches a user above their own type, gives
+    a type above it, or grants a permission they do not hold themselves."""
+    if target_old_role and not can_grant(actor_role, target_old_role):
+        return 'grant_above_own', 'لا يعدّل أحدٌ مستخدمًا نوعُه أعلى من نوعه'
+    if target_new_role and not can_grant(actor_role, target_new_role):
+        return 'grant_above_own', 'لا يمنح أحدٌ نوعًا أعلى من نوعه'
+    held = set(effective_permissions(actor_role, actor_permissions))
+    if isinstance(new_overrides, dict):
+        granted = {code for code, on in new_overrides.items() if on}
+    elif isinstance(new_overrides, list):
+        granted = set(new_overrides)
+    else:
+        granted = set()
+    beyond = sorted(granted - held)
+    if beyond:
+        return 'grant_beyond_own', 'لا يمنح أحدٌ صلاحية لا يملكها: ' + '، '.join(beyond)
+    return None
 
 # ==========================================
 # الكتالوج: كل رمز يطلبه مسار موجود هنا (ADR-036، tests/test_permission_catalog.py)
@@ -29,10 +62,12 @@ SYSTEM_PERMISSIONS = {
     'system.settings': 'إعدادات النظام',
     # ADR-103 (the owner, 26 Nov 2026): a level-3 setting -- VAT, the main
     # karat, posting, the safes, the office price -- is changed only by who
-    # holds this. No role holds it: the system admin alone, by the code, and
-    # the system admin alone grants it, never to themselves.
+    # holds this. No role holds it but the owner's (ADR-110), and only the
+    # owner grants it.
     'system.financial_settings': 'الإعدادات المالية والمحاسبية',
-    'system.backup': 'النسخ الاحتياطي والاستعادة',
+    'system.backup': 'النسخ الاحتياطي',
+    # ADR-110 law 7: a restore replaces the whole books -- the owner's alone.
+    'system.restore': 'استعادة نسخة احتياطية',
     'system.logs': 'عرض سجلات النظام',
     'business.setup': 'إعداد وسائل الدفع والفروع والمكاتب وربط الحسابات',
     # MAPPING-UI-1 (the owner, 15 Oct 2026): a role's account decides where every
@@ -194,8 +229,16 @@ ALL_PERMISSIONS = {
 # ==========================================
 
 ROLE_PERMISSIONS = {
-    # 1. مسؤول النظام (المالك) — كل شيء، ووحده: الإعداد والمستخدمون والنسخ الاحتياطي
-    'system_admin': list(ALL_PERMISSIONS.keys()),
+    # 0. المالك (ADR-110، 4 ديسمبر 2026) — كل شيء، ووحده: الإعدادات المالية، إقفال الفترات،
+    #    استعادة النسخة الاحتياطية، ومنح الأنواع؛ ويعتمد ما أنشأه (ADR-036)
+    'owner': list(ALL_PERMISSIONS.keys()),
+
+    # 1. مسؤول النظام (تقني، ADR-110) — المستخدمون حتى نوعه، النسخ الاحتياطي لا الاستعادة،
+    #    الإعدادات العامة وسجلات النظام؛ لا إعدادات مالية ولا قفل ولا مبالغ
+    'system_admin': [
+        'users.view', 'users.create', 'users.edit', 'users.delete', 'users.change_permissions',
+        'system.settings', 'system.backup', 'system.logs', 'audit.view',
+    ],
 
     # 2. المدير — الإشراف والاعتماد: الموافقات والإلغاء وفك الترحيل والبيانات الأساسية
     'manager': [
@@ -273,6 +316,11 @@ ROLE_PERMISSIONS = {
         'print.reports',
     ],
 
+    # 6. المراجع (ADR-110) — قراءة كل شيء وطباعته، ولا كتابة: المحاسب القانوني، الزكاة، الشريك
+    'auditor': sorted(code for code in ALL_PERMISSIONS
+                      if (code.endswith(('.view', '.view_others')) or code.startswith(('reports.', 'print.'))
+                          or code == 'dashboard.admin') and not code.startswith('users.')),
+
     # 5. البائع — نقطة البيع: البيع وشراء الكسر والتحصيل على فواتيره هو
     'employee': [
         'invoices.view', 'invoices.create', 'invoices.edit',   # edit: his own only (invoices.edit_others)
@@ -308,8 +356,8 @@ def has_permission(user_role: str, user_permissions: dict, permission_code: str)
     Returns:
         True إذا كان المستخدم لديه الصلاحية
     """
-    # مسؤول النظام لديه كل الصلاحيات
-    if user_role == 'system_admin':
+    # المالك لديه كل الصلاحيات (ADR-110)؛ مسؤول النظام بقائمته
+    if user_role == 'owner':
         return True
     
     # التحقق من الصلاحيات المخصصة أولاً
@@ -333,7 +381,7 @@ def effective_permissions(role: str, overrides) -> list:
     The one answer the server checks and the app is sent (ADR-036) -- the app
     read the overrides alone and hid from a role what the server allowed it.
     """
-    if role == 'system_admin':
+    if role == 'owner':
         return sorted(ALL_PERMISSIONS)
     held = set(get_role_permissions(role))
     if isinstance(overrides, dict):

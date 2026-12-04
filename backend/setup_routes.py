@@ -72,7 +72,7 @@ def test_db_connection():
 			user = get_current_user()
 			is_admin = bool(getattr(user, 'is_admin', False)) if user else False
 			role = str(getattr(user, 'role', '') or '') if user else ''
-			if not user or (not is_admin and role != 'system_admin'):
+			if not user or (not is_admin and role not in ('owner', 'system_admin')):
 				return jsonify({
 					'success': False,
 					'error': 'forbidden',
@@ -122,7 +122,7 @@ def save_store_settings():
 			user = get_current_user()
 			is_admin = bool(getattr(user, 'is_admin', False)) if user else False
 			role = str(getattr(user, 'role', '') or '') if user else ''
-			if not user or (not is_admin and role != 'system_admin'):
+			if not user or (not is_admin and role not in ('owner', 'system_admin')):
 				return jsonify({
 					'success': False,
 					'error': 'forbidden',
@@ -204,7 +204,7 @@ def write_env_production():
 		current_user = getattr(g, 'current_user', None)
 		is_admin = bool(getattr(current_user, 'is_admin', False))
 		role = str(getattr(current_user, 'role', '') or '')
-		if not is_admin and role != 'system_admin':
+		if not is_admin and role not in ('owner', 'system_admin'):
 			return jsonify({
 				'success': False,
 				'error': 'forbidden',

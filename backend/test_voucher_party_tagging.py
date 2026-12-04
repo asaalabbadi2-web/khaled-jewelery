@@ -10,8 +10,9 @@ def _sign_in_as_system_admin():
     """The route is called directly; since ADR-036 it asks who calls (vouchers.edit / vouchers.approve)."""
     from flask import g
     from models import AppUser
-    g.current_user = AppUser.query.filter_by(role='system_admin').first() or AppUser(
-        username='pytest-admin', role='system_admin', is_active=True, password_hash='x')
+    # the owner holds every permission (ADR-110); the system admin is technical
+    g.current_user = AppUser.query.filter_by(role='owner').first() or AppUser(
+        username='pytest-owner', role='owner', is_active=True, password_hash='x')
 
 def test_voucher_approval_tags_supplier_on_journal_lines():
     with app.app_context():

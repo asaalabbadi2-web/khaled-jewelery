@@ -55,7 +55,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
 
   String _restoreBlockedReason({required bool isSystemAdmin}) {
     if (!isSystemAdmin) {
-      return 'الاستعادة متاحة لمسؤول النظام فقط (Admin).';
+      return 'الاستعادة للمالك وحده: تستبدل الدفاتر كلها (ADR-110).';
     }
     if (_serverIsProduction && !_serverDangerousResetsAllowed) {
       return 'الاستعادة مقفلة على نسخة الإنتاج. فعّل ALLOW_DANGEROUS_RESETS=true على السيرفر أثناء نافذة صيانة.';
@@ -347,10 +347,10 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
     if (_busy) return;
 
     final auth = context.read<AuthProvider>();
-    if (!_canRestore(isSystemAdmin: auth.isSystemAdmin)) {
+    if (!_canRestore(isSystemAdmin: auth.isOwner)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_restoreBlockedReason(isSystemAdmin: auth.isSystemAdmin))),
+        SnackBar(content: Text(_restoreBlockedReason(isSystemAdmin: auth.isOwner))),
       );
       return;
     }
@@ -638,10 +638,10 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
     if (_serverDriveBusy || _busy) return;
 
     final auth = context.read<AuthProvider>();
-    if (!_canRestore(isSystemAdmin: auth.isSystemAdmin)) {
+    if (!_canRestore(isSystemAdmin: auth.isOwner)) {
       if (!mounted) return;
       setState(() {
-        _serverDriveStatus = _restoreBlockedReason(isSystemAdmin: auth.isSystemAdmin);
+        _serverDriveStatus = _restoreBlockedReason(isSystemAdmin: auth.isOwner);
       });
       return;
     }
@@ -701,10 +701,10 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
     if (_driveBusy || _busy) return;
 
     final auth = context.read<AuthProvider>();
-    if (!_canRestore(isSystemAdmin: auth.isSystemAdmin)) {
+    if (!_canRestore(isSystemAdmin: auth.isOwner)) {
       if (!mounted) return;
       setState(() {
-        _driveStatus = _restoreBlockedReason(isSystemAdmin: auth.isSystemAdmin);
+        _driveStatus = _restoreBlockedReason(isSystemAdmin: auth.isOwner);
       });
       return;
     }
@@ -788,7 +788,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
     try {
       settings = context.watch<SettingsProvider>();
       auth = context.watch<AuthProvider>();
-      canRestore = !_restoreSafetyLoading && _restoreSafetyError == null && _canRestore(isSystemAdmin: auth.isSystemAdmin);
+      canRestore = !_restoreSafetyLoading && _restoreSafetyError == null && _canRestore(isSystemAdmin: auth.isOwner);
     } catch (e) {
       // Provider not available; use safe defaults
       debugPrint('Warning: Provider access failed in BackupRestoreScreen: $e');
@@ -937,7 +937,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    _restoreBlockedReason(isSystemAdmin: auth?.isSystemAdmin ?? false),
+                    _restoreBlockedReason(isSystemAdmin: auth?.isOwner ?? false),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),

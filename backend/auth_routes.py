@@ -236,7 +236,7 @@ def smtp_test():
     try:
         actor = g.current_user
         actor_role = _actor_app_user_role(actor)
-        if actor_role != 'system_admin':
+        if actor_role not in USER_ADMINS:
             return _forbidden('غير مصرح', error='forbidden', status=403)
 
         data = request.get_json(silent=True) or {}
@@ -523,12 +523,10 @@ def login():
                 'user_type': 'app_user',
             }), 200
 
-        # 2) fallback: المستخدم القديم User
-        user = User.query.filter_by(username=username).first()
-        if user is None:
-            user = User.query.filter(
-                func.lower(func.trim(User.username)) == username_key
-            ).first()
+        # 2) the legacy users table signs in no more (ADR-110): its admin bypassed every check, so
+        # narrowing the system admin meant nothing while it could. On the 4 Dec 2026 copy no session
+        # and none of 5,425 refresh tokens was ever a legacy one.
+        user = None
 
         if not user or not user.check_password(password):
             _record_login_attempt(username, success=False, failure_reason='invalid_credentials')
@@ -845,7 +843,7 @@ def revoke_session(session_id: int):
 
 
 @auth_bp.route('/auth/password-reset/admin-create', methods=['POST'])
-@require_admin
+@require_permission('users.edit')       # who administers users -- the system admin too (ADR-110)
 def admin_create_password_reset():
     """Admin generates a password reset token for a user/app_user."""
     try:
@@ -1295,7 +1293,7 @@ def disable_2fa():
 
 
 @auth_bp.route('/auth/password-policy', methods=['GET'])
-@require_admin
+@require_permission('users.edit')       # who administers users -- the system admin too (ADR-110)
 def get_password_policy():
     settings = Settings.query.first()
     policy = (settings.to_dict().get('password_policy') if settings else None) or {
@@ -1306,7 +1304,7 @@ def get_password_policy():
 
 
 @auth_bp.route('/auth/password-policy', methods=['PUT'])
-@require_admin
+@require_permission('users.edit')       # who administers users -- the system admin too (ADR-110)
 def update_password_policy():
     data = request.get_json() or {}
     min_length = int(data.get('min_length') or 6)
@@ -1327,7 +1325,7 @@ def update_password_policy():
 
 
 @auth_bp.route('/auth/security-summary', methods=['GET'])
-@require_admin
+@require_permission('audit.view')       # the owner and the system admin (ADR-110)
 def security_summary():
     """Lightweight security KPIs for dashboard."""
     since = _now() - timedelta(hours=24)
@@ -1394,7 +1392,7 @@ def check_setup_status():
                 'default_user': {
                     'username': 'admin',
                     'full_name': 'مدير النظام',
-                    'role': 'system_admin',
+                    'role': 'owner',
                     'is_active': True,
                 },
                 'company_name': (settings.company_name if settings else 'مجوهرات خالد'),
@@ -1522,7 +1520,7 @@ def setup_initial_admin():
         app_user = AppUser(
             username=username,
             full_name=(full_name or 'مدير النظام'),
-            role='system_admin',
+            role='owner',           # the shop's first user is its owner (ADR-110)
             is_active=True,
         )
         app_user.set_password(password)
@@ -2356,12 +2354,9 @@ def get_user_permissions_legacy(user_id):
 # 👥 AppUser Management
 # ==========================================
 
-_APPUSER_ROLE_ORDER = {
-    'employee': 1,
-    'accountant': 2,
-    'manager': 3,
-    'system_admin': 4,
-}
+# Who administers users: the owner and the system admin (ADR-110); what each may give, by type,
+# is permissions.can_grant / refuse_grant (law 8) -- no one above their own type.
+USER_ADMINS = ('owner', 'system_admin')
 
 
 def _normalize_app_user_role(role: Optional[str]) -> str:
@@ -2370,32 +2365,37 @@ def _normalize_app_user_role(role: Optional[str]) -> str:
         return 'employee'
     if raw in ('admin', 'system_admin', 'system-admin', 'systemadmin', 'sysadmin'):
         return 'system_admin'
-    if raw in ('manager', 'accountant'):
+    if raw in ('owner', 'manager', 'accountant', 'storekeeper', 'auditor'):
         return raw
     # safest default
     return 'employee'
 
 
 def _actor_app_user_role(actor) -> str:
-    """Return normalized role for current actor (supports legacy User)."""
+    """Return normalized role for current actor (the legacy admin, which signs in no more, as the owner)."""
     if isinstance(actor, AppUser):
         return _normalize_app_user_role(getattr(actor, 'role', None))
     if isinstance(actor, User):
-        return 'system_admin' if bool(getattr(actor, 'is_admin', False)) else 'employee'
+        return 'owner' if bool(getattr(actor, 'is_admin', False)) else 'employee'
     return 'employee'
 
 
-def _has_any_system_admin() -> bool:
-    return AppUser.query.filter_by(role='system_admin').count() > 0
-
-
 def _can_create_role(actor_role: str, requested_role: str) -> bool:
-    """Strict rule: system_admin can create any; manager can create employee only."""
-    if actor_role == 'system_admin':
-        return True
+    """Who administers users gives a type up to their own (ADR-110 law 8); a manager, a seller only."""
+    from permissions import can_grant
+    if actor_role in USER_ADMINS:
+        return can_grant(actor_role, requested_role)
     if actor_role == 'manager':
         return requested_role == 'employee'
     return False
+
+
+def _refuse_grant(actor, target_old_role, target_new_role, overrides):
+    """ADR-110 law 8 as a response, or None."""
+    from permissions import refuse_grant
+    refused = refuse_grant(_actor_app_user_role(actor), getattr(actor, 'permissions', None),
+                           target_old_role, target_new_role, overrides)
+    return _forbidden(refused[1], error=refused[0]) if refused else None
 
 
 def _forbidden(message: str, error: str = 'forbidden', status: int = 403):
@@ -2409,7 +2409,7 @@ def get_app_users():
     Query params:
     - search: username/full_name/email/phone
     - is_active: true/false
-    - role: system_admin/manager/accountant/employee
+    - role: owner/system_admin/manager/accountant/storekeeper/employee/auditor
     """
     try:
         search = (request.args.get('search') or '').strip()
@@ -2483,7 +2483,7 @@ def get_app_user_by_employee(employee_id):
         actor_role = _actor_app_user_role(actor)
 
         # Allow managers/system admins (and legacy admins) to inspect linkage.
-        if actor_role not in ('system_admin', 'manager'):
+        if actor_role not in (*USER_ADMINS, 'manager'):
             return _forbidden('غير مصرح', error='forbidden', status=403)
 
         app_user = AppUser.query.filter_by(employee_id=employee_id).first()
@@ -2552,16 +2552,16 @@ def create_app_user_from_employee():
             }), 409
 
         # قواعد إنشاء الحسابات حسب الدور
-        if role == 'system_admin':
-            if _has_any_system_admin() and actor_role != 'system_admin':
-                return _forbidden('إنشاء مسؤول نظام متاح لمسؤول النظام فقط')
         if not _can_create_role(actor_role, role):
             return _forbidden('غير مصرح بإنشاء هذا الدور')
-        if permissions is not None and actor_role != 'system_admin':
-            return _forbidden('تعديل الصلاحيات متاح لمسؤول النظام فقط')
+        if permissions is not None and actor_role not in USER_ADMINS:
+            return _forbidden('تعديل الصلاحيات متاح لمن يدير المستخدمين فقط')
+        refused = _refuse_grant(actor, None, role, permissions)
+        if refused:
+            return refused
         
         # إنشاء المستخدم
-        if permissions is None and role == 'manager' and actor_role == 'system_admin':
+        if permissions is None and role == 'manager' and actor_role in USER_ADMINS:
             permissions = {
                 'bonus.calculate': True,
                 'bonus.approve': True,
@@ -2631,16 +2631,15 @@ def create_app_user():
         is_active = data.get('is_active', True)
 
         # قواعد إنشاء الحسابات حسب الدور
-        if role == 'system_admin':
-            # إنشاء أول مسؤول نظام مسموح فقط عند عدم وجود أي system_admin، أو بواسطة system_admin قائم.
-            if _has_any_system_admin() and actor_role != 'system_admin':
-                return _forbidden('إنشاء مسؤول نظام متاح لمسؤول النظام فقط')
         if not _can_create_role(actor_role, role):
             return _forbidden('غير مصرح بإنشاء هذا الدور')
-        if permissions is not None and actor_role != 'system_admin':
-            return _forbidden('تعديل الصلاحيات متاح لمسؤول النظام فقط')
+        if permissions is not None and actor_role not in USER_ADMINS:
+            return _forbidden('تعديل الصلاحيات متاح لمن يدير المستخدمين فقط')
+        refused = _refuse_grant(actor, None, role, permissions)
+        if refused:
+            return refused
 
-        if permissions is None and role == 'manager' and actor_role == 'system_admin':
+        if permissions is None and role == 'manager' and actor_role in USER_ADMINS:
             permissions = {
                 'bonus.calculate': True,
                 'bonus.approve': True,
@@ -2736,18 +2735,12 @@ def toggle_app_user_active(app_user_id):
                 'message': 'لا يمكنك تعطيل حسابك الخاص'
             }), 400
 
-        # تحديد دور المنفذ (يدعم User legacy عبر is_admin)
-        actor_role = None
-        if isinstance(actor, AppUser):
-            actor_role = getattr(actor, 'role', None) or 'employee'
-        elif isinstance(actor, User):
-            actor_role = 'system_admin' if bool(getattr(actor, 'is_admin', False)) else 'employee'
-        else:
-            actor_role = 'employee'
+        actor_role = _actor_app_user_role(actor)
 
-        # قواعد الصلاحيات المطلوبة: المدير يعطل الموظف فقط
-        if actor_role == 'system_admin':
-            allowed = True
+        # قواعد الصلاحيات المطلوبة: من يدير المستخدمين حتى نوعه (ADR-110 ق8)، والمدير يعطل الموظف فقط
+        if actor_role in USER_ADMINS:
+            from permissions import can_grant
+            allowed = can_grant(actor_role, _normalize_app_user_role(app_user.role))
         elif actor_role == 'manager':
             allowed = (app_user.role == 'employee')
         else:
@@ -2760,14 +2753,14 @@ def toggle_app_user_active(app_user_id):
                 'message': 'غير مصرح بتعطيل/تفعيل هذا المستخدم'
             }), 403
 
-        # منع تعطيل آخر مسؤول نظام فعّال
-        if app_user.role == 'system_admin' and bool(app_user.is_active):
-            active_admins = AppUser.query.filter_by(role='system_admin', is_active=True).count()
-            if active_admins <= 1:
+        # منع تعطيل آخر مالك فعّال (ADR-110)
+        if app_user.role == 'owner' and bool(app_user.is_active):
+            active_owners = AppUser.query.filter_by(role='owner', is_active=True).count()
+            if active_owners <= 1:
                 return jsonify({
                     'success': False,
                     'error': 'last_admin_protection',
-                    'message': 'لا يمكن تعطيل آخر مسؤول نظام فعّال'
+                    'message': 'لا يمكن تعطيل آخر مالك فعّال'
                 }), 400
 
         app_user.is_active = not bool(app_user.is_active)
@@ -2853,25 +2846,30 @@ def update_app_user(app_user_id):
         # المدير يعدّل الموظف فقط
         if actor_role == 'manager' and target_role != 'employee':
             return _forbidden('غير مصرح بتعديل هذا المستخدم')
+        # ADR-110 law 8: who administers users touches one up to their own type, gives a type up to it,
+        # and grants no permission they do not hold
+        if actor_role in USER_ADMINS:
+            new_role = _normalize_app_user_role(data.get('role')) if 'role' in data else None
+            refused = _refuse_grant(actor, target_role, new_role if new_role != target_role else None,
+                                    data.get('permissions') if 'permissions' in data else None)
+            if refused:
+                return refused
 
-        # منع تعديل الدور إلا لمسؤول النظام
+        # منع تعديل الدور إلا لمن يدير المستخدمين
         if 'role' in data:
             new_role = _normalize_app_user_role(data.get('role'))
-            if new_role != target_role and actor_role != 'system_admin':
-                return _forbidden('تغيير الدور متاح لمسؤول النظام فقط')
-            # منع ترقية إلى system_admin إلا لمسؤول النظام (وبعد وجود مسؤول نظام)
-            if new_role == 'system_admin' and actor_role != 'system_admin':
-                return _forbidden('إنشاء/تعيين مسؤول نظام متاح لمسؤول النظام فقط')
+            if new_role != target_role and actor_role not in USER_ADMINS:
+                return _forbidden('تغيير الدور متاح لمن يدير المستخدمين فقط')
             data['role'] = new_role
 
-        # منع تعديل الصلاحيات إلا لمسؤول النظام
-        if 'permissions' in data and actor_role != 'system_admin':
-            return _forbidden('تعديل الصلاحيات متاح لمسؤول النظام فقط')
+        # منع تعديل الصلاحيات إلا لمن يدير المستخدمين
+        if 'permissions' in data and actor_role not in USER_ADMINS:
+            return _forbidden('تعديل الصلاحيات متاح لمن يدير المستخدمين فقط')
 
-        # منع تعديل is_active من هذا المسار إلا لمسؤول النظام (واحمِ آخر مسؤول نظام)
-        if 'is_active' in data and actor_role != 'system_admin':
-            return _forbidden('تغيير حالة التفعيل متاح لمسؤول النظام فقط')
-        if 'is_active' in data and actor_role == 'system_admin':
+        # منع تعديل is_active من هذا المسار إلا لمن يدير المستخدمين (واحمِ آخر مالك)
+        if 'is_active' in data and actor_role not in USER_ADMINS:
+            return _forbidden('تغيير حالة التفعيل متاح لمن يدير المستخدمين فقط')
+        if 'is_active' in data and actor_role in USER_ADMINS:
             desired_active = bool(data.get('is_active'))
             # منع تعطيل النفس (AppUser فقط)
             if isinstance(actor, AppUser) and actor.id == app_user_id and not desired_active:
@@ -2880,13 +2878,13 @@ def update_app_user(app_user_id):
                     'error': 'self_action_not_allowed',
                     'message': 'لا يمكنك تعطيل حسابك الخاص'
                 }), 400
-            if target_role == 'system_admin' and bool(app_user.is_active) and not desired_active:
-                active_admins = AppUser.query.filter_by(role='system_admin', is_active=True).count()
-                if active_admins <= 1:
+            if target_role == 'owner' and bool(app_user.is_active) and not desired_active:
+                active_owners = AppUser.query.filter_by(role='owner', is_active=True).count()
+                if active_owners <= 1:
                     return jsonify({
                         'success': False,
                         'error': 'last_admin_protection',
-                        'message': 'لا يمكن تعطيل آخر مسؤول نظام فعّال'
+                        'message': 'لا يمكن تعطيل آخر مالك فعّال'
                     }), 400
 
         # دعم ربط/فك ربط المستخدم بموظف
@@ -2966,14 +2964,14 @@ def delete_app_user(app_user_id):
                 'message': 'لا يمكنك حذف حسابك الخاص'
             }), 400
 
-        # Prevent deleting the last active system admin
-        if app_user.role == 'system_admin' and bool(app_user.is_active):
-            active_admins = AppUser.query.filter_by(role='system_admin', is_active=True).count()
-            if active_admins <= 1:
+        # Prevent deleting the last active owner (ADR-110)
+        if app_user.role == 'owner' and bool(app_user.is_active):
+            active_owners = AppUser.query.filter_by(role='owner', is_active=True).count()
+            if active_owners <= 1:
                 return jsonify({
                     'success': False,
                     'error': 'last_admin_protection',
-                    'message': 'لا يمكن حذف آخر مسؤول نظام فعّال'
+                    'message': 'لا يمكن حذف آخر مالك فعّال'
                 }), 400
 
         # Policy: إذا كان للمستخدم عمليات (من خلال الموظف المرتبط)، لا يتم حذفه بل يُلغى تفعيله.

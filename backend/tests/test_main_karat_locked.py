@@ -33,7 +33,7 @@ def fenced(app, db_fence, vat_mapped):
 
 @pytest.fixture
 def admin():
-    u = AppUser(username=f'admin-{uuid.uuid4().hex[:6]}', role='system_admin', is_active=True, password_hash='x')
+    u = AppUser(username=f'admin-{uuid.uuid4().hex[:6]}', role='owner', is_active=True, password_hash='x')
     db.session.add(u)
     db.session.flush()
     return u

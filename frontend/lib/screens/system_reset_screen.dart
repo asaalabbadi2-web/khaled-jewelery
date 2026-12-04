@@ -815,7 +815,7 @@ class _SystemResetScreenState extends State<SystemResetScreen> {
                     ),
                   ),
 
-                  if (auth.isSystemAdmin)
+                  if (auth.isOwner)
                     _buildResetCard(
                       title: 'المستوى 1: تصفير الأرصدة فقط',
                       description:
@@ -893,7 +893,7 @@ class _SystemResetScreenState extends State<SystemResetScreen> {
                     ),
                   ),
 
-                  if (auth.isSystemAdmin)
+                  if (auth.isOwner)
                     _buildResetCard(
                       title: 'المستوى 5: Factory Reset (بيانات)',
                       description:
@@ -914,7 +914,7 @@ class _SystemResetScreenState extends State<SystemResetScreen> {
                       ),
                     ),
 
-                  if (auth.isSystemAdmin)
+                  if (auth.isOwner)
                     _buildResetCard(
                       title: 'المستوى 6: Full System Wipe',
                       description:
