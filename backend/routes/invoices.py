@@ -6773,24 +6773,16 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
             party_account = cash_account
 
         # معرف حساب العميل/الطرف المستخدم في القيود اللاحقة (مثل القيود الوزنية)
+        # The party's own weight twin, or its own account if it is a weight one --
+        # never the cash root's twin: no gold is written on cash (ADR-110 §1,
+        # ADR-091). That fallback was never reached (71100 had no line in 2026).
         customer_account_id = None
-        # توأم مجموعة النقدية المربوط (71100 على الإنتاج) — بالربط لا بالرقم (CHART-002)
-        from accounting.chart_tree import CASH_ROOT, role_account_id, twin_id
-        default_memo_cash_account_id = twin_id(role_account_id(CASH_ROOT))
-
         memo_party_account = None
         if party_account and party_account.memo_account_id:
             memo_party_account = Account.query.get(party_account.memo_account_id)
-            if not memo_party_account:
-                print(
-                    f"⚠️ Linked memo account {party_account.memo_account_id} for account {party_account.account_number} not found. "
-                    "Falling back to default memo cash account."
-                )
 
         if memo_party_account:
             customer_account_id = memo_party_account.id
-        elif default_memo_cash_account_id:
-            customer_account_id = default_memo_cash_account_id
         elif party_account and party_account.tracks_weight:
             customer_account_id = party_account.id
 
@@ -6977,7 +6969,6 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
             _je_party = (
                 party_account
                 or (Account.query.get(customer_account_id) if customer_account_id else None)
-                or (Account.query.get(default_memo_cash_account_id) if default_memo_cash_account_id else None)
             )
             _ar_cash_for_je = round(total_cash, 2)
 

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 DEFAULT = 'افتراضي'
 CASH, WEIGHT = 'cash', 'weight'
+ROOT, PARENT, POSTED = 'root', 'parent', 'posted'   # a role's placement (ADR-110 law 1)
 
 # The screen's groups, in order.
 GROUPS = (
@@ -49,6 +50,10 @@ class Role:
     needs_twin: bool = False
     retired: bool = False
     operations: tuple = ()      # beyond the default, where an override is meaningful
+    # Where its account sits (ADR-110 law 1): a ROOT the code reads with all under
+    # it, a PARENT a party's account is made under -- both on groups -- or POSTED,
+    # a line is written on it, so it is a leaf.
+    placement: str = 'posted'
 
 
 def _r(key, label, group, purpose, **kw):
@@ -63,7 +68,7 @@ ROLES: dict[str, Role] = dict((
     _r('cash', 'النقدية (الصندوق الافتراضي)', G_CASH,
        'الصندوق الذي يُقيَّد عليه النقد حين لا تُحدَّد خزينة في الفاتورة.', operations=TRADE_OPS),
     _r('cash_root', 'مجموعة النقدية', G_CASH,
-       'أبو حسابات النقدية؛ توأمه الوزني جانبُ النقدية الوزني في القيود.', needs_twin=True),
+       'أبو حسابات النقدية؛ لا ذهب في النقدية، فلا توأم (ADR-110 §1، ADR-091).', placement=ROOT),
     _r('vat_payable', 'ضريبة المخرجات (المستحقة)', G_CASH,
        'ضريبة القيمة المضافة على المبيعات.', operations=TRADE_OPS),
     _r('vat_receivable', 'ضريبة المدخلات (المدفوعة)', G_CASH,
@@ -75,11 +80,11 @@ ROLES: dict[str, Role] = dict((
     _r('vat_settlement', 'صافي الضريبة المستحقة للهيئة', G_CASH,
        'يُقفل فيه الإقرار الضريبي؛ يُنشأ مرة تحت أبيه إن لم يُربط.'),
     _r('vat_settlement_parent', 'أبو صافي الضريبة المستحقة', G_CASH,
-       'المجموعة التي يُنشأ تحتها حساب صافي الضريبة إن لم يُربط.'),
+       'المجموعة التي يُنشأ تحتها حساب صافي الضريبة إن لم يُربط.', placement=PARENT),
     _r('vat_non_recoverable', 'ضريبة القيمة المضافة غير القابلة للاسترداد', G_CASH,
        'مصروف للضريبة التي لا تُسترد؛ يُنشأ مرة تحت أبيه إن لم يُربط.'),
     _r('vat_non_recoverable_parent', 'أبو الضريبة غير المستردة', G_CASH,
-       'المجموعة التي يُنشأ تحتها حساب الضريبة غير المستردة.'),
+       'المجموعة التي يُنشأ تحتها حساب الضريبة غير المستردة.', placement=PARENT),
     # ── المبيعات والمشتريات ──
     _r('revenue', 'الإيرادات (افتراضي المبيعات)', G_TRADE,
        'إيراد البيع حين لا يُميَّز الجديد من الكسر.', operations=TRADE_OPS),
@@ -96,9 +101,9 @@ ROLES: dict[str, Role] = dict((
        'ثمن الكسر المشترى من عميل أو بتسوية مكتب تسكير.', operations=TRADE_OPS),
     _r('purchase_returns', 'مردودات المشتريات', G_TRADE, 'يُقيَّد عليه مرتجع الشراء.', operations=TRADE_OPS),
     _r('customers', 'العملاء (حساب تجميعي)', G_TRADE,
-       'حساب العملاء في المرتجعات، وفي سند عميل لا حساب له («سندات»).', operations=(*TRADE_OPS, 'سندات')),
+       'حساب العملاء التجميعي: سند عميل لا حساب له («سندات»)؛ لا يقيّد عليه مرتجع (ADR-110 §7).', operations=(*TRADE_OPS, 'سندات'), placement=PARENT),
     _r('suppliers', 'الموردون (حساب تجميعي)', G_TRADE,
-       'حساب الموردين في الشراء، وفي سند مورد لا حساب له («سندات»).', operations=(*TRADE_OPS, 'سندات')),
+       'حساب الموردين في الشراء، وفي سند مورد لا حساب له («سندات»).', operations=(*TRADE_OPS, 'سندات'), placement=PARENT),
     _r('manufacturing_wage', 'مصروف أجور المصنعية', G_TRADE,
        'تصير الأجور مصروفًا: عند البيع إن رُسملت، وعند الشراء إن لم تُرسمل.', operations=TRADE_OPS),
     _r('manufacturing_wage_inventory', 'مخزون أجور المصنعية', G_TRADE,
@@ -113,6 +118,9 @@ ROLES: dict[str, Role] = dict((
        'تكلفة الكسر المباع بمتوسط مخزن الكسر (ADR-042)؛ هامشه منفصل عن هامش المشغول، تحت تكلفة المبيعات.'),
     _r('gold_with_parties', 'ذهب لدى الأطراف (قيمة)', G_GOLD,
        'قيمة الذهب الذي عند الأطراف — سُلف وسحبيات بالذهب (ADR-042، القرار 7): يخرج بمتوسط المخزن، ويعود بقيمته التي خرج بها. أصل.'),
+    _r('office_gold_deposit_parent', 'أبو ذهب الودائع لدى المكاتب', G_GOLD,
+       'تُنشأ تحته وديعة كل مكتب — ذهبنا لديه كما مالنا في البنك (ADR-052)؛ وزني وحده، من المخزون.',
+       kind=WEIGHT, placement=PARENT),
     _r('gold_exchange_difference', 'فروق تكلفة تبادل الذهب', G_GOLD,
        'فرق ثمن الذهب المشترى عن متوسط النقص الذي يغطيه (ADR-042)؛ تحت تكلفة المبيعات.'),
     _r('gold_cost_of_sales_weight', 'تكلفة مبيعات الذهب (وزني)', G_GOLD,
@@ -153,22 +161,22 @@ ROLES: dict[str, Role] = dict((
        'صفرٌ دائمًا بمعادل العيار الرئيسي (ADR-083 ت3-2د).', kind=WEIGHT, operations=('تسوية_مورد',)),
     # ── الأطراف ──
     _r('customer_accounts_parent', 'أبو حسابات العملاء', G_PARTY,
-       'يُنشأ تحته حساب العميل الجديد بلا فئة؛ تحت توأمه توأمُ العميل.', needs_twin=True),
+       'يُنشأ تحته حساب العميل الجديد بلا فئة؛ تحت توأمه توأمُ العميل.', needs_twin=True, placement=PARENT),
     _r('supplier_accounts_parent', 'أبو حسابات الموردين', G_PARTY,
-       'يُنشأ تحته حساب المورد الجديد بلا فئة؛ تحت توأمه توأمُ المورد.', needs_twin=True),
+       'يُنشأ تحته حساب المورد الجديد بلا فئة؛ تحت توأمه توأمُ المورد.', needs_twin=True, placement=PARENT),
     _r('office_accounts_parent', 'أبو حسابات مكاتب التسكير', G_PARTY,
-       'يُنشأ تحته حساب المكتب الجديد؛ تحت توأمه توأمُ المكتب.', needs_twin=True),
+       'يُنشأ تحته حساب المكتب الجديد؛ تحت توأمه توأمُ المكتب.', needs_twin=True, placement=PARENT),
     _r('opening_balance_equity', 'حقوق ملكية الأرصدة الافتتاحية', G_PARTY,
        'مقابل الرصيد الافتتاحي للمورد؛ توأمه مقابل رصيده الذهبي.', needs_twin=True),
     # ── الموظفون ──
-    _r('employee_personal_parent', 'أبو حسابات الموظفين الشخصية', G_EMP, 'يُنشأ تحته حساب الموظف الشخصي.'),
-    _r('employee_salary_payable_parent', 'أبو ذمم رواتب الموظفين', G_EMP, 'يُنشأ تحته حساب رواتب كل موظف.'),
-    _r('employee_commission_payable_parent', 'أبو ذمم عمولات الموظفين', G_EMP, 'يُنشأ تحته حساب عمولات كل موظف.'),
-    _r('employee_eos_payable_parent', 'أبو ذمم نهاية الخدمة', G_EMP, 'يُنشأ تحته حساب نهاية خدمة كل موظف.'),
-    _r('employee_bonus_payable_parent', 'أبو مكافآت الموظفين المستحقة', G_EMP, 'يُنشأ تحته حساب مكافآت كل موظف.'),
+    _r('employee_personal_parent', 'أبو حسابات الموظفين الشخصية', G_EMP, 'يُنشأ تحته حساب الموظف الشخصي.', placement=PARENT),
+    _r('employee_salary_payable_parent', 'أبو ذمم رواتب الموظفين', G_EMP, 'يُنشأ تحته حساب رواتب كل موظف.', placement=PARENT),
+    _r('employee_commission_payable_parent', 'أبو ذمم عمولات الموظفين', G_EMP, 'يُنشأ تحته حساب عمولات كل موظف.', placement=PARENT),
+    _r('employee_eos_payable_parent', 'أبو ذمم نهاية الخدمة', G_EMP, 'يُنشأ تحته حساب نهاية خدمة كل موظف.', placement=PARENT),
+    _r('employee_bonus_payable_parent', 'أبو مكافآت الموظفين المستحقة', G_EMP, 'يُنشأ تحته حساب مكافآت كل موظف.', placement=PARENT),
     _r('employee_gold_custody_parent', 'أبو عهدة الذهب للموظفين', G_EMP,
-       'تُنشأ تحته عهدة الذهب لكل موظف.', kind=WEIGHT),
-    _r('employee_cash_custody_parent', 'أبو العهدة النقدية للموظفين', G_EMP, 'تُنشأ تحته العهدة النقدية لكل موظف.'),
+       'تُنشأ تحته عهدة الذهب لكل موظف.', kind=WEIGHT, placement=PARENT),
+    _r('employee_cash_custody_parent', 'أبو العهدة النقدية للموظفين', G_EMP, 'تُنشأ تحته العهدة النقدية لكل موظف.', placement=PARENT),
     _r('salary_expense', 'مصروف الرواتب', G_EMP, 'يُقيَّد عليه استحقاق الرواتب.'),
     _r('bonus_expense', 'مصروف المكافآت', G_EMP, 'يُقيَّد عليه اعتماد المكافآت.'),
     # PAYROLL-3: the run's accrual at the gross, a credit for each deduction.
@@ -186,25 +194,25 @@ ROLES: dict[str, Role] = dict((
        'التزام: ما استُحق من مصروف فترة ولم يُدفع، يُسدَّد بسنداته.'),
     # ── مجموعات الشجرة (للتقارير) ──
     _r('assets_root', 'مجموعة الأصول', G_TREE, 'تقرأ التقارير فرعها؛ وفرعُ توأمها حساباتُ الأطراف الوزنية.',
-       needs_twin=True),
-    _r('liabilities_root', 'مجموعة الخصوم', G_TREE, 'تقرأ التقارير فرعها وفرع توأمها.', needs_twin=True),
-    _r('equity_root', 'مجموعة حقوق الملكية', G_TREE, 'تقرأ التقارير فرعها وفرع توأمها.', needs_twin=True),
+       needs_twin=True, placement=ROOT),
+    _r('liabilities_root', 'مجموعة الخصوم', G_TREE, 'تقرأ التقارير فرعها وفرع توأمها.', needs_twin=True, placement=ROOT),
+    _r('equity_root', 'مجموعة حقوق الملكية', G_TREE, 'تقرأ التقارير فرعها وفرع توأمها.', needs_twin=True, placement=ROOT),
     _r('revenue_root', 'مجموعة الإيرادات', G_TREE, 'قائمة الدخل وربح الجرام تقرأ فرعها وفرع توأمها.',
-       needs_twin=True),
+       needs_twin=True, placement=ROOT),
     _r('expenses_root', 'مجموعة المصروفات', G_TREE, 'قائمة الدخل وربح الجرام تقرأ فرعها وفرع توأمها.',
-       needs_twin=True),
-    _r('operating_revenue_root', 'مجموعة إيرادات النشاط', G_TREE, 'يقرأ ربح الجرام توأمها.', needs_twin=True),
+       needs_twin=True, placement=ROOT),
+    _r('operating_revenue_root', 'مجموعة إيرادات النشاط', G_TREE, 'يقرأ ربح الجرام توأمها.', needs_twin=True, placement=ROOT),
     _r('cost_of_sales_root', 'مجموعة تكلفة المبيعات', G_TREE, 'إجمالي الربح في قائمة الدخل يطرح فرعها.',
-       needs_twin=True),
+       needs_twin=True, placement=ROOT),
     _r('operating_expenses_root', 'مجموعة المصاريف التشغيلية', G_TREE,
-       'تكلفة الذهب تقرأ توأمها مصروفًا وزنيًّا.', needs_twin=True),
-    _r('gold_inventory_root', 'مجموعة المخزون', G_TREE, 'مطابقة المخزون والتحليلات تقرأ فرعها.'),
+       'تكلفة الذهب تقرأ توأمها مصروفًا وزنيًّا.', needs_twin=True, placement=ROOT),
+    _r('gold_inventory_root', 'مجموعة المخزون', G_TREE, 'مطابقة المخزون والتحليلات تقرأ فرعها.', placement=ROOT),
     _r('worked_gold_suppliers_root', 'مجموعة موردي الذهب المشغول', G_TREE, 'تكلفة الذهب تقرأ توأمها مجمّعَ كسر.',
-       needs_twin=True),
+       needs_twin=True, placement=ROOT),
     _r('valuation_equity', 'فروقات تقييم الذهب', G_TREE, 'يُقفل فيه انتقال تكلفة الذهب إلى المتوسط.'),
-    _r('supplier_payables_root', 'مجموعة الموردين (الذمم)', G_TREE, 'رصيد المورد يقرأ ما تحتها.'),
+    _r('supplier_payables_root', 'مجموعة الموردين (الذمم)', G_TREE, 'رصيد المورد يقرأ ما تحتها.', placement=ROOT),
     _r('customer_receivables_root', 'مجموعة العملاء (الذمم)', G_TREE, 'رصيد العميل يقرأ ما تحتها؛ وتوأمها للتكلفة.',
-       needs_twin=True),
+       needs_twin=True, placement=ROOT),
     # ── غير مستعمل ──
     *(_r(f'weight_profile_{k}', label, G_OLD,
          'لم يعد يطلبه الكود: أُزيل تنفيذ التسكير (ADR-048)؛ المصروف الموسوم يُغلق بسنده.', retired=True, needs_twin=True)
