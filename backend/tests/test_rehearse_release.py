@@ -136,3 +136,14 @@ def test_session_activity_is_refreshed_fresh_for_any_clock():
     import inspect
     import tools.rehearse_release as rr
     assert "greatest(localtimestamp, timezone('utc', now()))" in inspect.getsource(rr._refresh_sessions)
+
+
+def test_a_documented_rollback_that_fails_to_downgrade_is_red():
+    """ADR-110 (4 Dec 2026): the release makes «saleh» an owner, a type the old code does not know --
+    rolled back unmigrated, he is refused on 179 routes. Its rollback is documented as a downgrade
+    first, and --rollback-downgrade rehearses exactly that; a downgrade that fails is its own reason."""
+    from tools.rehearse_release import verdict
+    clean = {'differential': {'status': []}, 'rollback': {'status': []}}
+    assert verdict({**clean, 'rollback_downgrade': {'revision': 'r1', 'returncode': 0}}) == []
+    red = verdict({**clean, 'rollback_downgrade': {'revision': 'r1', 'returncode': 1}})
+    assert red == ['rollback downgrade to r1 failed']

@@ -48,11 +48,17 @@ class Matrix:
 
     # ── setup ────────────────────────────────────────────────────────────
     def _login(self):
-        from models import User, db
-        user = User.query.filter_by(username='scenario_matrix').first()
+        """An app_user of the version's top type: the owner where the version knows it (ADR-110),
+        else the system admin -- each holds every permission in its own version. The legacy users
+        table signs in no more since ADR-110, so the matrix no longer uses it."""
+        import permissions
+        from models import AppUser, db
+        role = 'owner' if 'owner' in getattr(permissions, 'ROLE_PERMISSIONS', {}) else 'system_admin'
+        user = AppUser.query.filter_by(username='scenario_matrix').first()
         if user is None:
-            user = User(username='scenario_matrix', full_name='مصفوفة السيناريوهات', is_admin=True, is_active=True)
+            user = AppUser(username='scenario_matrix', full_name='مصفوفة السيناريوهات', is_active=True)
             db.session.add(user)
+        user.role = role
         user.set_password('Scenario-2026!')
         db.session.commit()
         resp = self.app.test_client().post('/api/auth/login', json={'username': 'scenario_matrix',
@@ -60,7 +66,7 @@ class Matrix:
         body = resp.get_json() or {}
         token = body.get('token') or body.get('access_token') or (body.get('data') or {}).get('token')
         if not token:
-            raise SystemExit(f'login failed: {resp.status_code} {resp.get_data(as_text=True)[:200]}')
+            raise SystemExit(f'login failed ({role}): {resp.status_code} {resp.get_data(as_text=True)[:200]}')
         return {'Authorization': f'Bearer {token}'}
 
     # ── recording ────────────────────────────────────────────────────────
@@ -135,7 +141,15 @@ class Matrix:
         settlement_pm = (PaymentMethod.query.filter(PaymentMethod.is_active.is_(True),
                                                     PaymentMethod.commission_rate > 0)
                          .order_by(PaymentMethod.id).first())
+        from models import Category
+        # a sale's worked line names its category (SALE-LINE-001): the first active, not scrap, 21k
+        # category sold by weight on the copy -- the same row on both copies, and a version before the
+        # law posts it as it did
+        sale_category = (Category.query.filter(Category.karat.in_(('21', '21.0')), Category.is_active.is_(True),
+                                               Category.is_scrap.is_(False), Category.tracking == 'weight')
+                         .order_by(Category.id).first())
         return {'customer': Customer.query.order_by(Customer.id).first(), 'named_customer': named,
+                'sale_category': sale_category,
                 'settlement_pm': settlement_pm,
                 'supplier': Supplier.query.filter(Supplier.account_id.isnot(None)).order_by(Supplier.id).first(),
                 'cash_pm': cash_pm, 'card_pm': card_pm, 'holder': holder,
@@ -150,7 +164,8 @@ class Matrix:
                 'total_weight': 2.0, 'total_tax': 0.0, 'total_cost': 0.0, 'amount_paid': paid,
                 'payments': payments or [],
                 'items': [{'name': 'سلسال مصفوفة', 'karat': 21, 'weight': 2.0, 'price': price, 'net': price,
-                           'quantity': 1, 'wage': 10.0, 'selling_price': price, 'discount_amount': 0.0}]}
+                           'quantity': 1, 'wage': 10.0, 'selling_price': price, 'discount_amount': 0.0,
+                           'category_id': w['sale_category'].id if w.get('sale_category') else None}]}
 
     @staticmethod
     def scrap_purchase(w, *, gold_type='scrap', price=100.0):

@@ -9,7 +9,7 @@ Each command writes its result as JSON to --out and exits non-zero if it could
 not run. Nothing in the application imports this file.
 
     python tools/rehearse_probe.py boot      --out r.json
-    python tools/rehearse_probe.py sweep     --out r.json [--role manager] [--exclude REGEX]
+    python tools/rehearse_probe.py sweep     --out r.json [--role manager | --user NAME] [--exclude REGEX]
     python tools/rehearse_probe.py anonymous --out r.json
     python tools/rehearse_probe.py jobs      --out r.json --names safebox_reconciliation,books_invariants
 """
@@ -87,8 +87,14 @@ def cmd_sweep(args) -> dict:
     phases['import'] = round(time.monotonic() - t0, 1)
 
     with app.app_context():
-        user = AppUser.query.filter_by(role=args.role, is_active=True).first() if args.role != 'admin' else None
-        who = f'app_user:{args.role}'
+        if args.user:   # the same person before and after a release that changes their type
+            user = AppUser.query.filter_by(username=args.user, is_active=True).first()
+            if user is None:
+                raise SystemExit(f'no active app_user {args.user!r}')
+            who = f'app_user:{args.user} ({user.role})'
+        else:
+            user = AppUser.query.filter_by(role=args.role, is_active=True).first() if args.role != 'admin' else None
+            who = f'app_user:{args.role}'
         if user is None:
             user = User.query.filter_by(is_admin=True, is_active=True).first()
             who = 'users:admin'
@@ -163,6 +169,7 @@ def main(argv=None) -> int:
     parser.add_argument('command', choices=['boot', 'sweep', 'anonymous', 'jobs'])
     parser.add_argument('--out', required=True)
     parser.add_argument('--role', default='manager')
+    parser.add_argument('--user', default='', help='sign in as this username (overrides --role)')
     parser.add_argument('--exclude', default=DEFAULT_EXCLUDE)
     parser.add_argument('--names', default='')
     args = parser.parse_args(argv)

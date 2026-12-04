@@ -23,6 +23,9 @@ python backend/tools/rehearse_release.py \
 
 `--release WORKTREE` rehearses uncommitted work; a path rehearses any backend directory. About five minutes on the 28 Sep 2026 data. Exit status: 0 green, 1 red, 2 could not run.
 
+- `--user <username>` signs the sweeps in as that person on both sides. Use it when the release changes someone's type: `--role` picks the first account of a type, and after ADR-110's migration no «manager» is left.
+- `--rollback-downgrade <revision>` rehearses the rollback the release documents. A copy of the migrated database is downgraded to `<revision>` with the release's code, and then the baseline boots on it; the nights stay on the migrated copy. Use it only for a release in the table below.
+
 ## Deploy — `update-prod.ps1` on the server
 
 Once: copy `update-prod.ps1` and `update-prod.bat` into `C:\Projects\khaledjewels`, and run `docker login registry.gitlab.com` (the credentials are then stored; the script holds no token).
@@ -45,6 +48,12 @@ cd C:\Projects\khaledjewels
 - `-Rollback` is not held: it goes back to an older release, so the checkout is newer than it by design.
 - `-DryRun` says the check and fetches nothing.
 - Proven against a fake `git` in the same test file; the real `git` commands were checked in a scratch repository.
+
+**Releases whose rollback needs a downgrade first.** The old code cannot read what their migration writes, so going back means: downgrade, then `-Rollback`.
+
+| Release (first tag that carries it) | Why | Before `-Deploy -Rollback` to an older tag |
+|---|---|---|
+| ADR-110 user types (`a71b8e5c`, migration `20261204_owner_type`) | «saleh» becomes `owner`, a type the old code does not know: rolled back unmigrated, he is refused on 179 routes (rehearsal of 4 Dec 2026) | while the new tag still runs (its image holds the migration): `docker compose -f docker-compose.prod.gitlab.yml --env-file .env.production run --rm backend bash -c "cd /app/backend && alembic downgrade 20261203_safe_row_voucher"` -- he is a manager again and the numbering column is gone; rehearsed: the old code then answers him exactly as before the migration. Without it, `admin` still holds everything in the old code and can set him back by hand. |
 
 The CI job `deploy-production` is manual only: a runner registered one day must not turn a push into a deploy.
 

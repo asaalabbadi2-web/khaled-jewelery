@@ -127,6 +127,8 @@ def verdict(r: dict, accepted=()) -> list:
             red.append(f'{side.replace("_", " ")} failed')
     if r.get('migration', {}).get('returncode', 0) != 0:
         red.append('migration failed')
+    if (r.get('rollback_downgrade') or {}).get('returncode', 0) != 0:
+        red.append(f"rollback downgrade to {r['rollback_downgrade'].get('revision')} failed")
     anon = r.get('anonymous') or {}
     if anon.get('guard') and anon.get('open'):
         red.append(f"security: {len(anon['open'])} /api route(s) reach their view without a session")
@@ -264,6 +266,11 @@ class Tree:
                  env=self.env(db), timeout=1800)
         return {'returncode': r.returncode, 'tail': (r.stdout + r.stderr)[-1500:]}
 
+    def downgrade(self, db, revision) -> dict:
+        r = _run([sys.executable, '-m', 'alembic', 'downgrade', revision], cwd=self.backend,
+                 env=self.env(db), timeout=1800)
+        return {'revision': revision, 'returncode': r.returncode, 'tail': (r.stdout + r.stderr)[-1500:]}
+
 
 def _refresh_sessions(pg: Postgres, db):
     """Copied data is old: the idle-session timeout would reject every token.
@@ -309,7 +316,9 @@ def render(r: dict, red: list, accepted) -> str:
               f"- Restore: {'clean' if not r['restore_errors'] else r['restore_errors'][:5]}",
               f"- Schema: `{r['alembic_before']}` → `{r['alembic_after']}`",
               f"- Boot: baseline {'✅' if r['baseline_boot'].get('ok') else '❌'} · release "
-              f"{'✅' if r['release_boot'].get('ok') else '❌'} · rollback (baseline on migrated copy) "
+              f"{'✅' if r['release_boot'].get('ok') else '❌'} · rollback (baseline on migrated copy"
+              + (f", downgraded to `{r['rollback_downgrade']['revision']}` first" if r.get('rollback_downgrade') else '')
+              + ") "
               f"{'✅' if r['rollback_boot'].get('ok') else '❌'}"]
     anon = r['anonymous']
     if anon.get('ok'):
@@ -349,12 +358,18 @@ def main(argv=None) -> int:
     ap.add_argument('--baseline', required=True, help='what production runs now (git ref)')
     ap.add_argument('--release', default='HEAD', help='git ref, WORKTREE, or a backend directory')
     ap.add_argument('--role', default='manager', help='app_user role to sign in as (admin = users.admin)')
+    ap.add_argument('--user', default='', help='app_user username to sign in as -- the same person on both '
+                                                  'sides when the release changes their type (overrides --role)')
     ap.add_argument('--nights', type=int, default=2)
     ap.add_argument('--jobs', default=DEFAULT_JOBS)
     ap.add_argument('--accept', action='append', default=[], metavar='ROUTE',
                     help='a status change on this route is intended (repeatable; named in the report)')
     ap.add_argument('--report', type=pathlib.Path)
     ap.add_argument('--keep', action='store_true', help='keep scratch databases and exported trees')
+    ap.add_argument('--rollback-downgrade', default='', metavar='REVISION',
+                    help="the rollback this release documents: a copy of the migrated database is downgraded "
+                         "to REVISION with the release's code before the baseline boots on it (a release whose "
+                         "data the old code cannot read, e.g. a user type it does not know -- ADR-110)")
     ap.add_argument('--statement-timeout', type=int, default=120, metavar='SECONDS',
                     help='Postgres cancels any single query slower than this (default 120)')
     ap.add_argument('--pg-bin')
@@ -366,7 +381,7 @@ def main(argv=None) -> int:
         return 2
     stamp = datetime.datetime.now().strftime('%m%d_%H%M%S')
     work = pathlib.Path(tempfile.mkdtemp(prefix='rehearsal-'))
-    dbs = {k: f'rh_{stamp}_{k}' for k in ('pristine', 'base', 'rel')}
+    dbs = {k: f'rh_{stamp}_{k}' for k in ('pristine', 'base', 'rel') + (('back',) if args.rollback_downgrade else ())}
     r = {'at': datetime.datetime.now().isoformat(timespec='seconds'), 'backup': args.backup.name}
     pg = None
     try:
@@ -397,13 +412,14 @@ def main(argv=None) -> int:
 
         print('[2/7] baseline: boot + sweep …', flush=True)
         r['baseline_boot'] = baseline.probe('boot', dbs['base'])
-        base_sweep = baseline.probe('sweep', dbs['base'], '--role', args.role)
+        who = ('--user', args.user) if args.user else ('--role', args.role)
+        base_sweep = baseline.probe('sweep', dbs['base'], *who)
         r['as'] = base_sweep.get('as')
 
         # Control: the SAME baseline code on the second copy, before it is migrated.
         # Whatever differs here is noise, and every later comparison is made on
         # this copy against this sweep.
-        control_sweep = baseline.probe('sweep', dbs['rel'], '--role', args.role, label='control-sweep')
+        control_sweep = baseline.probe('sweep', dbs['rel'], *who, label='control-sweep')
         noise = unstable_routes(base_sweep, control_sweep)
         r['noise'] = sorted(noise)
 
@@ -411,7 +427,7 @@ def main(argv=None) -> int:
         r['migration'] = release.migrate(dbs['rel'])
         r['alembic_after'] = pg.sql(dbs['rel'], 'select version_num from alembic_version', check=False)
         r['release_boot'] = release.probe('boot', dbs['rel'])
-        rel_sweep = release.probe('sweep', dbs['rel'], '--role', args.role)
+        rel_sweep = release.probe('sweep', dbs['rel'], *who)
         r['differential'] = compare_sweeps(control_sweep, rel_sweep, noise)
         r['slowest'] = sorted(((v.get('ms') or 0, k) for k, v in rel_sweep.get('routes', {}).items()),
                               reverse=True)[:5]
@@ -420,8 +436,13 @@ def main(argv=None) -> int:
         r['anonymous'] = release.probe('anonymous', dbs['rel'])
 
         print('[5/7] rollback: baseline on the migrated copy …', flush=True)
-        r['rollback_boot'] = baseline.probe('boot', dbs['rel'])
-        rollback_sweep = baseline.probe('sweep', dbs['rel'], '--role', args.role, label='rollback-sweep')
+        back = dbs['rel']
+        if args.rollback_downgrade:      # the documented rollback, on its own copy: the nights stay migrated
+            back = dbs['back']
+            pg.create(back, template=dbs['rel'])
+            r['rollback_downgrade'] = release.downgrade(back, args.rollback_downgrade)
+        r['rollback_boot'] = baseline.probe('boot', back)
+        rollback_sweep = baseline.probe('sweep', back, *who, label='rollback-sweep')
         r['rollback'] = compare_sweeps(control_sweep, rollback_sweep, noise)
 
         print(f'[6/7] {args.nights} night(s) of {args.jobs} …', flush=True)
