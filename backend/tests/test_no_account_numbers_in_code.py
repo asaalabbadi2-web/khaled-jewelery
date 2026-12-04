@@ -22,7 +22,9 @@ import os
 import re
 
 BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHART = os.path.join(os.path.dirname(BACKEND), 'docs', 'chart', 'chart-of-accounts-2027.json')
+# the account numbers a literal could name: 2026's (its chart, frozen) and 2027's (the system template)
+CHARTS = (os.path.join(BACKEND, 'templates', 'transition', 'chart-2026-snapshot.json'),
+          os.path.join(BACKEND, 'templates', 'system', 'chart.json'))
 BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'account_number_baseline.json')
 SKIP_DIRS = {'venv', 'tests', 'alembic', 'devtools', '__pycache__', '.pg_backups', 'node_modules'}
 
@@ -30,15 +32,20 @@ SKIP_DIRS = {'venv', 'tests', 'alembic', 'devtools', '__pycache__', '.pg_backups
 def _chart_numbers():
     def walk(node):
         if isinstance(node, dict):
-            if 'account_number' in node:
-                yield str(node['account_number'])
+            for key in ('account_number', 'number'):
+                if key in node and node[key]:
+                    yield str(node[key])
             for v in node.values():
                 yield from walk(v)
         elif isinstance(node, list):
             for v in node:
                 yield from walk(v)
-    with open(CHART, encoding='utf-8') as fh:
-        return {n for n in walk(json.load(fh)) if len(n) >= 3}
+    numbers = set()
+    for path in CHARTS:
+        with open(path, encoding='utf-8') as fh:
+            numbers |= {n for n in walk(json.load(fh)) if len(n) >= 3 and n.isdigit()}
+    # 2026's sub-ledger accounts (a party's) are not chart numbers a literal names
+    return {n for n in numbers if len(n) <= 6}
 
 
 DIGITS = re.compile(r'^\d[\d.]*%?$')
@@ -108,6 +115,8 @@ def count_by_file() -> dict:
                 continue
             path = os.path.join(root, name)
             rel = os.path.relpath(path, BACKEND).replace(os.sep, '/')
+            if rel.startswith('tools/chart/'):
+                continue          # the chart's own data: the template and the 2026 snapshot's tools (ADR-110)
             with open(path, encoding='utf-8') as fh:
                 source = fh.read()
             try:

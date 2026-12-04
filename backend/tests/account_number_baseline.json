@@ -7,6 +7,7 @@
   "services/repair/office_reservation_weights.py": 2,
   "services/repair/stage4_closing.py": 5,
   "services/repair/stage4_package.py": 5,
+  "services/sales_vat.py": 1,
   "tools/repair/gold_statements.py": 1,
-  "tools/repair/sales_vat_to_revenue.py": 1
+  "tools/repair/sales_vat_to_revenue.py": 2
 }

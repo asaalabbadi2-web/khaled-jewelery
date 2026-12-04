@@ -38,7 +38,7 @@ def main(argv=None):
 
     from services.books_invariants import CHECKS, check_roles_not_mapped
     from services.transition_2027 import _Accounts, build_chart_and_roles, carry_master_data, carry_waiting, \
-        write_opening
+        map_carried_roles, write_opening
 
     source = create_engine(args.source, execution_options={'postgresql_readonly': True})
     with app.app_context():
@@ -47,6 +47,8 @@ def main(argv=None):
             with source.connect() as conn:
                 accounts = _Accounts(conn)     # one translation for the master data and the opening
             report.update(carry_master_data(source, opens_on=date(2027, 1, 1), accounts=accounts))
+            # 2026's roles on a party's or a safe's account (the main cash safe's «cash»), now it is made
+            report['roles_carried'] = map_carried_roles(report.pop('later'), accounts)
             if args.without_opening:
                 report['opening'] = 'not carried: a rehearsal before the approval'
             else:

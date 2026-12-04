@@ -1,0 +1,1422 @@
+{
+ "version": "ADR-110",
+ "lengths": [
+  1,
+  2,
+  3,
+  5
+ ],
+ "party_digits": 5,
+ "twin_prefix": "7",
+ "accounts": [
+  {
+   "number": "1",
+   "name": "الأصول",
+   "parent": null,
+   "gold": "twin",
+   "roles": [
+    "assets_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "11",
+   "name": "الأصول المتداولة",
+   "parent": "1",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "111",
+   "name": "النقدية والبنوك",
+   "parent": "11",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "11101",
+   "name": "الصناديق والعُهد النقدية",
+   "parent": "111",
+   "gold": "cash",
+   "roles": [
+    "cash_root",
+    "employee_cash_custody_parent"
+   ],
+   "twin_roles": [],
+   "note": "تحته كل صندوق نقدي وكل عهدة نقدية لموظف (دفتر فرعي)",
+   "group": false
+  },
+  {
+   "number": "11102",
+   "name": "البنوك",
+   "parent": "111",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": "تحته كل حساب بنكي (دفتر فرعي)",
+   "group": false
+  },
+  {
+   "number": "113",
+   "name": "مستحقات التحصيل",
+   "parent": "11",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "11301",
+   "name": "وسائل الدفع تحت التحصيل",
+   "parent": "113",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": "تحته كل وسيلة (مدى، فيزا، تمارا، تابي…)",
+   "group": false
+  },
+  {
+   "number": "114",
+   "name": "العملاء",
+   "parent": "11",
+   "gold": "twin",
+   "roles": [
+    "customer_receivables_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "11401",
+   "name": "حسابات العملاء",
+   "parent": "114",
+   "gold": "twin",
+   "roles": [
+    "customer_accounts_parent",
+    "customers"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "115",
+   "name": "ذمم مدينة أخرى",
+   "parent": "11",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "11501",
+   "name": "حسابات الموظفين الشخصية والسلف",
+   "parent": "115",
+   "gold": "twin",
+   "roles": [
+    "employee_personal_parent"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "11502",
+   "name": "ذمم مدينة متنوعة",
+   "parent": "115",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "11503",
+   "name": "حسابات الشركاء",
+   "parent": "115",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "11504",
+   "name": "جسر إقفال الوزن",
+   "parent": "115",
+   "gold": "twin",
+   "roles": [
+    "weight_closing_bridge"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "11505",
+   "name": "وسيط تسوية الذهب",
+   "parent": "115",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "116",
+   "name": "المخزون",
+   "parent": "11",
+   "gold": "twin",
+   "roles": [
+    "gold_inventory_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "11601",
+   "name": "الذهب المعروض للبيع",
+   "parent": "116",
+   "gold": "twin",
+   "roles": [
+    "gold_inventory_new"
+   ],
+   "twin_roles": [],
+   "note": "خزينة المعرض الذهبية تحت توأمه",
+   "group": false
+  },
+  {
+   "number": "11602",
+   "name": "الذهب الكسر",
+   "parent": "116",
+   "gold": "twin",
+   "roles": [
+    "gold_inventory_scrap"
+   ],
+   "twin_roles": [
+    "employee_gold_custody_parent"
+   ],
+   "note": "تحت توأمه خزائن الكسر وعُهد الذهب لدى الموظفين: العهدة كسر (COST_POOL_OF_LOCATION)، وتكلفة الذهب وتقرير المخزون يقرآنها تحته كما في 2026 (الاستثناء SCRAP-TWIN-GROUP-1)",
+   "group": false
+  },
+  {
+   "number": "11604",
+   "name": "مخزون أجور المصنعية",
+   "parent": "116",
+   "gold": "twin",
+   "roles": [
+    "manufacturing_wage_inventory"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "11605",
+   "name": "ذهب مودع لدى المكاتب",
+   "parent": "116",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [
+    "office_gold_deposit_parent"
+   ],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "11606",
+   "name": "مخزون غير الذهب",
+   "parent": "116",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": "الحلق الطبي والإكسسوار: لا ذهب فيه، فلا توأم",
+   "group": false
+  },
+  {
+   "number": "117",
+   "name": "الضرائب المدينة",
+   "parent": "11",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": "تحته حساب انتظار ضريبة العمولة لكل وسيلة تُصدر فاتورة ضريبية، يُنشأ عند ضبطها (ADR-101)",
+   "group": true
+  },
+  {
+   "number": "11701",
+   "name": "ضريبة المدخلات",
+   "parent": "117",
+   "gold": "cash",
+   "roles": [
+    "vat_receivable"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "11702",
+   "name": "ضريبة عمولات وسائل الدفع",
+   "parent": "117",
+   "gold": "cash",
+   "roles": [
+    "commission_vat"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "118",
+   "name": "المدفوعات المقدّمة",
+   "parent": "11",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "11801",
+   "name": "مصروفات مقدّمة",
+   "parent": "118",
+   "gold": "cash",
+   "roles": [
+    "prepaid_expenses"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "11802",
+   "name": "زكاة مدفوعة مقدّمًا",
+   "parent": "118",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "2",
+   "name": "الخصوم",
+   "parent": null,
+   "gold": "twin",
+   "roles": [
+    "liabilities_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "21",
+   "name": "الموردون",
+   "parent": "2",
+   "gold": "twin",
+   "roles": [
+    "supplier_payables_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "211",
+   "name": "موردو الذهب",
+   "parent": "21",
+   "gold": "twin",
+   "roles": [
+    "worked_gold_suppliers_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "21101",
+   "name": "حسابات الموردين",
+   "parent": "211",
+   "gold": "twin",
+   "roles": [
+    "supplier_accounts_parent",
+    "suppliers"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "21102",
+   "name": "حسابات مكاتب التسكير",
+   "parent": "211",
+   "gold": "twin",
+   "roles": [
+    "office_accounts_parent"
+   ],
+   "twin_roles": [],
+   "note": "المكاتب تُفصل عن الموردين تحت جذر موردي الذهب نفسه، فيبقى ذهبها في وعاء الكسر (ADR-110 §2)",
+   "group": false
+  },
+  {
+   "number": "212",
+   "name": "تحويل أعيرة الموردين",
+   "parent": "21",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "21201",
+   "name": "تحويل أعيرة الموردين",
+   "parent": "212",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [
+    "supplier_karat_conversion"
+   ],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "22",
+   "name": "الضرائب والزكاة",
+   "parent": "2",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "221",
+   "name": "الضرائب والزكاة المستحقة",
+   "parent": "22",
+   "gold": "cash",
+   "roles": [
+    "vat_settlement_parent"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "22101",
+   "name": "ضريبة المخرجات",
+   "parent": "221",
+   "gold": "cash",
+   "roles": [
+    "vat_payable"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "22102",
+   "name": "صافي الضريبة المستحقة للهيئة",
+   "parent": "221",
+   "gold": "cash",
+   "roles": [
+    "vat_settlement"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "22103",
+   "name": "الزكاة المستحقة",
+   "parent": "221",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "23",
+   "name": "مستحقات الموظفين",
+   "parent": "2",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "231",
+   "name": "مستحقات الموظفين",
+   "parent": "23",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "23101",
+   "name": "الرواتب المستحقة",
+   "parent": "231",
+   "gold": "cash",
+   "roles": [
+    "employee_salary_payable_parent"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "23102",
+   "name": "العمولات المستحقة",
+   "parent": "231",
+   "gold": "cash",
+   "roles": [
+    "employee_commission_payable_parent"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "23103",
+   "name": "المكافآت المستحقة",
+   "parent": "231",
+   "gold": "cash",
+   "roles": [
+    "employee_bonus_payable_parent"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "23104",
+   "name": "التأمينات الاجتماعية المستحقة",
+   "parent": "231",
+   "gold": "cash",
+   "roles": [
+    "gosi_payable"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "23105",
+   "name": "الجزاءات المستحقة",
+   "parent": "231",
+   "gold": "cash",
+   "roles": [
+    "payroll_penalties_payable"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "23106",
+   "name": "مخصص مكافأة نهاية الخدمة",
+   "parent": "231",
+   "gold": "cash",
+   "roles": [
+    "employee_eos_payable_parent"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "24",
+   "name": "المصروفات المستحقة",
+   "parent": "2",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "241",
+   "name": "المصروفات المستحقة",
+   "parent": "24",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "24101",
+   "name": "مصروفات مستحقة",
+   "parent": "241",
+   "gold": "cash",
+   "roles": [
+    "accrued_expenses"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "25",
+   "name": "أرصدة دائنة متنوعة",
+   "parent": "2",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "251",
+   "name": "أرصدة دائنة متنوعة",
+   "parent": "25",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "25101",
+   "name": "أرصدة دائنة متنوعة",
+   "parent": "251",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "26",
+   "name": "موردو المصروفات والخدمات",
+   "parent": "2",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "261",
+   "name": "موردو المصروفات والخدمات",
+   "parent": "26",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "26101",
+   "name": "حسابات موردي المصروفات",
+   "parent": "261",
+   "gold": "cash",
+   "roles": [],
+   "twin_roles": [],
+   "note": "ADR-110 §4: خارج جذر الموردين، لا ذهب",
+   "group": false
+  },
+  {
+   "number": "3",
+   "name": "حقوق الملكية",
+   "parent": null,
+   "gold": "twin",
+   "roles": [
+    "equity_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "31",
+   "name": "رأس المال",
+   "parent": "3",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "311",
+   "name": "رأس المال",
+   "parent": "31",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "31101",
+   "name": "رأس المال",
+   "parent": "311",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "32",
+   "name": "الأرباح المحتجزة",
+   "parent": "3",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "321",
+   "name": "الأرباح المحتجزة",
+   "parent": "32",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "32101",
+   "name": "أرصدة افتتاحية وأرباح مبقاة",
+   "parent": "321",
+   "gold": "twin",
+   "roles": [
+    "opening_balance_equity"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "33",
+   "name": "فروقات تقييم الذهب",
+   "parent": "3",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "331",
+   "name": "فروقات تقييم الذهب",
+   "parent": "33",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "33101",
+   "name": "فروقات تقييم الذهب",
+   "parent": "331",
+   "gold": "twin",
+   "roles": [
+    "valuation_equity"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "4",
+   "name": "الإيرادات",
+   "parent": null,
+   "gold": "twin",
+   "roles": [
+    "revenue_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "41",
+   "name": "إيرادات النشاط",
+   "parent": "4",
+   "gold": "twin",
+   "roles": [
+    "operating_revenue_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "411",
+   "name": "المبيعات",
+   "parent": "41",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "41101",
+   "name": "مبيعات ذهب جديد",
+   "parent": "411",
+   "gold": "twin",
+   "roles": [
+    "revenue",
+    "sales_gold_new"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "41102",
+   "name": "مبيعات ذهب كسر",
+   "parent": "411",
+   "gold": "twin",
+   "roles": [
+    "sales_gold_scrap"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "41103",
+   "name": "مبيعات الأحجار",
+   "parent": "411",
+   "gold": "twin",
+   "roles": [
+    "stones_sales"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "41104",
+   "name": "مردودات المبيعات",
+   "parent": "411",
+   "gold": "twin",
+   "roles": [
+    "sales_returns"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "412",
+   "name": "خصومات الموردين",
+   "parent": "41",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "41201",
+   "name": "خصم أجور",
+   "parent": "412",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "41202",
+   "name": "خصم السداد بعيار أعلى",
+   "parent": "412",
+   "gold": "twin",
+   "roles": [
+    "karat_diff_revenue"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "41203",
+   "name": "ربح تسوية الموردين",
+   "parent": "412",
+   "gold": "twin",
+   "roles": [
+    "supplier_settlement_income",
+    "supplier_weight_settlement_income"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "413",
+   "name": "مكاسب الذهب",
+   "parent": "41",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "41301",
+   "name": "أحجار وفصوص التجديد",
+   "parent": "413",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [
+    "renewal_stones_revenue"
+   ],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "41302",
+   "name": "مكسب تصحيح العيار",
+   "parent": "413",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [
+    "karat_correction_gain"
+   ],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "42",
+   "name": "إيرادات أخرى",
+   "parent": "4",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "421",
+   "name": "إيرادات أخرى",
+   "parent": "42",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "42101",
+   "name": "فائض أجور المصنعية",
+   "parent": "421",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "42102",
+   "name": "زيادة الجرد",
+   "parent": "421",
+   "gold": "twin",
+   "roles": [
+    "inventory_count_surplus"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "42103",
+   "name": "ضريبة مستردة من الهيئة",
+   "parent": "421",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "5",
+   "name": "المصروفات",
+   "parent": null,
+   "gold": "twin",
+   "roles": [
+    "expenses_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "51",
+   "name": "تكلفة المبيعات",
+   "parent": "5",
+   "gold": "twin",
+   "roles": [
+    "cost_of_sales_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "511",
+   "name": "تكلفة المبيعات",
+   "parent": "51",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "51101",
+   "name": "مصروف أجور المصنعية",
+   "parent": "511",
+   "gold": "twin",
+   "roles": [
+    "manufacturing_wage"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "51102",
+   "name": "تكلفة مبيعات الذهب",
+   "parent": "511",
+   "gold": "twin",
+   "roles": [
+    "gold_cost_of_sales"
+   ],
+   "twin_roles": [
+    "gold_cost_of_sales_weight"
+   ],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "512",
+   "name": "المشتريات من العملاء",
+   "parent": "51",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "51201",
+   "name": "مشتريات ذهب جديد من العملاء",
+   "parent": "512",
+   "gold": "twin",
+   "roles": [
+    "purchases_gold_new",
+    "purchases_gold"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "51202",
+   "name": "مشتريات ذهب كسر من العملاء",
+   "parent": "512",
+   "gold": "twin",
+   "roles": [
+    "purchases_gold_scrap"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "51203",
+   "name": "مردودات المشتريات",
+   "parent": "512",
+   "gold": "twin",
+   "roles": [
+    "purchase_returns"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52",
+   "name": "المصاريف التشغيلية",
+   "parent": "5",
+   "gold": "twin",
+   "roles": [
+    "operating_expenses_root"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "521",
+   "name": "مصاريف الذهب والتصنيع",
+   "parent": "52",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "52101",
+   "name": "أجور صياغة",
+   "parent": "521",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52102",
+   "name": "صيانة وإصلاح الذهب",
+   "parent": "521",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52103",
+   "name": "عجز الجرد والفقد",
+   "parent": "521",
+   "gold": "twin",
+   "roles": [
+    "inventory_count_shortage"
+   ],
+   "twin_roles": [
+    "melting_stones_expense"
+   ],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52104",
+   "name": "معايرة الذهب",
+   "parent": "521",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52105",
+   "name": "رسوم السداد بعيار أقل",
+   "parent": "521",
+   "gold": "twin",
+   "roles": [
+    "karat_diff_expense"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52106",
+   "name": "خسارة تسوية الموردين",
+   "parent": "521",
+   "gold": "twin",
+   "roles": [
+    "supplier_settlement_expense",
+    "supplier_weight_settlement_expense"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52107",
+   "name": "فقد تصحيح العيار",
+   "parent": "521",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [
+    "karat_correction_loss"
+   ],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "522",
+   "name": "مصاريف البيع",
+   "parent": "52",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "52201",
+   "name": "العلب والتغليف",
+   "parent": "522",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52202",
+   "name": "رسوم وسائل الدفع",
+   "parent": "522",
+   "gold": "twin",
+   "roles": [
+    "commission"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "523",
+   "name": "المصاريف الإدارية والعمومية",
+   "parent": "52",
+   "gold": "twin",
+   "roles": [
+    "vat_non_recoverable_parent"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "52301",
+   "name": "إيجار المعرض",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52302",
+   "name": "المكافآت والعمولات",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [
+    "bonus_expense"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52303",
+   "name": "ضريبة غير مستردة",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [
+    "vat_non_recoverable"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52304",
+   "name": "مكافأة نهاية الخدمة",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [
+    "eos_expense"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52305",
+   "name": "سكن العمال",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52306",
+   "name": "ضريبة مدخلات مستردة من الإقرار",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52307",
+   "name": "نقل وتوفير البضائع",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52308",
+   "name": "رواتب الموظفين",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [
+    "salary_expense"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52309",
+   "name": "الكهرباء والهاتف والإنترنت",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52310",
+   "name": "الضيافة",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52311",
+   "name": "الرسوم الحكومية والتراخيص",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52312",
+   "name": "رسوم الإقامات ورخص العمل",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52313",
+   "name": "النظافة",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52314",
+   "name": "مصاريف متنوعة",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52315",
+   "name": "رواتب الإدارة والمحاسبة",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52316",
+   "name": "التأمينات الاجتماعية",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [
+    "gosi_expense"
+   ],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "52317",
+   "name": "الصيانة والتجهيزات",
+   "parent": "523",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  },
+  {
+   "number": "59",
+   "name": "الزكاة",
+   "parent": "5",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "591",
+   "name": "الزكاة",
+   "parent": "59",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": true
+  },
+  {
+   "number": "59101",
+   "name": "مصروف الزكاة",
+   "parent": "591",
+   "gold": "twin",
+   "roles": [],
+   "twin_roles": [],
+   "note": null,
+   "group": false
+  }
+ ]
+}

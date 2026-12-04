@@ -1,29 +1,34 @@
 """The move to 2027's database (ADR-044 phase 4) -- TR-1a: the chart and its roles.
 
-The owner, 12 Oct 2026: «سنة 2027 سنبدأ بصفحة بيضاء» -- a new database; 22 Oct:
-«نسخة نظيفة ومنظمة لـ2027» and its numbering «اعتمد»; 6 Nov: the ten accounts
-made since added, eight left (docs/plans/fy2027-transition-tool-discovery.md).
+The owner, 12 Oct 2026: «سنة 2027 سنبدأ بصفحة بيضاء» -- a new database; 4 Dec 2026:
+the system template (ADR-110) is 2027's chart, «اعتمد».
 
 Run with the application on the 2027 database (empty: its schema, no account)
 and 2026's closed database read through its own connection, never written:
 
-- chart_rows(): the 2027 template (docs/chart/chart-of-accounts-2027.json) in
-  2027's numbers (docs/chart/numbering-2027.json) -- each parent and twin by
-  its new number;
-- role_rows(): each role of 2026 on its account's 2027 number; a role whose
-  account 2027 has not is said, by name;
+- chart_rows(): the system template (templates/system/chart.json) -- each
+  account and, where gold can be, its weight twin (7 + its number);
+- role_rows(): the template's roles on their accounts; 2026's other mappings
+  (an operation's own, or a role on a party's or a safe's account) by their
+  accounts' destinations (templates/transition/2026-2027.json), what is not yet
+  made returned to be mapped once the master data is in (map_carried_roles);
 - build_chart_and_roles(): both written into the 2027 database, in the
   caller's transaction. The parties' accounts and the master data are TR-1b.
+
+Both files live under backend/ -- shipped in the image the switch runs in (the
+22 Oct numbering lived under docs/, which the image does not hold).
 """
 from __future__ import annotations
 
 import json
 import os
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-TEMPLATE = os.path.join(ROOT, 'docs', 'chart', 'chart-of-accounts-2027.json')
-NUMBERING = os.path.join(ROOT, 'docs', 'chart', 'numbering-2027.json')
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+CHART = os.path.join(BACKEND, 'templates', 'system', 'chart.json')
+TRANSITION = os.path.join(BACKEND, 'templates', 'transition', '2026-2027.json')
 BY = 'transition_2027'
+TYPES = {'1': 'Asset', '2': 'Liability', '3': 'Equity', '4': 'Revenue', '5': 'Expense'}
+TWIN, WEIGHT_ONLY, CASH_ONLY = 'twin', 'weight_only', 'cash'
 
 
 class TransitionRefused(ValueError):
@@ -35,37 +40,67 @@ def _load(path):
         return json.load(fh)
 
 
+def translation() -> dict:
+    """Our 2026 accounts' destinations (ADR-110 law 6): to, parties_under, made_under, not_carried."""
+    return _load(TRANSITION)
+
+
 def numbering() -> dict:
-    """{2026 number: 2027 number} as the owner approved it."""
-    return _load(NUMBERING)['old_to_new']
+    """{2026 number: 2027 number} of the chart's accounts (a twin by the twin rule: 7 + its number)."""
+    return translation()['to']
+
+
+def template_accounts() -> dict:
+    return {a['number']: a for a in _load(CHART)['accounts']}
 
 
 def chart_rows() -> list:
-    """The template's accounts in 2027's numbers."""
-    new = numbering()
+    """The template's accounts as rows: each account, and its twin where gold can be."""
+    from accounting.twins import twin_number
     rows = []
-    for a in _load(TEMPLATE)['accounts']:
-        row = dict(a)
-        row['account_number'] = new[a['account_number']]
-        for key in ('parent_account_number', 'memo_account_number'):
-            if a.get(key):
-                row[key] = new[a[key]]
-        rows.append(row)
+    for a in _load(CHART)['accounts']:
+        n, parent, kind = a['number'], a['parent'], TYPES[a['number'][0]]
+        if a['gold'] != WEIGHT_ONLY:
+            rows.append({'account_number': n, 'name': a['name'], 'type': kind, 'transaction_type': 'cash',
+                         'tracks_weight': False, 'parent_account_number': parent,
+                         'memo_account_number': twin_number(n) if a['gold'] == TWIN else None})
+        if a['gold'] != CASH_ONLY:
+            rows.append({'account_number': twin_number(n), 'name': a['name'] + ' وزني', 'type': kind,
+                         'transaction_type': 'gold', 'tracks_weight': True,
+                         'parent_account_number': twin_number(parent) if parent else None,
+                         'memo_account_number': n if a['gold'] == TWIN else None})
     return rows
 
 
 def role_rows(mappings) -> tuple:
     """*mappings*: (operation, role, 2026 account number, active) of 2026.
-    Returns ([(operation, role, 2027 number, active)], [(operation, role, 2026
-    number)] that 2027's chart has not)."""
-    new = numbering()
-    rows, unmapped = [], []
+    Returns ([(operation, role, 2027 number, active)] -- the template's own and
+    2026's others translated --, [(operation, role, 2026 number, active)] whose
+    account is a party's or a safe's: mapped once it is made)."""
+    from accounting.mappings import DEFAULT_MAPPING_OPERATION_TYPE as DEFAULT
+    from accounting.twins import financial_number_of, twin_number
+    tpl = template_accounts()
+    rows, seen = [], set()
+    for n, a in tpl.items():
+        for role in a['roles']:
+            rows.append((DEFAULT, role, n, True))
+            seen.add((DEFAULT, role))
+        for role in a['twin_roles']:
+            rows.append((DEFAULT, role, twin_number(n), True))
+            seen.add((DEFAULT, role))
+    new, later = numbering(), []
     for operation, role, number, active in mappings:
-        if number in new:
-            rows.append((operation, role, new[number], bool(active)))
-        else:
-            unmapped.append((operation, role, number))
-    return rows, unmapped
+        if (operation, role) in seen:
+            continue
+        financial = financial_number_of(number)
+        cash = financial if financial in new else number
+        if cash in new:
+            target = new[cash] if cash == number else twin_number(new[cash])
+            if new[cash] in tpl:
+                rows.append((operation, role, target, bool(active)))
+                continue
+        later.append((operation, role, number, bool(active)))
+    return rows, later
 
 
 def source_mappings(source_engine) -> list:
@@ -88,12 +123,31 @@ def build_chart_and_roles(source_engine) -> dict:
         raise TransitionRefused('قاعدة 2027 ليست فارغة: فيها حسابات')
     created = seed_rows(db, chart_rows(), created_by=BY)
     ids = {a.account_number: a.id for a in Account.query.all()}
-    rows, unmapped = role_rows(source_mappings(source_engine))
+    rows, later = role_rows(source_mappings(source_engine))
     for operation, role, number, active in rows:
         db.session.add(AccountingMapping(operation_type=operation, account_type=role,
                                          account_id=ids[number], is_active=active))
     db.session.flush()
-    return {'accounts': created, 'roles': len(rows), 'unmapped': unmapped}
+    return {'accounts': created, 'roles': len(rows), 'later': later}
+
+
+def map_carried_roles(later, accounts: '_Accounts') -> dict:
+    """2026's roles on a party's or a safe's account (the main cash safe's «cash»), mapped
+    on that account as carried -- after the master data; one whose account does not move is said."""
+    from models import AccountingMapping, db
+    mapped, unmapped = [], []
+    by_number = {row.account_number: i for i, row in accounts.src.items()}
+    for operation, role, number, active in later:
+        old = by_number.get(number)
+        new = accounts.map.get(old) if old is not None else None
+        if new is None:
+            unmapped.append((operation, role, number))
+            continue
+        db.session.add(AccountingMapping(operation_type=operation, account_type=role, account_id=new,
+                                         is_active=active))
+        mapped.append((operation, role, number))
+    db.session.flush()
+    return {'mapped': mapped, 'unmapped': unmapped}
 
 
 # ── TR-1b: the parties' accounts and the master data ─────────────────────────
@@ -102,8 +156,6 @@ def build_chart_and_roles(source_engine) -> dict:
 # not to (app.py: ensure_default_payment_types) -- replaced by 2026's rows.
 SEEDED_AT_START = ('payment_type',)
 
-LEVEL_OF_LENGTH = {1: 1, 2: 2, 3: 3, 5: 4, 8: 5}
-WIDTH = {2: 1, 3: 1, 4: 2, 5: 3}          # the digits a level adds (CHART-002)
 
 # The tables carried, parents first; each one's columns that name an account,
 # a 2026 account number, or a safe (whose ids are kept).
@@ -142,36 +194,52 @@ CLEARED = frozenset({('item', 'receipt_item_id'), ('item', 'coding_id'), ('item'
 
 
 def child_number(parent_number: str, siblings, *, weight: bool) -> str:
-    """The next number under *parent_number* (CHART-002): a level's width
-    after its siblings' last. A weight account's level is its financial
-    number's (its number without the 7). Level 5 holds no child."""
+    """The next number under *parent_number* at the template's fixed lengths
+    (ADR-110 law 3, account_number_generator.TEMPLATE_CHILD_LENGTH -- the one
+    rule): after its siblings' last. A weight account's level is its financial
+    number's (its number without the 7). A party's level holds no child."""
+    from account_number_generator import TEMPLATE_CHILD_LENGTH
     own = parent_number[1:] if weight else parent_number
-    level = LEVEL_OF_LENGTH.get(len(own))
-    if level is None or level >= 5:
-        raise TransitionRefused(f'لا ابن تحت الحساب {parent_number}: المستوى الخامس آخر المستويات')
-    width = WIDTH[level + 1]
+    child_len = TEMPLATE_CHILD_LENGTH.get(len(own))
+    if child_len is None:
+        raise TransitionRefused(f'لا ابن تحت الحساب {parent_number}: ليس في ترقيم القالب مستوى تحته')
+    width = child_len - len(own)
     taken = [int(n[len(parent_number):]) for n in siblings
              if n.startswith(parent_number) and len(n) == len(parent_number) + width]
     return parent_number + str(max(taken + [0]) + 1).zfill(width)
 
 
 class _Accounts:
-    """2026 account id -> 2027 account id: a template account by its number;
-    any other a carried row names (a party's, a custody's, a deposit's) made
-    under its parent's 2027 account at the next number, with its twin."""
+    """2026 account id -> 2027 account id (ADR-110 law 6): a chart account by
+    its destination (its twin: 7 + it); a party's, a safe's, an employee's
+    account made under its parent's destination -- or under the account the
+    translation names for its parent's parties (parties_under), an office's
+    under the offices' parent -- at the next number, with its twin; an account the code makes
+    for one (a method's pending VAT) made again under its group (made_under).
+    An account that does not move, named by a carried row, refuses by name."""
 
     def __init__(self, conn):
         from sqlalchemy import text
         self.src = {r.id: r for r in conn.execute(text(
             'SELECT id, account_number, name, type, transaction_type, tracks_weight, parent_id, memo_account_id '
             'FROM account'))}
-        self.new = numbering()
+        tr = translation()
+        self.new, self.parties_under = tr['to'], tr['parties_under']
+        self.made_under, self.not_carried = tr['made_under'], tr['not_carried']
+        # the offices' parent: the account the template gives the role (ADR-110 §2), never a number
+        self.offices_parent = next(n for n, a in template_accounts().items() if 'office_accounts_parent' in a['roles'])
+        self.offices = {r[0] for r in conn.execute(text(
+            'SELECT s.account_id FROM office o JOIN supplier s ON s.id = o.supplier_id '
+            'WHERE s.account_id IS NOT NULL'))}
         self.map = {}
         self.created = []
 
     def _target(self, number):
         from models import Account
-        return Account.query.filter_by(account_number=number).one()
+        found = Account.query.filter_by(account_number=number).first()
+        if found is None:
+            raise TransitionRefused(f'الحساب {number} ليس في شجرة 2027')
+        return found
 
     def _make(self, parent, row, *, weight):
         from models import Account, db
@@ -184,6 +252,26 @@ class _Accounts:
         self.created.append((row.account_number, account.account_number, row.name))
         return account
 
+    def _cash_twin(self, row):
+        twin = self.src.get(row.memo_account_id)
+        return twin if (row.tracks_weight and twin is not None and not twin.tracks_weight) else None
+
+    def _party_parent(self, row):
+        """The 2027 account a party's or a safe's account is made under."""
+        from models import db, Account
+        if row.id in self.offices:
+            return self._target(self.offices_parent)
+        parent = self.src.get(row.parent_id)
+        if parent is None:
+            raise TransitionRefused(f'الحساب {row.account_number} «{row.name}» بلا أب في شجرة 2026')
+        cash = self._cash_twin(parent) if parent.tracks_weight else parent
+        key = cash.account_number if cash is not None else None
+        if key in self.parties_under:
+            number = self.parties_under[key]
+            from accounting.twins import twin_number
+            return self._target(twin_number(number) if row.tracks_weight else number)
+        return db.session.get(Account, self.id(parent.id))
+
     def id(self, old_id):
         from account_pair_service import link_accounts
         from models import Account, db
@@ -192,27 +280,39 @@ class _Accounts:
         if old_id in self.map:
             return self.map[old_id]
         row = self.src[old_id]
-        if row.account_number in self.new:
-            self.map[old_id] = self._target(self.new[row.account_number]).id
+        number = row.account_number
+        if number in self.not_carried:
+            raise TransitionRefused(f'الحساب {number} «{row.name}» لا ينتقل ({self.not_carried[number]})، '
+                                    'وصفٌّ ينتقل يذكره')
+        if number in self.new:
+            self.map[old_id] = self._target(self.new[number]).id
             return self.map[old_id]
-        twin = self.src.get(row.memo_account_id)
-        if row.tracks_weight and twin is not None and not twin.tracks_weight:
+        twin = self._cash_twin(row)
+        if twin is not None and twin.account_number not in self.not_carried:
+            if twin.account_number in self.new:
+                from accounting.twins import twin_number
+                self.map[old_id] = self._target(twin_number(self.new[twin.account_number])).id
+                return self.map[old_id]
             self.id(twin.id)                          # a twin is made with its financial account
             return self.map[old_id]
-        parent = db.session.get(Account, self.id(row.parent_id)) if row.parent_id else None
-        if parent is None:
-            raise TransitionRefused(f'الحساب {row.account_number} «{row.name}» بلا أب في شجرة 2027')
+        if number in self.made_under:
+            account = self._make(self._target(self.made_under[number]), row, weight=False)
+            self.map[old_id] = account.id
+            return account.id
+        parent = self._party_parent(row)
         account = self._make(parent, row, weight=bool(row.tracks_weight))
         self.map[old_id] = account.id
-        if twin is not None and not row.tracks_weight and parent.memo_account_id:
+        memo = self.src.get(row.memo_account_id)
+        if memo is not None and not row.tracks_weight and parent.memo_account_id \
+                and memo.account_number not in self.not_carried:
             from accounting.twins import twin_number
-            memo = Account(account_number=twin_number(account.account_number), name=twin.name, type=twin.type,
-                           transaction_type=twin.transaction_type, tracks_weight=True,
+            made = Account(account_number=twin_number(account.account_number), name=memo.name, type=memo.type,
+                           transaction_type=memo.transaction_type, tracks_weight=True,
                            parent_id=parent.memo_account_id)
-            db.session.add(memo)
+            db.session.add(made)
             db.session.flush()
-            link_accounts(account, memo, created_by=BY)
-            self.map[twin.id] = memo.id
+            link_accounts(account, made, created_by=BY)
+            self.map[memo.id] = made.id
         return account.id
 
 
@@ -406,12 +506,14 @@ def place(row, *, template: set, carried: set, mirrors: set) -> str:
 
 
 def plan_opening(balances: dict, src: dict, *, template: set, carried: set, mirrors: set, target, retained: tuple,
-                 section_of) -> dict:
+                 section_of, is_group=None, reasons: dict = None) -> dict:
     """The opening entries -- pure. *balances*: {2026 id: {'cash', '18'..'24'}}
     at the close; *target*: 2026 id -> 2027 id; *retained*: 2027's (32, 732);
     *section_of*: 2027 id -> its group. One entry a group, each balanced on
-    32 (riyals) and 732 (each karat). Refuses, by name, what has no place;
-    says, by figure, a karat the books do not balance in."""
+    32 (riyals) and 732 (each karat). Refuses, by name, what has no place --
+    an account that does not move with its *reasons*, and a balance whose
+    2027 account is a group (*is_group*, ADR-110 law 6: ADR-095 refuses a line
+    on it); says, by figure, a karat the books do not balance in."""
     from collections import defaultdict
     cash_32, weight_732 = retained
     refused, folded = [], defaultdict(float)
@@ -426,11 +528,17 @@ def plan_opening(balances: dict, src: dict, *, template: set, carried: set, mirr
         row = src[old]
         where = place(row, template=template, carried=carried, mirrors=mirrors)
         if where in (MIRROR, REFUSE):
+            why = (reasons or {}).get(row.account_number)
             refused.append(f'{row.account_number} «{row.name}»'
                            + (' — ذهب عميل: يُنقل إلى تكلفة المبيعات قبل 1 يناير (CUSTGOLD-001)' if where == MIRROR
+                              else f' — لا ينتقل ({why}) وعليه رصيد' if why
                               else ' — أصل أو التزام بلا مكان في 2027'))
             continue
         new = target(old) if where == CARRY else None
+        if new is not None and is_group is not None and is_group(new):
+            refused.append(f'{row.account_number} «{row.name}» — رصيده الخاص يصل إلى مجموعة في 2027: يُوزَّع على '
+                           'أطرافه أو يُنقل قبل الإقفال (ADR-110 ق6، ADR-095)')
+            continue
         if where == FOLD or new in retained:
             for k, v in held.items():
                 folded[k] += v
@@ -543,9 +651,18 @@ def write_opening(source_engine, *, year: int, accounts: _Accounts, by: str, now
     from services.gold_cost import pool_accounts
     pools = pool_accounts()
     pooled = pools['worked'] | pools['scrap'] | pools['worked_value'] | pools['scrap_value']
+    # ADR-110 law 6: no balance lands on a group -- but the one named exception, the scrap stock's
+    # twin (SCRAP-TWIN-GROUP-1): its own weight and the scrap safes under it, as in 2026
+    scrap_twin = db.session.get(Account, require_account(DEFAULT_MAPPING_OPERATION_TYPE, 'gold_inventory_scrap'))
+    excepted = {scrap_twin.memo_account_id} - {None}
+
+    def is_group(account_id):
+        return account_id not in excepted and Account.query.filter_by(parent_id=account_id).first() is not None
+
     plan = plan_opening(balances, accounts.src, template=set(accounts.new), carried=set(accounts.map),
                         mirrors=mirrors, target=accounts.id, retained=(cash_32, weight_732),
-                        section_of=lambda i: POOLS_SECTION if i in pooled else _section_of(i))
+                        section_of=lambda i: POOLS_SECTION if i in pooled else _section_of(i),
+                        is_group=is_group, reasons=accounts.not_carried)
 
     # each stock safe's (karat) -> [(category, item, grams)] at the close, in 2027's accounts
     stock = _stock_safe_ids_by_account()
