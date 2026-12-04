@@ -20,6 +20,7 @@ import pytest
 
 from models import Invoice, InvoicePayment, PaymentMethod, db
 from tests.retraction_world import world  # noqa: F401 (fixture)
+from tests.purchase_category import sale_categorized
 
 
 @pytest.fixture(autouse=True)
@@ -56,8 +57,8 @@ def test_a_sale_takes_its_methods_whole_commission_whatever_its_screen_sent(app,
             'total': 1000.0, 'total_weight': 2.0, 'total_tax': 0.0, 'amount_paid': 1000.0,
             'payments': [{'payment_method_id': pm.id, 'amount': 1000.0,
                           'commission_amount': 69.90, 'commission_vat': 10.49}],
-            'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
-                       'quantity': 1, 'wage': 0, 'selling_price': 1000.0}]}
+            'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
+                                        'quantity': 1, 'wage': 0, 'selling_price': 1000.0}])}
     g.pop('current_user', None)
     resp = app.test_client().post('/api/invoices', headers=auth_headers, json=sale)
     assert resp.status_code == 201, resp.get_data(as_text=True)[:400]

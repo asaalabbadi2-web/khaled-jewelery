@@ -18,6 +18,7 @@ import pytest
 from app import app as flask_app
 from models import Account, Invoice, JournalEntry, JournalEntryLine, PaymentMethod, SafeBox, db
 from tests.retraction_world import world  # noqa: F401 (fixture)
+from tests.purchase_category import sale_categorized
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +47,8 @@ def _sale(headers, world, transfer):  # noqa: F811
             'total': 1000.0, 'total_weight': 2.0, 'total_tax': 0.0, 'amount_paid': 1000.0,
             'payments': [{'payment_method_id': world['pm'].id, 'amount': 100.0},
                          {'payment_method_id': transfer['pm'].id, 'amount': 900.0}],
-            'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
-                       'quantity': 1, 'wage': 0, 'selling_price': 1000.0}]}
+            'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
+                                        'quantity': 1, 'wage': 0, 'selling_price': 1000.0}])}
     from flask import g
     g.pop('current_user', None)
     resp = flask_app.test_client().post('/api/invoices', headers=headers, json=body)

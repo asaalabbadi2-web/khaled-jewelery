@@ -27,6 +27,7 @@ from pricing.constants import SAR_USD_PEG, TROY_OZ_TO_GRAMS
 from services.weight_position import Events, Lot, closing_price, performance
 from tests.test_weight_position import _get, _headers, _post, app  # noqa: F401 (fixture)
 from tests.retraction_world import world  # noqa: F401 (fixture)
+from tests.purchase_category import sale_categorized
 
 D = dt.datetime
 RATIO = 0.97
@@ -89,8 +90,8 @@ def test_a_sale_closes_at_the_price_it_was_sold_at(app, auth_headers, world):
         'customer_id': world['customer'].id, 'invoice_type': 'بيع', 'gold_type': 'new',
         'employee_id': world['holder'].id, 'date': '2041-03-02T10:00:00', 'total': 1000.0, 'total_weight': 2.0,
         'total_tax': 0.0, 'amount_paid': 1000.0, 'payments': [{'payment_method_id': world['pm'].id, 'amount': 1000.0}],
-        'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
-                   'quantity': 1, 'wage': 0, 'selling_price': 1000.0}]})
+        'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
+                                    'quantity': 1, 'wage': 0, 'selling_price': 1000.0}])})
     inv = db.session.get(Invoice, sale_id)
     assert inv.scrap_buy_price_at_sale is None, 'a scrap price is no part of its closing'
     _ratio(0.5)                                     # the buy ratio moves: the sale's price does not

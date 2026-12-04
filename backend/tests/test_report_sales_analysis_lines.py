@@ -17,7 +17,7 @@ import uuid
 
 import pytest
 
-from models import Category, Invoice, db
+from models import Category, Invoice, InvoiceItem, db
 from tests.retraction_world import world  # noqa: F401 (fixture)
 from tests.test_weight_position import _post
 
@@ -48,7 +48,10 @@ def sold(auth_headers, world):
     db.session.add_all([rings, chains])
     db.session.commit()
     first = _sale(auth_headers, world, D(2041, 6, 3, 10), [(600.0, 21, 2.0, rings.id), (400.0, 18, 1.0, chains.id)])
-    second = _sale(auth_headers, world, D(2041, 6, 20, 10), [(300.0, 21, 1.0, rings.id), (100.0, 21, 0.4, None)])
+    second = _sale(auth_headers, world, D(2041, 6, 20, 10), [(300.0, 21, 1.0, rings.id), (100.0, 21, 0.4, rings.id)])
+    # A sale's line of no category is refused since SALE-LINE-001; the books keep those of before it.
+    InvoiceItem.query.filter_by(invoice_id=second, weight=0.4).one().category_id = None
+    db.session.flush()
     scrap = _sale(auth_headers, world, D(2041, 6, 25, 10), [(200.0, 21, 1.0, None)], gold_type='scrap')
     return {'rings': rings, 'chains': chains, 'first': first, 'second': second, 'scrap': scrap}
 

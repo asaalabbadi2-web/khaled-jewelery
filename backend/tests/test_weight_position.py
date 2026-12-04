@@ -12,6 +12,7 @@ from flask import g
 
 from services.weight_position import (CUSTOMER, EXPENSE, EXPENSE_SIDE, OFFICE, REVENUE, REVENUE_SIDE, Closing,
                                       Events, Lot, Return, replay, split_layers, unrealized)
+from tests.purchase_category import sale_categorized
 
 D = dt.datetime
 
@@ -212,8 +213,8 @@ def test_the_books_open_a_sale_close_a_scrap_purchase_and_a_marked_expense(app, 
         'customer_id': world['customer'].id, 'invoice_type': 'بيع', 'gold_type': 'new',
         'employee_id': world['holder'].id, 'date': when, 'total': 1000.0, 'total_weight': 2.0, 'total_tax': 0.0,
         'amount_paid': 1000.0, 'payments': [{'payment_method_id': world['pm'].id, 'amount': 1000.0}],
-        'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
-                   'quantity': 1, 'wage': 0, 'selling_price': 1000.0}]})
+        'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
+                                    'quantity': 1, 'wage': 0, 'selling_price': 1000.0}])})
     buy_id = _post(auth_headers, {
         'customer_id': world['customer'].id, 'invoice_type': 'شراء من عميل', 'gold_type': 'scrap',
         'transaction_type': 'buy', 'employee_id': world['holder'].id,
@@ -303,8 +304,8 @@ def test_one_sale_is_served_and_what_is_not_a_standing_sale_is_refused_by_name(a
         'employee_id': world['holder'].id, 'date': '2034-05-10T10:00:00', 'total': 1000.0, 'total_weight': 2.0,
         'total_tax': 0.0, 'amount_paid': 1000.0,
         'payments': [{'payment_method_id': world['pm'].id, 'amount': 1000.0}],
-        'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
-                   'quantity': 1, 'wage': 0, 'selling_price': 1000.0}]})
+        'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
+                                    'quantity': 1, 'wage': 0, 'selling_price': 1000.0}])})
     buy_id = _post(auth_headers, {
         'customer_id': world['customer'].id, 'invoice_type': 'شراء من عميل', 'gold_type': 'scrap',
         'transaction_type': 'buy', 'employee_id': world['holder'].id,

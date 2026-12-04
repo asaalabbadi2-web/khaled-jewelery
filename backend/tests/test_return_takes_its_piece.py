@@ -26,6 +26,7 @@ from tests.test_piece_sale import _line, _piece
 from tests.test_receiving_correction import showroom  # noqa: F401
 from tests.test_stock_count import roles  # noqa: F401
 from tests.test_supplier_purchase_effect import app, rollback_after_each, world  # noqa: F401
+from tests.purchase_category import sale_categorized
 
 
 @pytest.fixture
@@ -138,8 +139,8 @@ def test_a_weighed_line_gives_back_its_wage_in_the_grams_returned(auth_headers, 
         'customer_id': Customer.query.first().id, 'invoice_type': 'بيع', 'gold_type': 'new',
         'date': datetime.now().isoformat(), 'total': 2000.0, 'total_weight': 4.0, 'total_tax': 0.0,
         'amount_paid': 2000.0, 'payments': [{'payment_method_id': pm.id, 'amount': 2000.0}],
-        'items': [{'name': 'سلسال', 'karat': 21, 'weight': 4.0, 'wage': 20.0, 'quantity': 1, 'price': 2000.0,
-                   'net': 2000.0, 'selling_price': 2000.0}]})
+        'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 4.0, 'wage': 20.0, 'quantity': 1,
+                                    'price': 2000.0, 'net': 2000.0, 'selling_price': 2000.0}])})
     assert resp.status_code == 201, resp.get_json()
     sale = resp.get_json()
     assert _wages(sale['id']) == (-80.0, 80.0)

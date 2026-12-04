@@ -20,6 +20,7 @@ from flask import g
 from app import app as flask_app
 from models import Invoice, db
 from tests.retraction_world import world  # noqa: F401 (fixture)
+from tests.purchase_category import sale_categorized
 
 
 @pytest.fixture(scope='module')
@@ -44,8 +45,8 @@ def _payloads(w, *, scrap_value=250.0):
             'total': 1000.0, 'total_weight': 2.0, 'total_tax': 0.0, 'amount_paid': cash,
             'barter_total': scrap_value,
             'payments': [{'payment_method_id': w['pm'].id, 'amount': cash}],
-            'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
-                       'quantity': 1, 'wage': 0, 'selling_price': 1000.0}]}
+            'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
+                                        'quantity': 1, 'wage': 0, 'selling_price': 1000.0}])}
     purchase = {'customer_id': w['customer'].id, 'invoice_type': 'شراء من عميل', 'gold_type': 'scrap',
                 'transaction_type': 'buy', 'employee_id': w['holder'].id,
                 'scrap_holder_employee_id': w['holder'].id, 'date': datetime.now().isoformat(),

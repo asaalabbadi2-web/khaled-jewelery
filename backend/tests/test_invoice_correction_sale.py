@@ -24,6 +24,7 @@ from accounting.chart_tree import role_account_id
 from accounting.mappings import DEFAULT_MAPPING_OPERATION_TYPE, get_account_id_for_mapping
 from app import app as flask_app
 from models import Account, Invoice, InvoiceCorrection, InvoiceItem, JournalEntryLine, SafeBox, Settings, db
+from tests.purchase_category import sale_category_of
 from tests.test_gold_sold_at_its_cost import _sale, _square, world  # noqa: F401 (fixture)
 
 
@@ -84,7 +85,8 @@ def test_a_karat_put_right_moves_the_showroom_and_the_gold_sold(auth_headers, wo
     invoice, line = _sold(auth_headers, world)                     # 10 g of 21k at 7,000
     _holds_18k(world)
     correction, lines = _entry(_correct(auth_headers, invoice, line, [
-        {'karat': 21, 'weight': 6.0, 'price': 4200.0}, {'karat': 18, 'weight': 4.0, 'price': 2800.0}]))
+        {'karat': 21, 'weight': 6.0, 'price': 4200.0},
+        {'karat': 18, 'weight': 4.0, 'price': 2800.0, 'category_id': sale_category_of(18)}]))   # its category
     assert _grams(lines, world['showroom'].id) == {21: 4.0, 18: -4.0}, 'the 21k not sold back, the 18k sold out'
     # the grams sold sit on the cost of sales by weight, not the customer (CUSTGOLD-001)
     sold = get_account_id_for_mapping(DEFAULT_MAPPING_OPERATION_TYPE, 'gold_cost_of_sales_weight')
@@ -148,7 +150,8 @@ def test_from_the_cost_day_its_gold_cost_moves_at_the_sales_own_cost_a_gram(auth
     _square('worked', world['showroom'], weight=100.0, value=50000.0)   # at 500
     invoice, line = _sold(auth_headers, world)                          # cost 5,000
     _holds_18k(world)
-    correction, lines = _entry(_correct(auth_headers, invoice, line, [{'karat': 18, 'weight': 10.0, 'price': 7000.0}]))
+    correction, lines = _entry(_correct(auth_headers, invoice, line, [
+        {'karat': 18, 'weight': 10.0, 'price': 7000.0, 'category_id': sale_category_of(18)}]))
     lost = 10.0 * 3 / 21 * 500.0                                        # 1.4286 g fewer sold
     assert _cash(lines, role_account_id('gold_inventory_new')) == pytest.approx(lost, abs=0.02)
     cost = get_account_id_for_mapping(DEFAULT_MAPPING_OPERATION_TYPE, 'gold_cost_of_sales')

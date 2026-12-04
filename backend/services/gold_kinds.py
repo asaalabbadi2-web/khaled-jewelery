@@ -4,7 +4,8 @@ Gold is worked or scrap by its category; the law is at the one writer of the
 stock's allocations (services/stock_ledger.allocate), so no posting escapes it.
 This is the same law said first, at the document, by its line:
 
-- a sale (worked): a worked category, not stopped, of the line's karat;
+- a sale (worked): a worked category, not stopped, of the line's karat -- a
+  line of no category names its piece (SALE-LINE-001);
 - a scrap sale: scrap only -- no worked category, no piece (a piece is worked);
 - a customer's scrap purchase: no worked category, nor a worked item.
 
@@ -85,7 +86,9 @@ def refuse_kind_mixing(invoice_type, gold_type, items) -> None:
             if category is None:
                 continue
         if category is None:
-            continue                                    # its karat's scrap, or unclassified, by the server
+            if kind == SALE and not scrap and item is None:     # SALE-LINE-001: no category nor piece
+                raise KindRefused('sale_line_no_category', f'السطر {n}: اختر تصنيفه، أو امسح رقم قطعته')
+            continue                                    # its karat's scrap, or an item unclassified, by the server
         if category.is_active is False:
             raise KindRefused('line_category_stopped', f'السطر {n}: «{category.name}» موقوف')
         own, sent = _karat(category.karat), _karat(line.get('karat'))

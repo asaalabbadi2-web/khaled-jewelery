@@ -23,6 +23,7 @@ from app import app as flask_app
 from models import Account, SafeBox, Settings, Supplier, db
 from tests.retraction_world import world  # noqa: F401 (fixture)
 from tests.test_weight_position import _post
+from tests.purchase_category import sale_categorized
 
 D = dt.datetime
 
@@ -175,8 +176,8 @@ def _sell(headers, world, when, price, grams):
         'customer_id': world['customer'].id, 'invoice_type': 'بيع', 'gold_type': 'new',
         'date': when.isoformat(), 'total': price, 'total_weight': grams, 'total_tax': 0.0, 'amount_paid': price,
         'payments': [{'payment_method_id': world['pm'].id, 'amount': price}],
-        'items': [{'name': 'سلسال', 'karat': 21, 'weight': grams, 'price': price, 'net': price, 'quantity': 1,
-                   'wage': 0, 'selling_price': price}]})
+        'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': grams, 'price': price, 'net': price,
+                                    'quantity': 1, 'wage': 0, 'selling_price': price}])})
 
 
 def test_against_sales_each_month_says_what_was_sold_and_charts_both(auth_headers, world, bought):

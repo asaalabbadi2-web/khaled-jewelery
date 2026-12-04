@@ -23,6 +23,7 @@ import pytest
 
 from models import Item, Settings, db
 from services.pieces import register_piece
+from tests.purchase_category import sale_category_of
 from tests.test_piece_registration import bangles_by_the_piece  # noqa: F401
 from tests.test_receiving_correction import _received, showroom  # noqa: F401
 from tests.test_stock_count import NOW, roles  # noqa: F401
@@ -85,9 +86,11 @@ def test_the_scrap_names_are_not_pieces_and_stand(app, auth_headers, receiving):
 @pytest.mark.parametrize('invoice_type', ['بيع', 'شراء من عميل', 'مرتجع شراء'])
 def test_no_invoice_makes_an_item(app, auth_headers, invoice_type):
     before = Item.query.count()
+    line = {'create_inline': True, 'name': 'قطعة', 'karat': 21, 'weight': 5.0}
+    if invoice_type == 'بيع':
+        line['category_id'] = sale_category_of(21)          # a sale's line names its category (SALE-LINE-001)
     r = _client(app).post('/api/invoices', headers=auth_headers, json={
-        'invoice_type': invoice_type, 'date': '2026-11-09T10:00:00',
-        'items': [{'create_inline': True, 'name': 'قطعة', 'karat': 21, 'weight': 5.0}]})
+        'invoice_type': invoice_type, 'date': '2026-11-09T10:00:00', 'items': [line]})
     assert r.status_code == 400 and r.get_json()['error'] == 'piece_born_on_receiving', r.get_data(as_text=True)
     assert Item.query.count() == before
 

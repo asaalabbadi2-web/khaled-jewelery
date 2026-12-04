@@ -26,6 +26,7 @@ from flask import g
 from models import Attachment, Invoice, db
 from services.attachments import (MAX_PER_RECORD, SCRAP_GOLD_PHOTO, AttachmentRefused, add_media_to_zip,
                                   check_linkable, media_root, read_image, restore_media_from_zip, store)
+from tests.purchase_category import sale_categorized
 from tests.retraction_world import world  # noqa: F401 (fixture)
 
 NOW = dt.datetime(2026, 11, 17, 18, 0)
@@ -131,6 +132,7 @@ def test_a_scrap_purchase_saved_with_its_photos_links_them_and_a_refused_one_wri
     assert Invoice.query.count() == before, 'refused, no invoice written'
     sale = _client().post('/api/invoices', headers=auth_headers,
                           json={**_scrap_purchase(world), 'invoice_type': 'بيع', 'gold_type': 'new',
+                                'items': sale_categorized(_scrap_purchase(world)['items']),
                                 'attachment_ids': [_upload(auth_headers, jpeg(salt=b'c')).get_json()['id']]})
     assert sale.status_code == 400 and sale.get_json()['error'] == 'attachments_not_allowed'
 

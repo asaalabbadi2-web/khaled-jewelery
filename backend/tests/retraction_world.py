@@ -12,6 +12,7 @@ import pytest
 
 from app import app as flask_app
 from models import Account, Customer, Employee, PaymentMethod, SafeBox, Settings, db
+from tests.purchase_category import sale_categorized
 
 SHAPES = ('scrap_purchase_paid', 'scrap_purchase_unpaid', 'sale_on_credit')
 
@@ -57,9 +58,9 @@ def _payload(world, shape, *, held):
         return {'customer_id': world['customer'].id, 'invoice_type': 'بيع', 'gold_type': 'new',
                 'employee_id': world['holder'].id, 'date': datetime.now().isoformat(),
                 'total': price, 'total_weight': 2.0, 'total_tax': 0.0, 'amount_paid': 0.0, 'payments': [],
-                'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': price, 'net': price,
-                           'quantity': 1, 'wage': 0, 'selling_price': price,
-                           'discount_amount': 200.0 if held else 0.0}]}
+                'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': price, 'net': price,
+                                            'quantity': 1, 'wage': 0, 'selling_price': price,
+                                            'discount_amount': 200.0 if held else 0.0}])}
     paid = shape == 'scrap_purchase_paid'
     return {'customer_id': world['customer'].id, 'invoice_type': 'شراء من عميل', 'gold_type': 'scrap',
             'transaction_type': 'buy', 'employee_id': world['holder'].id,

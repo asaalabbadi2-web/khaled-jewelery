@@ -26,6 +26,7 @@ from app import app as flask_app
 from models import (Account, AccountingMapping, Customer, Employee, Invoice, JournalEntry, JournalEntryLine,
                     PaymentMethod, SafeBox, Settings, db)
 from services.gold_cost import pool_state, replay
+from tests.purchase_category import sale_category_of
 from tests.test_gold_cost import _account, _child, _entry, _role_twin
 
 SCRAP_ROLE = 'scrap_cost_of_sales'
@@ -130,7 +131,8 @@ def _sale(headers, w, *, grams=10.0, price=7000.0, gold_type='new', day=21):
         'total': price, 'total_weight': grams, 'total_tax': 0.0, 'total_cost': 1.0, 'amount_paid': 0.0,
         'payments': [],
         'items': [{'name': 'سلسال', 'karat': 21, 'weight': grams, 'price': price, 'net': price, 'quantity': 1,
-                   'wage': 0, 'selling_price': price}]})
+                   'wage': 0, 'selling_price': price,
+                   **({'category_id': sale_category_of(21)} if gold_type == 'new' else {})}]})
     return resp
 
 

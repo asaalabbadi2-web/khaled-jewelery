@@ -28,6 +28,7 @@ from flask import g
 from app import app as flask_app
 from models import Invoice, InvoiceItem, db
 from tests.retraction_world import world  # noqa: F401 (fixture)
+from tests.purchase_category import sale_categorized
 
 
 @pytest.fixture(scope='module')
@@ -63,8 +64,9 @@ def _sale(headers, world, *, held=False):
         'employee_id': world['holder'].id, 'date': __import__('datetime').datetime.now().isoformat(),
         'total': total, 'total_weight': sum(w for _, w, _, _ in LINES), 'total_tax': 0.0, 'total_cost': 0.0,
         'amount_paid': total, 'payments': [{'payment_method_id': world['pm'].id, 'amount': total}],
-        'items': [{'name': n, 'karat': 21, 'weight': w, 'quantity': q, 'price': p, 'net': p, 'wage': 0,
-                   'selling_price': p, 'discount_amount': (0.4 * p if held else 0.0)} for n, w, q, p in LINES],
+        'items': sale_categorized([{'name': n, 'karat': 21, 'weight': w, 'quantity': q, 'price': p, 'net': p,
+                                    'wage': 0, 'selling_price': p, 'discount_amount': (0.4 * p if held else 0.0)}
+                                   for n, w, q, p in LINES]),
     }
     resp = _post(headers, payload)
     assert resp.status_code == 201, resp.get_json()

@@ -23,6 +23,7 @@ from app import app as flask_app
 from models import Employee, Invoice, db
 from tests.retraction_world import world  # noqa: F401 (fixture)
 from tests.test_weight_position import _post
+from tests.purchase_category import sale_categorized
 
 D = dt.datetime
 
@@ -39,8 +40,8 @@ def _sale(headers, world, when, total, weight, employee_id):
         'customer_id': world['customer'].id, 'invoice_type': 'بيع', 'gold_type': 'new',
         'date': when.isoformat(), 'total': total, 'total_weight': weight,
         'total_tax': 0.0, 'amount_paid': total, 'payments': [{'payment_method_id': world['pm'].id, 'amount': total}],
-        'items': [{'name': 'سلسال', 'karat': 21, 'weight': weight, 'price': total, 'net': total,
-                   'quantity': 1, 'wage': 0, 'selling_price': total}]})
+        'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': weight, 'price': total, 'net': total,
+                                    'quantity': 1, 'wage': 0, 'selling_price': total}])})
     db.session.get(Invoice, invoice_id).employee_id = employee_id
     db.session.commit()
     return invoice_id

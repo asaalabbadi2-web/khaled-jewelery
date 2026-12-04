@@ -19,6 +19,7 @@ from flask import g
 
 from app import app as flask_app
 from models import Customer, Invoice, db
+from tests.purchase_category import sale_categorized
 from tests.retraction_world import _payload, world  # noqa: F401 -- the fixture
 
 
@@ -45,6 +46,7 @@ def _sale(w, **extra):
     payload = _payload(w, 'sale_on_credit', held=False)
     payload['customer_id'] = _named_customer().id
     payload.update(extra)
+    sale_categorized(payload['items'])               # a sale's line names its category (SALE-LINE-001)
     return payload
 
 

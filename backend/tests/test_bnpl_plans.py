@@ -15,6 +15,7 @@ import pytest
 
 from models import Invoice, InvoicePayment, PaymentMethod, PaymentMethodPlan, db
 from tests.retraction_world import world  # noqa: F401 (fixture)
+from tests.purchase_category import sale_categorized
 
 
 @pytest.fixture(autouse=True)
@@ -38,8 +39,8 @@ def _sale(world, payment):
             'employee_id': world['holder'].id, 'date': datetime.now().isoformat(),
             'total': 1000.0, 'total_weight': 2.0, 'total_tax': 0.0, 'amount_paid': 1000.0,
             'payments': [{'amount': 1000.0, **payment}],
-            'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
-                       'quantity': 1, 'wage': 0, 'selling_price': 1000.0}]}
+            'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': 1000.0, 'net': 1000.0,
+                                        'quantity': 1, 'wage': 0, 'selling_price': 1000.0}])}
 
 
 def _post(app, auth_headers, body):

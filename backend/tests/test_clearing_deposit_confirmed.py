@@ -22,6 +22,7 @@ from models import (Account, ClearingDeposit, Customer, InvoicePayment, JournalE
                     SafeBox, Voucher, db)
 from routes.clearing import _create_clearing_settlement_voucher
 from tests.retraction_world import world  # noqa: F401 (fixture)
+from tests.purchase_category import sale_categorized
 
 
 @pytest.fixture(autouse=True)
@@ -60,8 +61,8 @@ def _settled(headers, t, amount, fee):
             'employee_id': t['world']['holder'].id, 'date': datetime.now().isoformat(),
             'total': amount, 'total_weight': 2.0, 'total_tax': 0.0, 'amount_paid': amount,
             'payments': [{'payment_method_id': t['pm'].id, 'amount': amount}],
-            'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': amount, 'net': amount,
-                       'quantity': 1, 'wage': 0, 'selling_price': amount}]}
+            'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': amount, 'net': amount,
+                                        'quantity': 1, 'wage': 0, 'selling_price': amount}])}
     g.pop('current_user', None)
     resp = flask_app.test_client().post('/api/invoices', headers=headers, json=body)
     assert resp.status_code == 201, resp.get_data(as_text=True)[:300]
@@ -213,8 +214,8 @@ def test_the_manual_settlement_is_charged_by_the_one_computation(auth_headers, t
                 'employee_id': t['world']['holder'].id, 'date': datetime.now().isoformat(),
                 'total': amount, 'total_weight': 2.0, 'total_tax': 0.0, 'amount_paid': amount,
                 'payments': [{'payment_method_id': t['pm'].id, 'amount': amount, 'installments': plan}],
-                'items': [{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': amount, 'net': amount,
-                           'quantity': 1, 'wage': 0, 'selling_price': amount}]}
+                'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 2.0, 'price': amount, 'net': amount,
+                                            'quantity': 1, 'wage': 0, 'selling_price': amount}])}
         resp = _post(auth_headers, '/api/invoices', body)
         assert resp.status_code == 201, resp.get_data(as_text=True)[:300]
         ids.append(InvoicePayment.query.filter_by(invoice_id=resp.get_json()['id']).one().id)

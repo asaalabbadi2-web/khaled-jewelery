@@ -25,7 +25,7 @@ import pytest
 import requests as _requests
 
 from app import app as flask_app
-from models import db, Customer, Invoice, InvoiceItem, Item
+from models import db, Category, Customer, Invoice, InvoiceItem, Item
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -47,6 +47,24 @@ def _mock_availability(available: bool, reserved_until: str | None = None) -> Ma
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def worked_category():
+    """A worked category of 21k, for a sale's line that names no piece (SALE-LINE-001), and cleaned up after."""
+    with flask_app.app_context():
+        category = Category(name=f"تصنيف بوابة {uuid.uuid4().hex[:8]}", karat="21", is_active=True, is_scrap=False)
+        db.session.add(category)
+        db.session.commit()
+        category_id = category.id
+
+    yield category_id
+
+    with flask_app.app_context():
+        category = db.session.get(Category, category_id)
+        if category:
+            db.session.delete(category)
+        db.session.commit()
+
 
 @pytest.fixture()
 def client(access_token):
@@ -594,7 +612,7 @@ class TestPosClaimProtocol:
             )
 
     def test_t22c_sale_failure_releases_claim(
-        self, client, sale_item, valid_customer_id
+        self, client, sale_item, valid_customer_id, worked_category
     ):
         """T2.2-C: sale fails (non-existent second item) → claim RELEASED, item freed."""
         released: list[tuple[int, str]] = []
@@ -610,7 +628,7 @@ class TestPosClaimProtocol:
                 {"item_id": sale_item, "quantity": 1, "price": 1215.0,
                  "weight": 5.0, "karat": "21"},
                 {"item_id": 999_999, "quantity": 1, "price": 500.0,
-                 "weight": 3.0, "karat": "21"},
+                 "weight": 3.0, "karat": "21", "category_id": worked_category},   # past the kind check
             ],
         }
 

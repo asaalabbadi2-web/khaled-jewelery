@@ -21,6 +21,7 @@ from tests.test_receiving_correction import showroom  # noqa: F401
 from tests.test_return_takes_its_piece import _cash, _post, _return, _sell, as_production  # noqa: F401
 from tests.test_stock_count import NOW, roles  # noqa: F401
 from tests.test_supplier_purchase_effect import app, rollback_after_each, world  # noqa: F401
+from tests.purchase_category import sale_categorized
 
 
 @pytest.fixture
@@ -116,8 +117,8 @@ def test_a_line_by_weight_says_no_label(auth_headers, as_production, world, role
         'customer_id': Customer.query.first().id, 'invoice_type': 'بيع', 'gold_type': 'new',
         'date': datetime.now().isoformat(), 'total': 2000.0, 'total_weight': 4.0, 'total_tax': 0.0,
         'amount_paid': 2000.0, 'payments': [{'payment_method_id': pm.id, 'amount': 2000.0}],
-        'items': [{'name': 'سلسال', 'karat': 21, 'weight': 4.0, 'wage': 20.0, 'quantity': 1, 'price': 2000.0,
-                   'net': 2000.0, 'selling_price': 2000.0}]})
+        'items': sale_categorized([{'name': 'سلسال', 'karat': 21, 'weight': 4.0, 'wage': 20.0, 'quantity': 1,
+                                    'price': 2000.0, 'net': 2000.0, 'selling_price': 2000.0}])})
     assert resp.status_code == 201, resp.get_json()
     back = _post(auth_headers, _return(resp.get_json(), weight=4.0, price=2000.0))
     assert back.status_code == 201, back.get_json()

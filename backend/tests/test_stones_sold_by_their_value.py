@@ -24,6 +24,7 @@ import pytest
 from app import app as flask_app
 from models import AccountingMapping, Invoice, SafeBox, SafeBoxTransaction, Settings, db
 from tests.test_gold_sold_at_its_cost import _cash, _from, _lines, _map, world  # noqa: F401 (fixture)
+from tests.purchase_category import sale_categorized
 
 ROLE = 'stones_sales'
 
@@ -58,7 +59,7 @@ def _sale(headers, w, *, stones=2.5, value=500.0, kind='priced', price=7000.0):
         'customer_id': w['customer'].id, 'invoice_type': 'بيع', 'gold_type': 'new',
         'employee_id': w['holder'].id, 'date': datetime(2026, 10, 21, 12).isoformat(),
         'total': price, 'total_weight': 14.4, 'total_tax': 0.0, 'total_cost': 1.0, 'amount_paid': 0.0,
-        'payments': [], 'items': [item]})
+        'payments': [], 'items': sale_categorized([item])})
 
 
 def _stones_out(safe, invoice_id):
