@@ -10,8 +10,12 @@ import '../widgets/reader_capture.dart';
 /// it held -- so the right one can be found from «فحص القارئ».
 typedef ReaderBroadcastHeard = ({String? value, List<String> keys});
 
-/// Who hears the reader now: the reading of the screen shown ([current]), the last attached first.
-typedef ReaderBroadcastHearer = ({bool Function() current, void Function(String text) hear});
+/// What a screen reads for (ADR-111 ب3): one piece at a time -- near, not the next showcase -- or a count.
+enum ReaderUse { one, count }
+
+/// Who hears the reader now: the reading of the screen shown ([current]), the last attached first; and what it
+/// reads for -- the library reads at that use's power.
+typedef ReaderBroadcastHearer = ({bool Function() current, void Function(String text) hear, ReaderUse use});
 
 /// The reader app, stage م1 (the owner, 3 Dec 2026: «نريد تطبيق خاص بالقارئ»): on the reader itself, the app
 /// hears its send mode Broadcast -- each value a broadcast of the reader's own service -- instead of having it
@@ -27,14 +31,19 @@ typedef ReaderBroadcastHearer = ({bool Function() current, void Function(String 
 /// - **or the maker's library** (ADR-111 ب1): on a Seuic reader the app opens the reader itself
 ///   ([sdk]) -- its button starts and stops the reading, its tags come over `kj/reader/sdk` -- with nothing
 ///   set in the reader's own app. One source at a time; whatever the source, a value reaches the screen shown
-///   by the one door ([_hand]).
+///   by the one door ([_hand]). Its button reads for a screen shown alone, at the power of that screen's use
+///   ([powerFor]); none shown, the reader does not read (ب3). A screen of one piece takes the nearest tag of
+///   each press -- the strongest signal among ours -- when the button is let go; a count takes every tag as it
+///   comes (the owner, 5 Dec 2026: a tag at 5 cm read with some at 50 cm).
 class ReaderBroadcast extends ChangeNotifier {
   ReaderBroadcast({
     EventChannel channel = const EventChannel('kj/reader/broadcast'),
     EventChannel sdkChannel = const EventChannel('kj/reader/sdk'),
+    MethodChannel control = const MethodChannel('kj/reader/sdk-control'),
     bool? supported,
   })  : _channel = channel,
         _sdkChannel = sdkChannel,
+        _control = control,
         _supported = supported;
 
   static ReaderBroadcast instance = ReaderBroadcast();
@@ -48,13 +57,16 @@ class ReaderBroadcast extends ChangeNotifier {
   static const _onKey = 'reader_broadcast_on';
   static const _sdkKey = 'reader_sdk_on';
   static const _powerKey = 'reader_sdk_power';
+  static const _onePowerKey = 'reader_sdk_power_one';
 
-  /// The library's read power, in dBm (ADR-111 ب2): near, medium, full -- this device's choice, full unless set.
-  static const powers = [15, 25, 33];
+  /// The library's read power, in dBm (ADR-111 ب2): nearest, near, medium, full -- this device's choice.
+  static const powers = [10, 15, 25, 33];
   static const defaultPower = 33;
+  static const defaultOnePower = 10;
 
   final EventChannel _channel;
   final EventChannel _sdkChannel;
+  final MethodChannel _control;
   final bool? _supported;
 
   bool get supported => _supported ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
@@ -66,8 +78,11 @@ class ReaderBroadcast extends ChangeNotifier {
   /// Read through the maker's library instead of the broadcast (ADR-111): this device's choice.
   bool sdk = false;
 
-  /// The power the library opens the reader at.
+  /// The power a count reads at (and the library opens the reader at), and one piece's.
   int power = defaultPower;
+  int onePower = defaultOnePower;
+
+  int powerFor(ReaderUse use) => use == ReaderUse.count ? power : onePower;
 
   /// The library's reader: opened, and its button's presses since; and what it said it reads with -- its power,
   /// region and module, as the reader reports them, not as asked.
@@ -79,6 +94,12 @@ class ReaderBroadcast extends ChangeNotifier {
   /// Reads that were not our tags -- another maker's chips near the reader (a printer's blank roll): the
   /// screen reads ours alone, so they are counted here, by the one rule of what our tag is (ReaderCapture).
   int foreign = 0;
+
+  /// The press now: whether the button is held, what the screen it reads for reads for, and -- for one piece --
+  /// the strongest signal of each of our tags heard during it.
+  bool _held = false;
+  ReaderUse? _pressUse;
+  final Map<String, int> _nearest = {};
 
   /// What was heard since the app opened: broadcasts, and the extras of the last one.
   int heard = 0;
@@ -97,22 +118,30 @@ class ReaderBroadcast extends ChangeNotifier {
     on = prefs.getBool(_onKey) ?? false;
     sdk = prefs.getBool(_sdkKey) ?? false;
     power = prefs.getInt(_powerKey) ?? defaultPower;
+    onePower = prefs.getInt(_onePowerKey) ?? defaultOnePower;
     _listen();
   }
 
   Future<void> save(
-      {required String action, required String extra, required bool on, bool sdk = false, int? power}) async {
+      {required String action,
+      required String extra,
+      required bool on,
+      bool sdk = false,
+      int? power,
+      int? onePower}) async {
     this.action = action.trim();
     this.extra = extra.trim();
     this.on = on;
     this.sdk = sdk;
     if (power != null) this.power = power;
+    if (onePower != null) this.onePower = onePower;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_actionKey, this.action);
     await prefs.setString(_extraKey, this.extra);
     await prefs.setBool(_onKey, on);
     await prefs.setBool(_sdkKey, sdk);
     await prefs.setInt(_powerKey, this.power);
+    await prefs.setInt(_onePowerKey, this.onePower);
     _listen();
   }
 
@@ -169,25 +198,56 @@ class ReaderBroadcast extends ChangeNotifier {
           .where((f) => f.isNotEmpty);
       sdkFacts = facts.isEmpty ? null : facts.join(' · ');
     }
-    if (map['key'] == 'down') presses++;
+    if (map['key'] == 'down') {
+      presses++;
+      final shown = _shown();
+      _held = true;
+      _pressUse = shown?.use;
+      _nearest.clear();
+      _startFor(shown);
+    }
     final tags = [for (final t in (map['tags'] as List? ?? const [])) Map<String, dynamic>.from(t as Map)];
     heard += tags.length;
     foreign += tags.where((t) => !ReaderCapture.isTag('${t['value'] ?? ''}')).length;
     notifyListeners();
     for (final tag in tags) {
-      _hand(tag['value'] as String?);
+      final value = '${tag['value'] ?? ''}';
+      if (_pressUse != ReaderUse.one) {
+        _hand(value);
+      } else if (_held && ReaderCapture.isTag(value)) {
+        final rssi = (tag['rssi'] as num?)?.toInt() ?? -1000;
+        if (rssi > (_nearest[value] ?? -1000)) _nearest[value] = rssi;
+      }
+      // one piece, the button let go: a tag still arriving is not a second piece
     }
+    if (map['key'] == 'up') {
+      _held = false;
+      if (_pressUse == ReaderUse.one && _nearest.isNotEmpty) {
+        final nearest = _nearest.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+        _nearest.clear();
+        _hand(nearest);
+      }
+    }
+  }
+
+  /// The reading of the screen shown, if any: the last attached that is current.
+  ReaderBroadcastHearer? _shown() {
+    for (final hearer in _hearers.reversed) {
+      if (hearer.current()) return hearer;
+    }
+    return null;
+  }
+
+  /// The button pressed: the reading starts for the screen shown, at its use's power; none shown, none.
+  void _startFor(ReaderBroadcastHearer? shown) {
+    if (shown == null) return;
+    _control.invokeMethod<bool>('start', {'power': powerFor(shown.use)}).catchError((Object _) => false);
   }
 
   /// The one door (ADR-111 2): a value, whatever its source, to the reading of the screen shown alone.
   void _hand(String? value) {
     if (value == null || value.isEmpty) return;
-    for (final hearer in _hearers.reversed) {
-      if (hearer.current()) {
-        hearer.hear(value);
-        return;
-      }
-    }
+    _shown()?.hear(value);
   }
 
   /// A reading that hears the reader while its screen is the one shown; [detach] when it goes.

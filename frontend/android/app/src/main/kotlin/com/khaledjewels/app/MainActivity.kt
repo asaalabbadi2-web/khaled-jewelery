@@ -8,6 +8,7 @@ import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
 
 /**
  * The reader app (the owner, 3 Dec 2026: «نريد تطبيق خاص بالقارئ»), stage م1: the handheld's own send mode
@@ -74,6 +75,16 @@ class MainActivity : FlutterActivity() {
                 }
             }
         )
+        // ب3: Dart starts the reading for the screen shown, at its power, once the button is pressed
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kj/reader/sdk-control").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    val power = (call.argument<Number>("power"))?.toInt() ?: sdkPower
+                    result.success(seuic?.start(power) ?: false)
+                }
+                else -> result.notImplemented()
+            }
+        }
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "kj/reader/sdk").setStreamHandler(
             object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink) {

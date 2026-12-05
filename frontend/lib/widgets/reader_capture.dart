@@ -127,12 +127,14 @@ class ReaderCapture {
 
   /// Hears the reader's broadcasts while [context]'s screen is the one shown -- as the focused field did:
   /// a screen under another, or under a dialog, hears nothing. Once; let go by [dispose].
-  void hearBroadcast(BuildContext context, {ReaderBroadcast? broadcast}) {
+  /// [use]: what the screen reads for -- one piece, or a count -- the library reading at its power (ADR-111 ب3).
+  void hearBroadcast(BuildContext context, {ReaderBroadcast? broadcast, ReaderUse use = ReaderUse.one}) {
     if (_hearer != null) return;
     _broadcast = broadcast;
     final hearer = (
       current: () => context.mounted && (ModalRoute.of(context)?.isCurrent ?? true),
       hear: heard,
+      use: use,
     );
     _hearer = hearer;
     (broadcast ?? ReaderBroadcast.instance).attach(hearer);

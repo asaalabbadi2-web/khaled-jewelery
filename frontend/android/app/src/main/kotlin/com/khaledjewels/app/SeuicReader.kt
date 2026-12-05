@@ -23,12 +23,18 @@ import io.flutter.plugin.common.EventChannel
  * ب2: on every open the app sets the reading itself -- the power this device chose, and the preset for many
  * tags at once (session S1, target A, TagFocus), the one UHFTool calls «Read multiple labels completely» -- and
  * says what the reader then reads with, as it reports it: its power, region and module.
+ *
+ * ب3: the button no longer starts the reading itself. Pressed, it is told to Dart, which starts it ([start]) for
+ * the screen shown at that screen's power -- or not at all when no reader screen is shown. Let go, the reading
+ * stops here at once; a start that arrives after the button was let go is not obeyed.
  */
 class SeuicReader(private val context: Context, private val events: EventChannel.EventSink) {
     private val main = Handler(Looper.getMainLooper())
     private var uhf: UHFService? = null
     private var keys: ScanKeyService? = null
     private var reading = false
+    private var held = false
+    private var power: Int? = null
 
     private val tags = object : IReadTagsListener {
         override fun tagsRead(list: List<EPC>?) {
@@ -51,7 +57,9 @@ class SeuicReader(private val context: Context, private val events: EventChannel
     fun open(power: Int): Boolean {
         val service = UHFService.getInstance(context)
         if (!service.isOpen && !service.open()) return false
-        if (power in MIN_POWER..MAX_POWER) runCatching { service.setPower(power) }
+        if (power in MIN_POWER..MAX_POWER && runCatching { service.setPower(power) }.getOrDefault(false)) {
+            this.power = power
+        }
         runCatching {
             service.setParameters(UHFService.PARAMETER_INVENTORY_SESSION, SESSION_S1)
             service.setParameters(UHFService.PARAMETER_INVENTORY_SESSION_TARGET, TARGET_A)
@@ -74,19 +82,35 @@ class SeuicReader(private val context: Context, private val events: EventChannel
     }
 
     private fun press(code: Int) {
+        held = true
         events.success(mapOf("key" to "down", "code" to code))
-        if (!reading) reading = uhf?.inventoryStart() == true
+    }
+
+    /** Dart's answer to a press: read at [power] dBm while the button is still held. */
+    fun start(power: Int): Boolean {
+        val service = uhf ?: return false
+        if (!held || reading) return reading
+        if (power in MIN_POWER..MAX_POWER && power != this.power &&
+            runCatching { service.setPower(power) }.getOrDefault(false)
+        ) {
+            this.power = power
+        }
+        reading = service.inventoryStart()
+        return reading
     }
 
     private fun release(code: Int) {
-        events.success(mapOf("key" to "up", "code" to code))
+        held = false
+        // stopped first: one piece takes the nearest tag of the press when it hears the button let go
         if (reading) uhf?.inventoryStop()
         reading = false
+        events.success(mapOf("key" to "up", "code" to code))
     }
 
     fun close() {
         runCatching { if (reading) uhf?.inventoryStop() }
         reading = false
+        held = false
         runCatching { keys?.unregisterCallback(button) }
         keys = null
         runCatching { uhf?.unregisterReadTags(tags) }

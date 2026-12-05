@@ -25,6 +25,7 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
   late bool _on = widget.broadcast.on;
   late bool _sdk = widget.broadcast.sdk;
   late int _power = widget.broadcast.power;
+  late int _onePower = widget.broadcast.onePower;
   bool _saving = false;
 
   @override
@@ -36,9 +37,27 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    await widget.broadcast.save(action: _action.text, extra: _extra.text, on: _on, sdk: _sdk, power: _power);
+    await widget.broadcast.save(action: _action.text, extra: _extra.text, on: _on, sdk: _sdk, power: _power, onePower: _onePower);
     if (mounted) setState(() => _saving = false);
   }
+
+  Widget _powerChoice(ThemeData theme, String title, String key, int selected, void Function(int) choose) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(title, style: theme.textTheme.titleSmall),
+        const SizedBox(height: 8),
+        SegmentedButton<int>(
+          segments: [
+            for (final (i, dbm) in ReaderBroadcast.powers.indexed)
+              ButtonSegment(
+                value: dbm,
+                label: Text('${const ['أقرب', 'قريب', 'متوسط', 'كامل'][i]} ${isolateLatin('$dbm dBm')}',
+                    key: Key('$key-$dbm')),
+              ),
+          ],
+          selected: {selected},
+          onSelectionChanged: (v) => setState(() => choose(v.first)),
+        ),
+      ]);
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +68,7 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
       builder: (context, _) {
         final b = widget.broadcast;
         final changed =
-            _action.text.trim() != b.action || _extra.text.trim() != b.extra || _on != b.on || _sdk != b.sdk || _power != b.power;
+            _action.text.trim() != b.action || _extra.text.trim() != b.extra || _on != b.on || _sdk != b.sdk || _power != b.power || _onePower != b.onePower;
         return Card(
           key: const Key('reader-broadcast'),
           child: Padding(
@@ -65,21 +84,11 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
                 onChanged: (v) => setState(() => _sdk = v),
               ),
               if (_sdk) ...[
-                // the read power (ADR-111 ب2): near enough not to read the next showcase, or the whole of it
-                Text('قوة القراءة', style: theme.textTheme.titleSmall),
+                // the read power (ADR-111 ب2, ب3): a count's -- the whole showcase -- and one piece's -- near enough
+                // not to read the next one
+                _powerChoice(theme, 'قوة القراءة في الجرد', 'reader-sdk-power', _power, (v) => _power = v),
                 const SizedBox(height: 8),
-                SegmentedButton<int>(
-                  segments: [
-                    for (final (i, dbm) in ReaderBroadcast.powers.indexed)
-                      ButtonSegment(
-                        value: dbm,
-                        label: Text('${const ['قريب', 'متوسط', 'كامل'][i]} ${isolateLatin('$dbm dBm')}',
-                            key: Key('reader-sdk-power-$dbm')),
-                      ),
-                  ],
-                  selected: {_power},
-                  onSelectionChanged: (v) => setState(() => _power = v.first),
-                ),
+                _powerChoice(theme, 'قوة القراءة لقطعة واحدة', 'reader-sdk-one-power', _onePower, (v) => _onePower = v),
                 if (b.sdkFacts != null) ...[
                   const SizedBox(height: 8),
                   Text(isolateLatin(b.sdkFacts!), key: const Key('reader-sdk-facts'), style: theme.textTheme.bodySmall),

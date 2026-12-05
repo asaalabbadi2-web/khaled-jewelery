@@ -57,7 +57,8 @@ class _ReaderCheckScreenState extends State<ReaderCheckScreen> {
   void initState() {
     super.initState();
     _capture.start();
-    _capture.hearBroadcast(context, broadcast: widget.broadcast); // the reader app: its broadcasts, shown
+    // the reader app: its broadcasts, shown -- read as a count, all it reaches
+    _capture.hearBroadcast(context, broadcast: widget.broadcast, use: ReaderUse.count);
   }
 
   @override

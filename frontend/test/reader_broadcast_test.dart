@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _channel = EventChannel('kj/reader/broadcast');
 const _sdkChannel = EventChannel('kj/reader/sdk');
+const _control = MethodChannel('kj/reader/sdk-control');
 const _tag = '4B4A00010000000000999960';
 const _other = '4B4A00010000000000999961';
 
@@ -93,11 +94,26 @@ class _Sdk {
 
   static Map<Object?, Object?>? args0(Object? a) => a as Map<Object?, Object?>?;
 
+  /// What the app asked the reader to do: a reading started at a power, per press.
+  final List<Object?> starts = [];
+
+  void installControl() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_control, (call) async {
+      if (call.method == 'start') starts.add((call.arguments as Map)['power']);
+      return true;
+    });
+  }
+
   void opened({int power = 33}) =>
       sink!.success({'state': 'open', 'power': power, 'region': 'ETSI', 'firmware': 'R2000'});
   void button(String edge, [int code = 249]) => sink!.success({'key': edge, 'code': code});
   void tags(List<String> values) => sink!.success({
         'tags': [for (final v in values) {'value': v, 'rssi': -50}]
+      });
+
+  /// Tags with their signal: the nearer the tag, the stronger (less negative) its RSSI.
+  void signals(List<(String, int)> read) => sink!.success({
+        'tags': [for (final (v, rssi) in read) {'value': v, 'rssi': rssi}]
       });
 }
 
@@ -118,10 +134,11 @@ void main() {
   Future<void> android(WidgetTester tester) async {
     reader.install();
     sdk.install();
+    sdk.installControl();
   }
 
   Future<void> open(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.physicalSize = const Size(390, 1600); // the card holds two power choices (ADR-111 ب3)
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
@@ -345,6 +362,103 @@ void main() {
     expect(said(tester, 'reader-reads'), '1', reason: 'the screen reads ours alone');
     expect(said(tester, 'reader-broadcast-state'),
         'القارئ مفتوح · القوة ${isolateLatin('33 dBm')} · ضغطات الزر 1 · قراءات 3 · ليست من بطاقاتنا 2');
+  });
+
+  // ── b3: the button reads for the screen shown, at the power of its use ──────────────────────────────
+
+  testWidgets('the button reads for the screen shown alone, at the power of its use -- none shown, none read',
+      (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true, power: 33, onePower: 15);
+    late BuildContext root;
+    final piece = ReaderCapture(onEvents: (_) {});
+    final count = ReaderCapture(onEvents: (_) {});
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      root = context;
+      return const Text('no reader here');
+    })));
+    sdk.opened();
+    sdk.button('down');
+    sdk.button('up');
+    await tester.pumpAndSettle();
+    expect(sdk.starts, isEmpty, reason: 'no reader screen shown: the reader does not read');
+
+    Navigator.of(root).push(MaterialPageRoute<void>(builder: (context) {
+      piece.hearBroadcast(context, broadcast: broadcast);
+      return const Text('one piece');
+    }));
+    await tester.pumpAndSettle();
+    sdk.button('down');
+    await tester.pumpAndSettle();
+    expect(sdk.starts, [15], reason: 'one piece: near, not the next showcase');
+
+    Navigator.of(tester.element(find.text('one piece'))).push(MaterialPageRoute<void>(builder: (context) {
+      count.hearBroadcast(context, broadcast: broadcast, use: ReaderUse.count);
+      return const Text('a count');
+    }));
+    await tester.pumpAndSettle();
+    sdk.button('down');
+    await tester.pumpAndSettle();
+    expect(sdk.starts, [15, 33], reason: 'a count: full');
+    count.dispose();
+    piece.dispose();
+  });
+
+  testWidgets("the two powers -- a count's and one piece's -- chosen on the reader and kept", (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    await open(tester);
+    expect((broadcast.power, broadcast.onePower), (33, 10), reason: 'full for a count, nearest for one piece');
+    await tester.tap(find.byKey(const Key('reader-sdk-power-25')));
+    await tester.tap(find.byKey(const Key('reader-sdk-one-power-25')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('reader-broadcast-save')));
+    await tester.pumpAndSettle();
+    final again = ReaderBroadcast(supported: true);
+    await again.load();
+    expect((again.power, again.onePower), (25, 25), reason: 'kept on the device');
+  });
+
+  testWidgets('one piece takes the nearest tag of a press -- the strongest signal -- and a count takes all',
+      (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    late BuildContext root;
+    final pieceHeard = <String>[], countHeard = <String>[];
+    final piece = ReaderCapture(onEvents: (e) => pieceHeard.addAll(e.map((x) => x.value!)));
+    final count = ReaderCapture(onEvents: (e) => countHeard.addAll(e.map((x) => x.value!)));
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      root = context;
+      piece.hearBroadcast(context, broadcast: broadcast);
+      return const Text('one piece');
+    })));
+    sdk.opened();
+
+    // the owner's showcase (5 Dec 2026): one tag 5 cm from the reader, the others 50 cm away
+    sdk.button('down');
+    sdk.signals([(_tag, -58), (_other, -24), ('E28011700000020A1B2C3D4E', -10)]);
+    sdk.signals([(_tag, -55)]);
+    await tester.pumpAndSettle();
+    expect(pieceHeard, isEmpty, reason: 'nothing taken while the button is held');
+    sdk.button('up');
+    await tester.pumpAndSettle();
+    expect(pieceHeard, [_other], reason: 'the nearest of ours; a chip not ours never wins');
+    sdk.signals([(_tag, -20)]);
+    await tester.pumpAndSettle();
+    expect(pieceHeard, [_other], reason: 'a tag arriving after the press is not a second piece');
+
+    Navigator.of(root).push(MaterialPageRoute<void>(builder: (context) {
+      count.hearBroadcast(context, broadcast: broadcast, use: ReaderUse.count);
+      return const Text('a count');
+    }));
+    await tester.pumpAndSettle();
+    sdk.button('down');
+    sdk.signals([(_tag, -58), (_other, -24)]);
+    await tester.pumpAndSettle();
+    expect(countHeard, [_tag, _other], reason: 'a count takes every tag, as it comes');
+    sdk.button('up');
+    count.dispose();
+    piece.dispose();
   });
 
   testWidgets('off Android: nothing to set, nothing listened to', (tester) async {

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../api_service.dart';
+import '../services/reader_broadcast.dart' show ReaderUse;
 import '../theme/app_semantic_colors.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
@@ -234,7 +235,7 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
       clearAfterRead: true,
     )
       ..start()
-      ..hearBroadcast(context); // the reader app: its broadcasts, this screen shown
+      ..hearBroadcast(context, use: ReaderUse.count); // the reader app: its broadcasts, this screen shown -- a count
     _heard
       ..clear()
       ..addAll([for (final r in (scan['reads'] as List? ?? const []).whereType<Map<String, dynamic>>()) if (_isAlert(r)) r['id']]);
