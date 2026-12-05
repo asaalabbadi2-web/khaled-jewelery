@@ -2506,6 +2506,7 @@ class _ScrapPurchaseInvoiceScreenState
             ),
             onChanged: _smartInputChanged,
             onSubmitted: _processSmartInput,
+            onEditingComplete: () {}, // the reader's Enter keeps the focus, after a refusal too (5 Dec 2026)
           ),
         ],
       ),

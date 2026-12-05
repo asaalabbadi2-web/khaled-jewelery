@@ -772,6 +772,21 @@ void main() {
       expect(find.textContaining('اكتب رقم القطعة التي بعناها'), findsOneWidget);
     });
 
+    testWidgets('a label read on an Arabic keyboard is its code, and a refusal keeps the focus (5 Dec 2026)',
+        (tester) async {
+      final api = FakeSalesApi()..piecesByTyped = {'KJ-000005': {...sold, 'in_stock': true}};
+      await open(tester, api: api);
+      final field = find.widgetWithText(TextField, 'امسح بطاقة القطعة أو اكتب رقمها');
+      await tester.enterText(field, '،ـ-٠٠٠٠٠٥');
+      await tester.pumpAndSettle();
+      expect(api.piecesAsked, ['KJ-000005'], reason: 'Shift+K, Shift+J and Arabic digits');
+      expect(find.textContaining('القطعة KJ-000005 في المخزون'), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final editable = tester.widget<EditableText>(find.descendant(of: field, matching: find.byType(EditableText)));
+      expect(editable.focusNode.hasFocus, isTrue, reason: 'the reader\'s Enter after a refusal: the next label read');
+    });
+
     testWidgets('a piece in the stock is not bought, and says why', (tester) async {
       final api = FakeSalesApi()..piecesByTyped = {'5': {...sold, 'in_stock': true}};
       await open(tester, api: api);

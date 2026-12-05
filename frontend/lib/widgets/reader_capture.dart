@@ -39,18 +39,37 @@ class ReaderCapture {
   static final _printedCode = RegExp(r'^KJ-\d{6,}$');
   static final _printedCodes = RegExp(r'KJ-\d{6,}', caseSensitive: false);
 
+  /// What the reader typed, read as the keys it pressed (the owner, 5 Dec 2026, a 2D reader on the
+  /// shop's computer: «عندما تكون اللغه والارقام عربية تكتب عربية ولا يتعرف عليها النظام»). A reader
+  /// types keys and the keyboard's language says what they write: on Arabic, «KJ-» is «،ـ-» (Shift+K,
+  /// Shift+J) or «نت-» (k, j), its digits ٠-٩ or ۰-۹. One character for one: a place in what was
+  /// typed is its place here.
+  static String keysOf(String text) {
+    final out = StringBuffer();
+    for (final rune in text.runes) {
+      out.write(switch (rune) {
+        >= 0x0660 && <= 0x0669 => String.fromCharCode(0x30 + rune - 0x0660),   // ٠-٩
+        >= 0x06F0 && <= 0x06F9 => String.fromCharCode(0x30 + rune - 0x06F0),   // ۰-۹
+        0x060C || 0x0646 => 'K',                                                // ، (Shift+K), ن (k)
+        0x0640 || 0x062A => 'J',                                                // ـ (Shift+J), ت (j)
+        _ => String.fromCharCode(rune),
+      });
+    }
+    return out.toString();
+  }
+
   /// One of our tags: what the print engine writes, «4B4A» («KJ») first.
-  static bool isTag(String v) => _tag.hasMatch(v.trim().toUpperCase());
+  static bool isTag(String v) => _tag.hasMatch(keysOf(v.trim()).toUpperCase());
 
   /// A chip's value of any maker -- ours or a blank's: 24 characters, 0-9 and A-F.
-  static bool isTagShaped(String v) => _tagShaped.hasMatch(v.trim().toUpperCase());
+  static bool isTagShaped(String v) => _tagShaped.hasMatch(keysOf(v.trim()).toUpperCase());
 
   /// A piece's printed number, whole: «KJ-» and its digits.
-  static bool isPrintedCode(String v) => _printedCode.hasMatch(v.trim().toUpperCase());
+  static bool isPrintedCode(String v) => _printedCode.hasMatch(keysOf(v.trim()).toUpperCase());
 
   /// The printed numbers in [text], as typed -- a field the hand types in too (the sale's).
   static List<String> printedCodesIn(String text) =>
-      [for (final m in _printedCodes.allMatches(text)) m.group(0)!.toUpperCase()];
+      [for (final m in _printedCodes.allMatches(keysOf(text))) m.group(0)!.toUpperCase()];
 
   /// How long the reader is quiet before a printed number at the field's end is taken: its digits
   /// may not have all come -- «KJ-1000005» was taken at «KJ-100000» (the owner, 26 Nov 2026). A tag
@@ -143,7 +162,7 @@ class ReaderCapture {
   /// What the reader broadcast: its values, each whole -- read by the same rule as what is typed ([value]),
   /// one press as near reads are, the field untouched.
   void heard(String text) {
-    final upper = text.toUpperCase();
+    final upper = keysOf(text).toUpperCase();
     final found = value.allMatches(upper).toList();
     if (found.isEmpty) return;
     final now = _now;
@@ -175,7 +194,8 @@ class ReaderCapture {
 
   void _typed(String text, {required bool settled}) {
     _quiet?.cancel();
-    final upper = text.toUpperCase();
+    final typedUpper = text.toUpperCase();
+    final upper = keysOf(typedUpper);           // what was read; what was typed kept for what is left
     var found = value.allMatches(upper).toList();
     if (!settled && found.isNotEmpty && found.last.end == upper.length && found.last.group(0)!.startsWith('KJ-')) {
       found = found.sublist(0, found.length - 1);
@@ -189,7 +209,7 @@ class ReaderCapture {
         (
           kind: 'read',
           value: found[i].group(0)!,
-          gapBefore: i > 0 ? upper.substring(found[i - 1].end, found[i].start) : '',
+          gapBefore: i > 0 ? typedUpper.substring(found[i - 1].end, found[i].start) : '',
           press: press,
           ms: now,
         ),
@@ -198,7 +218,7 @@ class ReaderCapture {
     lastValue = events.last.value;
     lastPress = press;
     if (clearAfterRead) {
-      final rest = upper.substring(found.last.end).replaceFirst(RegExp(r'^\s+'), '');
+      final rest = typedUpper.substring(found.last.end).replaceFirst(RegExp(r'^\s+'), '');
       field.value = TextEditingValue(text: rest, selection: TextSelection.collapsed(offset: rest.length));
       _taken = 0;
     }

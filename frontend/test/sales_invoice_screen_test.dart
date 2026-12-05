@@ -596,6 +596,32 @@ void main() {
       });
     });
 
+    // The owner, 5 Dec 2026, a 2D reader on the shop's computer: «عندما تكون اللغه والارقام عربية تكتب
+    // عربية ولا يتعرف عليها النظام». The reader types keys; the keyboard's language says what they write.
+    testWidgets('a label read on an Arabic keyboard is its code: «،ـ-٠٠٠٠٠٥» and «نت-000006» (5 Dec 2026)',
+        (tester) async {
+      final other = {...coded, 'id': 42, 'item_code': 'KJ-000006', 'barcode': 'KJ-000006'};
+      await open(tester, api: FakeSalesApi()..stockItems = [coded, other], items: [coded, other]);
+      final field = find.widgetWithText(TextField, 'امسح الباركود أو ابحث...');
+      await tester.enterText(field, '،ـ-٠٠٠٠٠٥');
+      await tester.pumpAndSettle();
+      expect(find.text('1 صنف'), findsWidgets, reason: 'Shift+K, Shift+J and Arabic digits: KJ-000005');
+      await tester.enterText(field, 'نت-000006');
+      await tester.pumpAndSettle();
+      expect(find.text('2 صنف'), findsWidgets, reason: 'k and j unshifted: KJ-000006');
+    });
+
+    // The owner, 5 Dec 2026: «عند قرائة بطاقة خاطئة او ظهور رسالة خطأ يفقد حقل كتابة الصنف التركيز».
+    testWidgets('the reader\'s Enter after a refusal leaves the focus in the field (5 Dec 2026)', (tester) async {
+      final api = FakeSalesApi()..stockItems = [coded];
+      await open(tester, api: api, items: [coded]);
+      await scan(tester, '21');
+      expect(find.text('لا قطعة بالرقم 21'), findsOneWidget);
+      final field = find.widgetWithText(TextField, 'امسح الباركود أو ابحث...');
+      final editable = tester.widget<EditableText>(find.descendant(of: field, matching: find.byType(EditableText)));
+      expect(editable.focusNode.hasFocus, isTrue, reason: 'the next label read with no touch');
+    });
+
     testWidgets('a printed code not added still empties the field: the next read is not glued to it', (tester) async {
       await open(tester, api: FakeSalesApi()..stockItems = [coded], items: [coded]);
       final field = find.widgetWithText(TextField, 'امسح الباركود أو ابحث...');

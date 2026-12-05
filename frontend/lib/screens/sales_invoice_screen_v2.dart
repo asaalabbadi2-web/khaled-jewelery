@@ -3797,6 +3797,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
             ),
             onChanged: _smartInputChanged,
             onSubmitted: _entered,
+            onEditingComplete: () {}, // the reader's Enter keeps the focus, after a refusal too (5 Dec 2026)
           ),
           if (_isLoadingItems)
             Padding(
