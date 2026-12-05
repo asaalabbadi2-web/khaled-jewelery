@@ -8,13 +8,17 @@ The laws:
   - the last uploaded is the current one: what every reader should carry -- any signed-in user asks for it
     and downloads it (a reader compares the fingerprint of what it carries);
   - only the last two files stay on disk; their records stay;
-  - app_releases/ is not in the backup: a build's output, rebuilt from the code and the release key.
+  - app_releases/ is not in the backup: a build's output, rebuilt from the code and the release key;
+  - (the shop, 5 Dec 2026) a file cut short on its way -- 17.8 MB of 43.8 -- is said so, not «not an APK»; and a
+    copy signed with the debug key (a trial build: the 88 MB one became the current release) or not signed at all
+    is refused: what every reader installs is the release signed with the shop's key.
 
 Run:
     python -m pytest tests/test_app_release.py -v
 """
 import io
 import os
+import struct
 import uuid
 import zipfile
 
@@ -38,13 +42,27 @@ def fenced(app, db_fence, tmp_path, monkeypatch):
     yield
 
 
-def apk(salt=b''):
-    """An Android package's shape: a zip with its manifest and its code."""
+def signed(raw, signer=b'CN=Khaled Jewels Reader, O=Khaled Jewels, C=SA'):
+    """*raw* with an APK Signing Block before its central directory, its certificate naming *signer* -- where
+    Android's v2/v3 signature lives (the release and the trial copies alike carry only this)."""
+    eocd = raw.rfind(b'PK\x05\x06')
+    cd = struct.unpack('<I', raw[eocd + 16:eocd + 20])[0]
+    pairs = struct.pack('<Q', 4 + len(signer)) + struct.pack('<I', 0x7109871A) + signer
+    size = len(pairs) + 8 + 16
+    block = struct.pack('<Q', size) + pairs + struct.pack('<Q', size) + b'APK Sig Block 42'
+    tail = bytearray(raw[cd:])
+    tail[eocd - cd + 16:eocd - cd + 20] = struct.pack('<I', cd + len(block))
+    return raw[:cd] + block + bytes(tail)
+
+
+def apk(salt=b'', signer=b'CN=Khaled Jewels Reader, O=Khaled Jewels, C=SA'):
+    """An Android package's shape: a zip with its manifest and its code, signed."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w') as z:
         z.writestr('AndroidManifest.xml', b'\x03\x00\x08\x00' + salt)
         z.writestr('classes.dex', b'dex\n035\x00' + salt)
-    return buf.getvalue()
+    raw = buf.getvalue()
+    return signed(raw, signer) if signer else raw
 
 
 def _user(role):
@@ -98,6 +116,27 @@ def test_a_zip_without_its_manifest_is_refused():
     with zipfile.ZipFile(buf, 'w') as z:
         z.writestr('readme.txt', 'x')
     assert _upload(_user('system_admin'), buf.getvalue()).get_json()['error'] == 'app_release_not_apk'
+
+
+def test_a_file_cut_short_on_its_way_is_said_so():
+    whole = apk(b'whole' * 1000)
+    resp = _upload(_user('system_admin'), whole[:len(whole) * 4 // 10])
+    assert resp.status_code == 400
+    body = resp.get_json()
+    assert body['error'] == 'app_release_damaged'
+    assert body['message'] == 'الملف ناقص أو تالف؛ انسخه من جديد وتأكد أن حجمه كاملًا'
+
+
+def test_a_trial_copy_signed_with_the_debug_key_is_refused():
+    resp = _upload(_user('system_admin'), apk(b't', signer=b'C=US, O=Android, CN=Android Debug'))
+    assert resp.status_code == 400
+    assert resp.get_json()['error'] == 'app_release_debug_signed'
+
+
+def test_an_unsigned_package_is_refused():
+    resp = _upload(_user('system_admin'), apk(b'u', signer=None))
+    assert resp.status_code == 400
+    assert resp.get_json()['error'] == 'app_release_unsigned'
 
 
 def test_any_signed_in_user_asks_for_the_current_release_and_downloads_it():

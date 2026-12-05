@@ -18,6 +18,7 @@ enum SettingsSection {
   paymentsSafes,
   accounting,
   itemsPieces,
+  reader,
   staffPay,
   usersSecurity,
   thisDevice,
@@ -55,6 +56,9 @@ const sections = <SettingsSection, SectionInfo>{
       'الترحيل، حدود الاعتماد، الأجور، الربط'),
   SettingsSection.itemsPieces: SectionInfo(SettingsGroup.operations, 'الأصناف والقطع',
       'ترميز المخزون، التصنيفات، الأقسام، المقاسات، الملصقات'),
+  // the reader in one place (the owner, 5 Dec 2026: «فحص القارئ يجب أن يكون في قسم القارئ وليس طابعة الملصقات»)
+  SettingsSection.reader: SectionInfo(SettingsGroup.operations, 'القارئ',
+      'الاتصال والفحص، القوة، تطبيق القارئ، عنوان الخادم'),
   SettingsSection.staffPay: SectionInfo(SettingsGroup.operations, 'الموظفون والرواتب',
       'سياسة الرواتب، المكافآت، سباق الأداء'),
   SettingsSection.usersSecurity: SectionInfo(SettingsGroup.system, 'المستخدمون والأمان',
@@ -294,6 +298,21 @@ const settingsRegistry = <SettingEntry>[
   SettingEntry(id: 'scale', kind: SettingKind.link, section: SettingsSection.itemsPieces,
       label: 'الميزان: الاتصال والفحص', synonyms: ['ميزان', 'وزن', 'MT-SICS', 'Mettler'], screen: 'scale'),
 
+  // ── القارئ ─────────────────────────────────────────────────────────────
+  // the reader's check and its reading -- the library, the powers (ADR-111) -- set on this device
+  SettingEntry(id: 'reader_check', kind: SettingKind.link, scope: SettingScope.device,
+      section: SettingsSection.reader, label: 'القارئ: الاتصال والفحص',
+      synonyms: ['قارئ', 'رقاقة', 'RFID', 'فحص', 'قوة', 'مكتبة', 'فلتر'], screen: 'reader_check',
+      description: 'القراءة بمكتبة القارئ، وقوة القراءة في الجرد ولقطعة واحدة، وفحص ما يقرؤه'),
+  // the reader app's release on the shop's server: upload, and download for a first install (ADR-112 م4ب)
+  SettingEntry(id: 'app_release', kind: SettingKind.link, section: SettingsSection.reader,
+      label: 'تطبيق القارئ', synonyms: ['تحديث', 'أندرويد', 'APK', 'تثبيت', 'القارئ'], screen: 'app_release'),
+  // the reader app's server: the daily address and its fallback, set on this device (ADR-112 م4أ)
+  SettingEntry(id: 'server_address', kind: SettingKind.link, scope: SettingScope.device,
+      section: SettingsSection.reader, label: 'عنوان الخادم',
+      synonyms: ['خادم', 'سيرفر', 'عنوان', 'طوارئ', 'رابط'], screen: 'server_address',
+      description: 'العنوان اليومي وعنوان الطوارئ لتطبيق القارئ على هذا الجهاز'),
+
   // ── الموظفون والرواتب ─────────────────────────────────────────────────
   SettingEntry(id: 'payroll_policy', kind: SettingKind.link, section: SettingsSection.staffPay,
       label: 'سياسة الرواتب', synonyms: ['الرواتب', 'نهاية الخدمة'], screen: 'payroll_policy'),
@@ -331,18 +350,10 @@ const settingsRegistry = <SettingEntry>[
   SettingEntry(id: 'login_gold_ticker', key: 'ui_show_gold_price_ticker_on_login_v1', scope: SettingScope.device,
       section: SettingsSection.thisDevice, label: 'شريط السعر في شاشة الدخول', synonyms: ['السعر', 'الدخول'],
       description: 'يعرض شريط سعر الذهب قبل تسجيل الدخول (قد لا يتوفر إن كان الخادم يطلب صلاحية)'),
-  // the reader app on production (م4أ): the server's daily address and its fallback, set on this device
-  SettingEntry(id: 'server_address', kind: SettingKind.link, scope: SettingScope.device,
-      section: SettingsSection.thisDevice, label: 'عنوان الخادم',
-      synonyms: ['خادم', 'سيرفر', 'عنوان', 'طوارئ', 'رابط'], screen: 'server_address',
-      description: 'العنوان اليومي وعنوان الطوارئ لتطبيق القارئ على هذا الجهاز'),
 
   // ── النسخ والصيانة ────────────────────────────────────────────────────
   SettingEntry(id: 'backup', kind: SettingKind.link, section: SettingsSection.backupMaintenance,
       label: 'النسخ الاحتياطي والاستعادة', synonyms: ['نسخة', 'استعادة'], screen: 'backup'),
-  // the reader app's release on the shop's server: upload, and download for a first install (ADR-112 م4ب)
-  SettingEntry(id: 'app_release', kind: SettingKind.link, section: SettingsSection.backupMaintenance,
-      label: 'تطبيق القارئ', synonyms: ['تحديث', 'أندرويد', 'APK', 'تثبيت', 'القارئ'], screen: 'app_release'),
   SettingEntry(id: 'import_excel', kind: SettingKind.link, section: SettingsSection.backupMaintenance,
       label: 'استيراد Excel', synonyms: ['استيراد'], screen: 'import_excel'),
   SettingEntry(id: 'about', kind: SettingKind.link, section: SettingsSection.backupMaintenance, label: 'حول النظام',

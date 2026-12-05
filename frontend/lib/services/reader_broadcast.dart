@@ -216,11 +216,18 @@ class ReaderBroadcast extends ChangeNotifier {
       sdkPower = map['power'] as int?;
       sdkMinPower = map['minPower'] as int?;
       sdkMaxPower = map['maxPower'] as int?;
-      // the maker is a fact the reader reports, shown as it came -- never a name the app knows (ADR-111 ب4)
-      final facts = [for (final k in const ['maker', 'region', 'firmware']) map[k]]
-          .whereType<String>()
-          .where((f) => f.isNotEmpty);
-      sdkFacts = facts.isEmpty ? null : facts.join(' · ');
+      _reported
+        ..clear()
+        ..addAll({for (final k in const ['maker', 'region', 'firmware']) if (map[k] is String) k: map[k] as String});
+      _sayFacts();
+    }
+    // the region and the module, said once the reader has settled after opening (the shop, 5 Dec 2026)
+    if (map['facts'] is Map) {
+      final facts = Map<String, dynamic>.from(map['facts'] as Map);
+      for (final k in const ['region', 'firmware']) {
+        if (facts[k] is String) _reported[k] = facts[k] as String;
+      }
+      _sayFacts();
     }
     if (map['key'] == 'down') {
       presses++;
@@ -266,6 +273,18 @@ class ReaderBroadcast extends ChangeNotifier {
   void _startFor(ReaderBroadcastHearer? shown) {
     if (shown == null) return;
     _control.invokeMethod<bool>('start', {'power': powerFor(shown.use)}).catchError((Object _) => false);
+  }
+
+  /// What the reader reported of itself: its maker, region and module -- shown as it came, never a name the app
+  /// knows (ADR-111 ب4).
+  final Map<String, String> _reported = {};
+
+  void _sayFacts() {
+    final facts = [for (final k in const ['maker', 'region', 'firmware']) _reported[k]]
+        .whereType<String>()
+        .where((f) => f.isNotEmpty);
+    sdkFacts = facts.isEmpty ? null : facts.join(' · ');
+    notifyListeners();
   }
 
   /// The one door (ADR-111 2): a value, whatever its source, to the reading of the screen shown alone.

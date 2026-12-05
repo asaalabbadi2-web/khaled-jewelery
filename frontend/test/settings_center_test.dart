@@ -137,8 +137,10 @@ void main() {
 
   testWidgets('a phone opens a section on a page of its own', (tester) async {
     await open(tester, _sizes['phone']!);
-    await tester.scrollUntilVisible(find.byKey(const Key('settings-index-backupMaintenance')), 200,
-        scrollable: find.ancestor(of: find.byKey(const Key('settings-index-company')), matching: find.byType(Scrollable)).first);
+    // the index's list, found once: the first section scrolls away (and out of the lazy list) as it moves
+    final index = find.byWidget(tester.widget<Scrollable>(
+        find.ancestor(of: find.byKey(const Key('settings-index-company')), matching: find.byType(Scrollable)).first));
+    await tester.scrollUntilVisible(find.byKey(const Key('settings-index-backupMaintenance')), 200, scrollable: index);
     await tester.ensureVisible(find.byKey(const Key('settings-index-backupMaintenance')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settings-index-backupMaintenance')));

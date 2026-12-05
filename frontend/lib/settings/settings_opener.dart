@@ -16,6 +16,7 @@ import '../screens/gold_price_manual_screen_enhanced.dart';
 import '../screens/import_documents_screen.dart';
 import '../screens/item_sections_screen.dart';
 import '../screens/label_printers_screen.dart';
+import '../screens/reader_check_screen.dart';
 import '../screens/scale_screen.dart';
 import '../services/scale/scale_service.dart';
 import '../providers/settings_provider.dart';
@@ -58,6 +59,7 @@ final Map<String, Widget Function(BuildContext context, ApiService api)> setting
   'size_systems': (_, api) => SizeSystemsScreen(api: api),
   'label_printers': (_, api) => LabelPrintersScreen(api: api),
   'server_address': (_, _) => const ServerAddressScreen(),
+  'reader_check': (_, api) => ReaderCheckScreen(api: api),
   'app_release': (context, api) => AppReleaseScreen(
         api: api,
         mayUpload: context.read<AuthProvider>().hasPermission('system.app_release'),

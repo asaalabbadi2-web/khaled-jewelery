@@ -13,6 +13,8 @@ import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/screens/barcode_print_screen.dart';
 import 'package:frontend/screens/label_printers_screen.dart';
 import 'package:frontend/screens/piece_station_screen.dart';
+import 'package:frontend/settings/settings_opener.dart';
+import 'package:frontend/settings/settings_registry.dart';
 import 'package:frontend/theme/app_theme.dart';
 import 'package:frontend/widgets/label_preview.dart';
 import 'package:provider/provider.dart';
@@ -174,15 +176,14 @@ void main() {
     expect(api.added.single, {'name': 'طابعة الكاونتر', 'host': '192.168.1.60', 'port': 9100});
   });
 
-  testWidgets('«فحص القارئ» is seen on the top bar and opens the reader\'s check', (tester) async {
+  testWidgets('«فحص القارئ» lives in the reader\'s own section, not among the printers', (tester) async {
+    // the owner, 5 Dec 2026: «فحص القارئ يجب أن يكون في قسم القارئ وليس طابعة الملصقات»
     await _show(tester, LabelPrintersScreen(api: _Api()));
-    final key = find.byKey(const Key('printers-reader-check'));
-    final ink = tester.widget<RichText>(find.descendant(of: key, matching: find.byType(RichText)).first).text.style?.color;
-    final bar = Theme.of(tester.element(find.byType(AppBar))).appBarTheme;
-    expect(ink, bar.foregroundColor, reason: 'the bar\'s ink: a text button\'s own is the bar\'s colour, unseen');
-    await tester.tap(key);
-    await tester.pumpAndSettle();
-    expect(find.text('ما يكتبه القارئ'), findsOneWidget);
+    expect(find.byKey(const Key('printers-reader-check')), findsNothing);
+    final reader = {for (final e in settingsRegistry.where((e) => e.section == SettingsSection.reader)) e.id};
+    expect(reader, {'reader_check', 'app_release', 'server_address'});
+    expect(sections[SettingsSection.reader]!.label, 'القارئ');
+    expect(settingsScreens['reader_check'], isNotNull, reason: 'it opens from the section');
   });
 
   testWidgets('the printers\' setup is offered to its manager only', (tester) async {

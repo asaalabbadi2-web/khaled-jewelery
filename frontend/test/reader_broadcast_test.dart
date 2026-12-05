@@ -483,6 +483,20 @@ void main() {
         reason: 'the power asked, held within what the reader can do');
   });
 
+  // The shop, 5 Dec 2026: asked the instant the module opened, the region came back FCC, ETSI, then CHINA1 --
+  // the module still restoring its saved settings. The driver says it once the module has settled.
+  testWidgets("the region and module said when the reader has settled, after it opened", (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    await open(tester);
+    sdk.sink!.success({'state': 'open', 'maker': 'Seuic', 'power': 33, 'minPower': 5, 'maxPower': 33});
+    await tester.pumpAndSettle();
+    expect(said(tester, 'reader-sdk-facts'), isolateLatin('Seuic'), reason: 'the maker at once');
+    sdk.sink!.success({'facts': {'region': 'ETSI', 'firmware': '5.26.04.218'}});
+    await tester.pumpAndSettle();
+    expect(said(tester, 'reader-sdk-facts'), isolateLatin('Seuic · ETSI · 5.26.04.218'));
+  });
+
   testWidgets('off Android: nothing to set, nothing listened to', (tester) async {
     await android(tester);
     broadcast = ReaderBroadcast(supported: false);

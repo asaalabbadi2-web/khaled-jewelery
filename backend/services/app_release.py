@@ -10,7 +10,10 @@ one -- the last uploaded -- compares its fingerprint with what it carries, and o
   - only the last KEEP_FILES files stay on disk -- a reader mid-download of the previous one finishes -- their
     records stay as the history;
   - app_releases/ is left out of the backup (services/attachments.add_media_to_zip): a build's output, rebuilt
-    from the code and the release key; after a restore, the current record says its file is to be uploaded again.
+    from the code and the release key; after a restore, the current record says its file is to be uploaded again;
+  - (the shop, 5 Dec 2026) a file cut short on its way is said so; a copy signed with the debug key -- a trial
+    build -- or not signed at all is refused: the certificate is read from the APK Signing Block (Android's v2/v3
+    signature, the only one our builds carry), where the debug key's names itself «Android Debug».
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ import hashlib
 import io
 import os
 import re
+import struct
 import zipfile
 from datetime import datetime
 
@@ -46,16 +50,41 @@ def _folder() -> str:
         raise ReleaseRefused(refused.code, refused.message) from refused
 
 
-def is_android_package(raw: bytes) -> bool:
-    """A zip carrying an Android manifest and its code -- what every APK is."""
+_SIGNING_MAGIC = b'APK Sig Block 42'
+_DEBUG_SIGNER = b'Android Debug'
+
+
+def signing_block(raw: bytes) -> bytes | None:
+    """The APK Signing Block -- just before the central directory, ending in its magic -- or None."""
+    eocd = raw.rfind(b'PK\x05\x06')
+    if eocd < 0 or eocd + 20 > len(raw):
+        return None
+    cd = struct.unpack('<I', raw[eocd + 16:eocd + 20])[0]
+    if cd < 24 or cd > len(raw) or raw[cd - 16:cd] != _SIGNING_MAGIC:
+        return None
+    size = struct.unpack('<Q', raw[cd - 24:cd - 16])[0]
+    start = cd - size - 8
+    return raw[start:cd] if start >= 0 else None
+
+
+def refusal(raw: bytes) -> tuple[str, str] | None:
+    """Why *raw* cannot be the release every reader installs, in the user's words; None when it can."""
     if raw[:4] != b'PK\x03\x04':
-        return False
+        return 'app_release_not_apk', 'الملف ليس تطبيق أندرويد (APK)'
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             names = set(z.namelist())
     except zipfile.BadZipFile:
-        return False
-    return 'AndroidManifest.xml' in names and 'classes.dex' in names
+        return 'app_release_damaged', 'الملف ناقص أو تالف؛ انسخه من جديد وتأكد أن حجمه كاملًا'
+    if not ('AndroidManifest.xml' in names and 'classes.dex' in names):
+        return 'app_release_not_apk', 'الملف ليس تطبيق أندرويد (APK)'
+    block = signing_block(raw)
+    if block is None:
+        return 'app_release_unsigned', 'الملف غير موقّع؛ ارفع نسخة الإصدار الموقّعة بمفتاح المحل'
+    if _DEBUG_SIGNER in block:
+        return ('app_release_debug_signed',
+                'هذه نسخة تجربة موقّعة بمفتاح التطوير؛ ارفع نسخة الإصدار الموقّعة بمفتاح المحل')
+    return None
 
 
 def label_of(file_name: str) -> str:
@@ -70,8 +99,9 @@ def store(raw: bytes, *, file_name: str, by: str, now: datetime, platform: str =
         raise ReleaseRefused('app_release_empty', 'لا ملف في الطلب')
     if len(raw) > MAX_BYTES:
         raise ReleaseRefused('app_release_too_large', 'الملف أكبر من الحدّ (200 ميجا)')
-    if not is_android_package(raw):
-        raise ReleaseRefused('app_release_not_apk', 'الملف ليس تطبيق أندرويد (APK)')
+    refused = refusal(raw)
+    if refused is not None:
+        raise ReleaseRefused(*refused)
     sha = hashlib.sha256(raw).hexdigest()
     folder = _folder()
     os.makedirs(folder, exist_ok=True)

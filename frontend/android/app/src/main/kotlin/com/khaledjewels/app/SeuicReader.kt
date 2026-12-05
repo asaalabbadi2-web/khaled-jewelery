@@ -9,6 +9,7 @@ import com.seuic.uhf.EPC
 import com.seuic.uhf.IReadTagsListener
 import com.seuic.uhf.UHFService
 import io.flutter.plugin.common.EventChannel
+import kotlin.concurrent.thread
 
 /**
  * The reader read through its maker's library (ADR-111 ب1): on a Seuic reader the app opens the UHF module
@@ -80,10 +81,19 @@ class SeuicReader(private val context: Context, private val events: EventChannel
                 "power" to runCatching { service.power }.getOrNull(),
                 "minPower" to MIN_POWER,
                 "maxPower" to MAX_POWER,
-                "region" to runCatching { service.region }.getOrNull(),
-                "firmware" to runCatching { service.firmwareVersion }.getOrNull(),
             )
         )
+        // The region asked the instant the module opened came back FCC, ETSI, then CHINA1 (the shop, 5 Dec 2026):
+        // the module was still restoring its saved settings. Asked once it has settled, off the main thread.
+        thread {
+            Thread.sleep(SETTLE_MS)
+            val open = uhf ?: return@thread
+            val facts = mapOf(
+                "region" to runCatching { open.region }.getOrNull(),
+                "firmware" to runCatching { open.firmwareVersion }.getOrNull(),
+            )
+            main.post { if (uhf != null) events.success(mapOf("facts" to facts)) }
+        }
         return true
     }
 
@@ -129,6 +139,9 @@ class SeuicReader(private val context: Context, private val events: EventChannel
         const val KEYS = "248,249,250"
 
         const val MAKER = "Seuic"
+
+        /** How long the module takes to restore its saved settings after opening (setSaveParameters). */
+        const val SETTLE_MS = 1500L
 
         /** The module's power range, in dBm (UHFTool offers up to 33). */
         const val MIN_POWER = 5

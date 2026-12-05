@@ -8,10 +8,13 @@ import 'package:provider/provider.dart';
 import '../api_service.dart';
 import '../providers/auth_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/server_address.dart';
 import '../theme/app_semantic_colors.dart';
+import '../utils/bidi.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/gold_price_ticker_bar.dart';
 import 'forgot_password_screen.dart';
+import 'server_address_screen.dart';
 
 /// The sign-in screen.
 ///
@@ -627,6 +630,25 @@ class _LoginScreenState extends State<LoginScreen>
                       ),
                     ),
                   ),
+
+                  // ── عنوان الخادم (تطبيق القارئ) ───────────────────
+                  // The shop, 5 Dec 2026: a reader carrying an old address could not reach its settings
+                  // before signing in -- the address is said, and changed, from here (ADR-112).
+                  if (ServerAddress.instance.applies) ...[
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      key: const Key('login-server-address'),
+                      onPressed: isLoading
+                          ? null
+                          : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                              builder: (route) => ServerAddressScreen(onSaved: () => Navigator.of(route).pop()))),
+                      icon: Icon(Icons.dns_outlined, size: 18, color: scheme.primary),
+                      label: Text(
+                        'عنوان الخادم: ${isolateLatin(_serverInUse())}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.primary),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -634,6 +656,13 @@ class _LoginScreenState extends State<LoginScreen>
         );
       },
     );
+  }
+
+  /// The host the reader app reads at now -- the fallback's when it is in use.
+  String _serverInUse() {
+    final a = ServerAddress.instance;
+    final url = a.onFallback ? a.fallback : a.primary;
+    return Uri.tryParse(url)?.host.isNotEmpty == true ? Uri.parse(url).host : url;
   }
 
   /// The server's state, said on a surface of its own so it reads on the gold

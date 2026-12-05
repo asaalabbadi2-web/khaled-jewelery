@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/providers/settings_provider.dart';
 import 'package:frontend/screens/login_screen.dart';
+import 'package:frontend/screens/server_address_screen.dart';
+import 'package:frontend/services/server_address.dart';
 import 'package:frontend/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -77,6 +79,31 @@ void main() {
 
   String text(WidgetTester tester, String key) =>
       tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
+
+  // The shop, 5 Dec 2026: a reader carrying an old address could not reach its settings before signing in.
+  testWidgets('on the reader app, the server address is changed from the sign-in itself', (tester) async {
+    final previous = ServerAddress.instance;
+    addTearDown(() => ServerAddress.instance = previous);
+    SharedPreferences.setMockInitialValues({});
+    ServerAddress.instance = ServerAddress(applies: true, reach: (_) async => false);
+    await ServerAddress.instance.save(primary: 'https://old.example.com', fallback: '');
+    await open(tester, FakeLoginApi(const []));
+    final link = find.byKey(const Key('login-server-address'));
+    expect(link, findsOneWidget);
+    expect(find.textContaining('old.example.com'), findsOneWidget, reason: 'the address in use, said');
+    await tester.ensureVisible(link);
+    await tester.tap(link);
+    await settle(tester);
+    expect(find.byType(ServerAddressScreen), findsOneWidget);
+  });
+
+  testWidgets('in the browser, no address to change: no link', (tester) async {
+    final previous = ServerAddress.instance;
+    addTearDown(() => ServerAddress.instance = previous);
+    ServerAddress.instance = ServerAddress(applies: false); // the browser: its address is the page's own
+    await open(tester, FakeLoginApi(const []));
+    expect(find.byKey(const Key('login-server-address')), findsNothing);
+  });
 
   testWidgets('a wrong password is sent once, said once, and the password is cleared',
       (tester) async {
