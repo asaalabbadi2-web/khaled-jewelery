@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
     private var receiver: BroadcastReceiver? = null
     private var sdkSink: EventChannel.EventSink? = null
     private var seuic: SeuicReader? = null
+    private var sdkPower: Int = 33
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -81,6 +82,7 @@ class MainActivity : FlutterActivity() {
                         return
                     }
                     sdkSink = events
+                    sdkPower = ((arguments as? Map<*, *>)?.get("power") as? Number)?.toInt() ?: 33
                     openReader()
                 }
 
@@ -96,7 +98,7 @@ class MainActivity : FlutterActivity() {
         val events = sdkSink ?: return
         if (seuic != null) return
         val reader = SeuicReader(this, events)
-        val opened = runCatching { reader.open() }.getOrDefault(false)
+        val opened = runCatching { reader.open(sdkPower) }.getOrDefault(false)
         if (opened) {
             seuic = reader
         } else {

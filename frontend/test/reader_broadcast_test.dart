@@ -13,6 +13,7 @@ import 'package:frontend/api_service.dart';
 import 'package:frontend/screens/reader_check_screen.dart';
 import 'package:frontend/services/reader_broadcast.dart';
 import 'package:frontend/theme/app_theme.dart';
+import 'package:frontend/utils/bidi.dart';
 import 'package:frontend/widgets/reader_capture.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -65,6 +66,7 @@ class _Reader {
 /// what the reader reads and its button by.
 class _Sdk {
   bool listening = false;
+  Map<Object?, Object?>? args;
   MockStreamHandlerEventSink? sink;
   String? refuse;
 
@@ -78,6 +80,7 @@ class _Sdk {
             return;
           }
           listening = true;
+          this.args = args0(args);
           sink = events;
         },
         onCancel: (_) {
@@ -88,7 +91,10 @@ class _Sdk {
     );
   }
 
-  void opened() => sink!.success({'state': 'open'});
+  static Map<Object?, Object?>? args0(Object? a) => a as Map<Object?, Object?>?;
+
+  void opened({int power = 33}) =>
+      sink!.success({'state': 'open', 'power': power, 'region': 'ETSI', 'firmware': 'R2000'});
   void button(String edge, [int code = 249]) => sink!.success({'key': edge, 'code': code});
   void tags(List<String> values) => sink!.success({
         'tags': [for (final v in values) {'value': v, 'rssi': -50}]
@@ -243,7 +249,7 @@ void main() {
     expect(said(tester, 'reader-broadcast-state'), 'يفتح القارئ…');
     sdk.opened();
     await tester.pumpAndSettle();
-    expect(said(tester, 'reader-broadcast-state'), 'القارئ مفتوح · ضغطات الزر 0 · قراءات 0');
+    expect(said(tester, 'reader-broadcast-state'), 'القارئ مفتوح · القوة ${isolateLatin('33 dBm')} · ضغطات الزر 0 · قراءات 0');
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('reader_sdk_on'), isTrue);
 
@@ -264,7 +270,7 @@ void main() {
     sdk.button('up');
     await tester.pumpAndSettle();
     expect((said(tester, 'reader-reads'), said(tester, 'reader-unique')), ('3', '2'));
-    expect(said(tester, 'reader-broadcast-state'), 'القارئ مفتوح · ضغطات الزر 1 · قراءات 3');
+    expect(said(tester, 'reader-broadcast-state'), 'القارئ مفتوح · القوة ${isolateLatin('33 dBm')} · ضغطات الزر 1 · قراءات 3');
   });
 
   testWidgets("its tags go to the screen shown alone, as the broadcast's do", (tester) async {
@@ -303,6 +309,42 @@ void main() {
     await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
     await tester.pump();
     expect(said(tester, 'reader-broadcast-state'), 'لا يسمع: لم يُفتح القارئ — أغلق UHFTool وأعد المحاولة');
+  });
+
+  testWidgets('the library opens the reader at the power this device set, and says what it reads with',
+      (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    await open(tester);
+    expect(sdk.args, {'power': 33}, reason: 'full power unless the device says otherwise');
+    await tester.tap(find.byKey(const Key('reader-sdk-power-15')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('reader-broadcast-save')));
+    await tester.pumpAndSettle();
+    expect(sdk.args, {'power': 15}, reason: 'opened again at the power chosen');
+    sdk.opened(power: 15);
+    await tester.pumpAndSettle();
+    expect(said(tester, 'reader-broadcast-state'),
+        'القارئ مفتوح · القوة ${isolateLatin('15 dBm')} · ضغطات الزر 0 · قراءات 0',
+        reason: 'the power the reader reports, not the one asked');
+    expect(said(tester, 'reader-sdk-facts'), isolateLatin('ETSI · R2000'));
+    final again = ReaderBroadcast(supported: true);
+    await again.load();
+    expect(again.power, 15, reason: 'kept on the device');
+  });
+
+  testWidgets("reads that are not our tags -- another maker's chips near the reader -- are counted apart",
+      (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    await open(tester);
+    sdk.opened();
+    sdk.button('down');
+    sdk.tags([_tag, 'E28011700000020A1B2C3D4E', 'E28011700000020A1B2C3D4F']);
+    await tester.pumpAndSettle();
+    expect(said(tester, 'reader-reads'), '1', reason: 'the screen reads ours alone');
+    expect(said(tester, 'reader-broadcast-state'),
+        'القارئ مفتوح · القوة ${isolateLatin('33 dBm')} · ضغطات الزر 1 · قراءات 3 · ليست من بطاقاتنا 2');
   });
 
   testWidgets('off Android: nothing to set, nothing listened to', (tester) async {

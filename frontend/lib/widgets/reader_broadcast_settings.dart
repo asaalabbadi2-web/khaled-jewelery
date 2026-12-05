@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/reader_broadcast.dart';
 import '../theme/app_semantic_colors.dart';
+import '../utils/bidi.dart';
 
 /// «وضع Broadcast» on «فحص القارئ» (the reader app, stage م1): on the reader itself, its broadcast is heard
 /// instead of the field. The reader's own settings name the broadcast -- its action, and the extra that holds
@@ -23,6 +24,7 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
   late final _extra = TextEditingController(text: widget.broadcast.extra);
   late bool _on = widget.broadcast.on;
   late bool _sdk = widget.broadcast.sdk;
+  late int _power = widget.broadcast.power;
   bool _saving = false;
 
   @override
@@ -34,7 +36,7 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    await widget.broadcast.save(action: _action.text, extra: _extra.text, on: _on, sdk: _sdk);
+    await widget.broadcast.save(action: _action.text, extra: _extra.text, on: _on, sdk: _sdk, power: _power);
     if (mounted) setState(() => _saving = false);
   }
 
@@ -47,7 +49,7 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
       builder: (context, _) {
         final b = widget.broadcast;
         final changed =
-            _action.text.trim() != b.action || _extra.text.trim() != b.extra || _on != b.on || _sdk != b.sdk;
+            _action.text.trim() != b.action || _extra.text.trim() != b.extra || _on != b.on || _sdk != b.sdk || _power != b.power;
         return Card(
           key: const Key('reader-broadcast'),
           child: Padding(
@@ -62,6 +64,28 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
                 value: _sdk,
                 onChanged: (v) => setState(() => _sdk = v),
               ),
+              if (_sdk) ...[
+                // the read power (ADR-111 ب2): near enough not to read the next showcase, or the whole of it
+                Text('قوة القراءة', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 8),
+                SegmentedButton<int>(
+                  segments: [
+                    for (final (i, dbm) in ReaderBroadcast.powers.indexed)
+                      ButtonSegment(
+                        value: dbm,
+                        label: Text('${const ['قريب', 'متوسط', 'كامل'][i]} ${isolateLatin('$dbm dBm')}',
+                            key: Key('reader-sdk-power-$dbm')),
+                      ),
+                  ],
+                  selected: {_power},
+                  onSelectionChanged: (v) => setState(() => _power = v.first),
+                ),
+                if (b.sdkFacts != null) ...[
+                  const SizedBox(height: 8),
+                  Text(isolateLatin(b.sdkFacts!), key: const Key('reader-sdk-facts'), style: theme.textTheme.bodySmall),
+                ],
+                const SizedBox(height: 8),
+              ],
               const Divider(),
               SwitchListTile(
                 key: const Key('reader-broadcast-on'),
@@ -96,7 +120,11 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
                     b.error != null
                         ? 'لا يسمع: ${b.error}'
                         : b.sdk
-                            ? (b.sdkOpen ? 'القارئ مفتوح · ضغطات الزر ${b.presses} · قراءات ${b.heard}' : 'يفتح القارئ…')
+                            ? (b.sdkOpen
+                                ? 'القارئ مفتوح · القوة ${isolateLatin('${b.sdkPower ?? '؟'} dBm')} · '
+                                    'ضغطات الزر ${b.presses} · قراءات ${b.heard}'
+                                    '${b.foreign > 0 ? ' · ليست من بطاقاتنا ${b.foreign}' : ''}'
+                                : 'يفتح القارئ…')
                         : !b.on
                             ? 'متوقف: يُقرأ من الحقل'
                             : b.heard == 0

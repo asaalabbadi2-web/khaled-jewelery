@@ -19,6 +19,10 @@ import io.flutter.plugin.common.EventChannel
  * Only touched after [available]: a device without the libraries never loads this class.
  * The module is powered off when the device sleeps, so it is closed when the app leaves the screen and opened
  * again when it returns (MainActivity).
+ *
+ * ب2: on every open the app sets the reading itself -- the power this device chose, and the preset for many
+ * tags at once (session S1, target A, TagFocus), the one UHFTool calls «Read multiple labels completely» -- and
+ * says what the reader then reads with, as it reports it: its power, region and module.
  */
 class SeuicReader(private val context: Context, private val events: EventChannel.EventSink) {
     private val main = Handler(Looper.getMainLooper())
@@ -43,16 +47,29 @@ class SeuicReader(private val context: Context, private val events: EventChannel
         }
     }
 
-    /** Opens the module and listens to its button; false when the module would not open. */
-    fun open(): Boolean {
+    /** Opens the module at [power] dBm and listens to its button; false when the module would not open. */
+    fun open(power: Int): Boolean {
         val service = UHFService.getInstance(context)
         if (!service.isOpen && !service.open()) return false
+        if (power in MIN_POWER..MAX_POWER) runCatching { service.setPower(power) }
+        runCatching {
+            service.setParameters(UHFService.PARAMETER_INVENTORY_SESSION, SESSION_S1)
+            service.setParameters(UHFService.PARAMETER_INVENTORY_SESSION_TARGET, TARGET_A)
+            service.setParameters(UHFService.PARAMETER_EXTENSIONS_TAGFOCUS, ON)
+        }
         service.registerReadTags(tags)
         uhf = service
         val scanKeys = ScanKeyService.getInstance()
         scanKeys.registerCallback(button, KEYS)
         keys = scanKeys
-        events.success(mapOf("state" to "open"))
+        events.success(
+            mapOf(
+                "state" to "open",
+                "power" to runCatching { service.power }.getOrNull(),
+                "region" to runCatching { service.region }.getOrNull(),
+                "firmware" to runCatching { service.firmwareVersion }.getOrNull(),
+            )
+        )
         return true
     }
 
@@ -80,6 +97,15 @@ class SeuicReader(private val context: Context, private val events: EventChannel
     companion object {
         /** The button's key codes, as the reader's own app registers them (UHFTool: «248,249», «248,250»). */
         const val KEYS = "248,249,250"
+
+        /** The module's power range, in dBm (UHFTool offers up to 33). */
+        const val MIN_POWER = 5
+        const val MAX_POWER = 33
+
+        /** The preset for many tags at once: session S1, target A, TagFocus on. */
+        const val SESSION_S1 = 1
+        const val TARGET_A = 0
+        const val ON = 1
 
         /** The maker's libraries are on this device. */
         fun available(): Boolean = runCatching {

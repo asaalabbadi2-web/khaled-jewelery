@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../widgets/reader_capture.dart';
+
 /// One broadcast the reader sent: the value in the extra named, if it held one, and the names of the extras
 /// it held -- so the right one can be found from «فحص القارئ».
 typedef ReaderBroadcastHeard = ({String? value, List<String> keys});
@@ -45,6 +47,11 @@ class ReaderBroadcast extends ChangeNotifier {
   static const _extraKey = 'reader_broadcast_extra';
   static const _onKey = 'reader_broadcast_on';
   static const _sdkKey = 'reader_sdk_on';
+  static const _powerKey = 'reader_sdk_power';
+
+  /// The library's read power, in dBm (ADR-111 ب2): near, medium, full -- this device's choice, full unless set.
+  static const powers = [15, 25, 33];
+  static const defaultPower = 33;
 
   final EventChannel _channel;
   final EventChannel _sdkChannel;
@@ -59,9 +66,19 @@ class ReaderBroadcast extends ChangeNotifier {
   /// Read through the maker's library instead of the broadcast (ADR-111): this device's choice.
   bool sdk = false;
 
-  /// The library's reader: opened, and its button's presses since.
+  /// The power the library opens the reader at.
+  int power = defaultPower;
+
+  /// The library's reader: opened, and its button's presses since; and what it said it reads with -- its power,
+  /// region and module, as the reader reports them, not as asked.
   bool sdkOpen = false;
   int presses = 0;
+  int? sdkPower;
+  String? sdkFacts;
+
+  /// Reads that were not our tags -- another maker's chips near the reader (a printer's blank roll): the
+  /// screen reads ours alone, so they are counted here, by the one rule of what our tag is (ReaderCapture).
+  int foreign = 0;
 
   /// What was heard since the app opened: broadcasts, and the extras of the last one.
   int heard = 0;
@@ -79,19 +96,23 @@ class ReaderBroadcast extends ChangeNotifier {
     extra = prefs.getString(_extraKey) ?? defaultExtra;
     on = prefs.getBool(_onKey) ?? false;
     sdk = prefs.getBool(_sdkKey) ?? false;
+    power = prefs.getInt(_powerKey) ?? defaultPower;
     _listen();
   }
 
-  Future<void> save({required String action, required String extra, required bool on, bool sdk = false}) async {
+  Future<void> save(
+      {required String action, required String extra, required bool on, bool sdk = false, int? power}) async {
     this.action = action.trim();
     this.extra = extra.trim();
     this.on = on;
     this.sdk = sdk;
+    if (power != null) this.power = power;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_actionKey, this.action);
     await prefs.setString(_extraKey, this.extra);
     await prefs.setBool(_onKey, on);
     await prefs.setBool(_sdkKey, sdk);
+    await prefs.setInt(_powerKey, this.power);
     _listen();
   }
 
@@ -100,9 +121,11 @@ class ReaderBroadcast extends ChangeNotifier {
     _subscription = null;
     error = null;
     sdkOpen = false;
+    sdkPower = null;
+    sdkFacts = null;
     if (supported && sdk) {
       // the library alone: the broadcast is not heard with it (ADR-111 4)
-      _subscription = _sdkChannel.receiveBroadcastStream().listen(_heardSdk, onError: (Object e) {
+      _subscription = _sdkChannel.receiveBroadcastStream({'power': power}).listen(_heardSdk, onError: (Object e) {
         error = _refusal(e);
         notifyListeners();
       });
@@ -140,10 +163,16 @@ class ReaderBroadcast extends ChangeNotifier {
     if (map['state'] == 'open') {
       sdkOpen = true;
       error = null;   // opened on returning to the screen, after a refusal
+      sdkPower = map['power'] as int?;
+      final facts = [for (final k in const ['region', 'firmware']) map[k]]
+          .whereType<String>()
+          .where((f) => f.isNotEmpty);
+      sdkFacts = facts.isEmpty ? null : facts.join(' · ');
     }
     if (map['key'] == 'down') presses++;
     final tags = [for (final t in (map['tags'] as List? ?? const [])) Map<String, dynamic>.from(t as Map)];
     heard += tags.length;
+    foreign += tags.where((t) => !ReaderCapture.isTag('${t['value'] ?? ''}')).length;
     notifyListeners();
     for (final tag in tags) {
       _hand(tag['value'] as String?);
