@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The reader app on production (م4أ): the release build talks to the shop's server. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <!-- أذونات الكاميرا للباركود وصور الملف الشخصي -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -12,7 +14,10 @@
     <application
         android:label="مجوهرات خالد"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
+        <!-- usesCleartextTraffic: the fallback when the internet is cut is the internal address over HTTP
+             (ADR-098); the app allows HTTP to an internal address alone (services/server_address.dart). -->
         <!-- The reader's maker's libraries (ADR-111): on a Seuic reader, read through them; not required,
              so the app installs and runs on any device, by the broadcast or the field. -->
         <uses-library android:name="com.seuic.uhf" android:required="false"/>

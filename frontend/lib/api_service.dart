@@ -17,6 +17,7 @@ import 'models/attendance_model.dart';
 import 'models/employee_model.dart';
 import 'models/payroll_model.dart';
 import 'models/safe_box_model.dart';
+import 'services/server_address.dart';
 
 const String _envApiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
@@ -84,6 +85,10 @@ String _resolveApiBaseUrl() {
     // Otherwise, prefer the historical dev convention (backend on :8001).
     return '$scheme://$host:8001/api';
   }
+
+  // The reader app on production (م4أ): the address set on this device, the one that answers (ServerAddress).
+  final onDevice = ServerAddress.instance.activeApiBase;
+  if (onDevice != null) return onDevice;
 
   if (defaultTargetPlatform == TargetPlatform.android) {
     // عندما نعمل من داخل محاكي أندرويد نحتاج 10.0.2.2 للإشارة إلى جهاز التطوير

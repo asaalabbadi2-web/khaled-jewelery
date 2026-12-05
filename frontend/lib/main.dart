@@ -21,11 +21,14 @@ import 'api_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/change_password_screen.dart';
 import 'screens/initial_setup_screen.dart';
+import 'screens/server_address_screen.dart';
 import 'screens/items_or_pieces_screen.dart';
 import 'widgets/archive_banner.dart';
+import 'widgets/server_address_banner.dart';
 import 'src/ios_web_text_fields_platform.dart';
 import 'src/pointer_end_guard_platform.dart';
 import 'services/reader_broadcast.dart';
+import 'services/server_address.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,9 +45,12 @@ Future<void> main() async {
   installPointerEndGuard();
   // The reader app (Android): the reader's broadcasts, as its device settings say (stage م1).
   await ReaderBroadcast.instance.load();
+  // The reader app on production (م4أ): the server's address set on this device, the one that answers.
+  await ServerAddress.instance.load();
 
   final authProvider = AuthProvider();
-  await authProvider.init();
+  // nothing set yet: the gate asks for the address first, and signs in after it (no server to ask now)
+  if (ServerAddress.instance.configured) await authProvider.init();
 
   // معالجة الأخطاء التي يلتقطها Flutter
   FlutterError.onError = (FlutterErrorDetails details) {
@@ -110,8 +116,26 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   Locale _locale = const Locale('ar');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Back in the app: which of the server's addresses answers now (م4أ) -- the internet may have come or gone.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) ServerAddress.instance.check();
+  }
 
   void _toggleLocale() {
     setState(() {
@@ -182,7 +206,7 @@ class _MyAppState extends State<MyApp> {
           };
 
           // a closed year's archive says so above every screen (ADR-044)
-          if (widget != null) return ArchiveBanner(child: widget);
+          if (widget != null) return ArchiveBanner(child: ServerAddressBanner(child: widget));
           throw StateError('widget is null');
         },
 
@@ -395,6 +419,12 @@ class AuthGate extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer<AuthProvider>(
       builder: (context, auth, _) {
+        // The reader app on production (م4أ): no server address on this device yet -- asked first, then the
+        // sign-in starts anew against it.
+        if (!ServerAddress.instance.configured) {
+          return ServerAddressScreen(onSaved: () => context.read<AuthProvider>().init());
+        }
+
         // تحقق من الحالة المصادقة أولاً (قبل isLoading)
         // حتى لا يُدمَّر LoginScreen أثناء محاولة الدخول ويُعاد إنشاؤه جديداً.
         // LoginScreen تعرض حالة التحميل على زرها بنفسها.

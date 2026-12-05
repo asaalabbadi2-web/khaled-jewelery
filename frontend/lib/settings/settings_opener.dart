@@ -25,6 +25,7 @@ import '../screens/posting_management_screen.dart';
 import '../screens/safe_boxes_screen.dart';
 import '../screens/sales_race_management_screen.dart';
 import '../screens/security_sessions_screen.dart';
+import '../screens/server_address_screen.dart';
 import '../screens/size_systems_screen.dart';
 import '../screens/supplier_settlement_policy_screen.dart';
 import '../screens/system_reset_screen.dart';
@@ -55,6 +56,7 @@ final Map<String, Widget Function(BuildContext context, ApiService api)> setting
   'item_sections': (_, api) => ItemSectionsScreen(api: api),
   'size_systems': (_, api) => SizeSystemsScreen(api: api),
   'label_printers': (_, api) => LabelPrintersScreen(api: api),
+  'server_address': (_, _) => const ServerAddressScreen(),
   'scale': (context, _) => ScaleScreen(
         scale: context.read<ScaleService>(),
         settings: context.read<SettingsProvider>().settings,

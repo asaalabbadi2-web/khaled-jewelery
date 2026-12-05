@@ -331,6 +331,11 @@ const settingsRegistry = <SettingEntry>[
   SettingEntry(id: 'login_gold_ticker', key: 'ui_show_gold_price_ticker_on_login_v1', scope: SettingScope.device,
       section: SettingsSection.thisDevice, label: 'شريط السعر في شاشة الدخول', synonyms: ['السعر', 'الدخول'],
       description: 'يعرض شريط سعر الذهب قبل تسجيل الدخول (قد لا يتوفر إن كان الخادم يطلب صلاحية)'),
+  // the reader app on production (م4أ): the server's daily address and its fallback, set on this device
+  SettingEntry(id: 'server_address', kind: SettingKind.link, scope: SettingScope.device,
+      section: SettingsSection.thisDevice, label: 'عنوان الخادم',
+      synonyms: ['خادم', 'سيرفر', 'عنوان', 'طوارئ', 'رابط'], screen: 'server_address',
+      description: 'العنوان اليومي وعنوان الطوارئ لتطبيق القارئ على هذا الجهاز'),
 
   // ── النسخ والصيانة ────────────────────────────────────────────────────
   SettingEntry(id: 'backup', kind: SettingKind.link, section: SettingsSection.backupMaintenance,
