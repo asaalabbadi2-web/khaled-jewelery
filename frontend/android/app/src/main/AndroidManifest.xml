@@ -13,6 +13,10 @@
         android:label="مجوهرات خالد"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- The reader's maker's libraries (ADR-111): on a Seuic reader, read through them; not required,
+             so the app installs and runs on any device, by the broadcast or the field. -->
+        <uses-library android:name="com.seuic.uhf" android:required="false"/>
+        <uses-library android:name="com.seuic.scankey" android:required="false"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -21,9 +21,18 @@ typedef ReaderBroadcastHearer = ({bool Function() current, void Function(String 
 ///   ([save]) and kept there;
 /// - **to whom**: one reading hears it -- the screen shown, as the focused field was (a screen under another,
 ///   or under a dialog, hears nothing); the value is read by the one reading (ReaderCapture.heard), never here.
+///
+/// - **or the maker's library** (ADR-111 ب1): on a Seuic reader the app opens the reader itself
+///   ([sdk]) -- its button starts and stops the reading, its tags come over `kj/reader/sdk` -- with nothing
+///   set in the reader's own app. One source at a time; whatever the source, a value reaches the screen shown
+///   by the one door ([_hand]).
 class ReaderBroadcast extends ChangeNotifier {
-  ReaderBroadcast({EventChannel channel = const EventChannel('kj/reader/broadcast'), bool? supported})
-      : _channel = channel,
+  ReaderBroadcast({
+    EventChannel channel = const EventChannel('kj/reader/broadcast'),
+    EventChannel sdkChannel = const EventChannel('kj/reader/sdk'),
+    bool? supported,
+  })  : _channel = channel,
+        _sdkChannel = sdkChannel,
         _supported = supported;
 
   static ReaderBroadcast instance = ReaderBroadcast();
@@ -35,8 +44,10 @@ class ReaderBroadcast extends ChangeNotifier {
   static const _actionKey = 'reader_broadcast_action';
   static const _extraKey = 'reader_broadcast_extra';
   static const _onKey = 'reader_broadcast_on';
+  static const _sdkKey = 'reader_sdk_on';
 
   final EventChannel _channel;
+  final EventChannel _sdkChannel;
   final bool? _supported;
 
   bool get supported => _supported ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
@@ -44,6 +55,13 @@ class ReaderBroadcast extends ChangeNotifier {
   String action = defaultAction;
   String extra = defaultExtra;
   bool on = false;
+
+  /// Read through the maker's library instead of the broadcast (ADR-111): this device's choice.
+  bool sdk = false;
+
+  /// The library's reader: opened, and its button's presses since.
+  bool sdkOpen = false;
+  int presses = 0;
 
   /// What was heard since the app opened: broadcasts, and the extras of the last one.
   int heard = 0;
@@ -60,17 +78,20 @@ class ReaderBroadcast extends ChangeNotifier {
     action = prefs.getString(_actionKey) ?? defaultAction;
     extra = prefs.getString(_extraKey) ?? defaultExtra;
     on = prefs.getBool(_onKey) ?? false;
+    sdk = prefs.getBool(_sdkKey) ?? false;
     _listen();
   }
 
-  Future<void> save({required String action, required String extra, required bool on}) async {
+  Future<void> save({required String action, required String extra, required bool on, bool sdk = false}) async {
     this.action = action.trim();
     this.extra = extra.trim();
     this.on = on;
+    this.sdk = sdk;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_actionKey, this.action);
     await prefs.setString(_extraKey, this.extra);
     await prefs.setBool(_onKey, on);
+    await prefs.setBool(_sdkKey, sdk);
     _listen();
   }
 
@@ -78,7 +99,14 @@ class ReaderBroadcast extends ChangeNotifier {
     _subscription?.cancel();
     _subscription = null;
     error = null;
-    if (supported && on && action.isNotEmpty) {
+    sdkOpen = false;
+    if (supported && sdk) {
+      // the library alone: the broadcast is not heard with it (ADR-111 4)
+      _subscription = _sdkChannel.receiveBroadcastStream().listen(_heardSdk, onError: (Object e) {
+        error = _refusal(e);
+        notifyListeners();
+      });
+    } else if (supported && on && action.isNotEmpty) {
       _subscription = _channel
           .receiveBroadcastStream({'action': action, 'extra': extra})
           .listen(_heardOne, onError: (Object e) {
@@ -92,6 +120,8 @@ class ReaderBroadcast extends ChangeNotifier {
   /// Why the app could not listen, in the user's words (ADR-049 UI-1): never the exception's own text.
   static String _refusal(Object e) => switch (e) {
         PlatformException(code: 'no_action') => 'اكتب اسم الإجراء كما في إعداد القارئ',
+        PlatformException(code: 'sdk_missing') => 'هذا الجهاز لا يحمل مكتبة قارئ Seuic',
+        PlatformException(code: 'open_failed') => 'لم يُفتح القارئ — أغلق UHFTool وأعد المحاولة',
         PlatformException(:final code) => 'لم يقبل الجهاز الاستماع ($code)',
         _ => 'لم يقبل الجهاز الاستماع',
       };
@@ -101,7 +131,27 @@ class ReaderBroadcast extends ChangeNotifier {
     heard++;
     lastKeys = [for (final k in (map['keys'] as List? ?? const [])) '$k'];
     notifyListeners();
-    final value = map['value'] as String?;
+    _hand(map['value'] as String?);
+  }
+
+  /// What the library sent: the reader opened, its button pressed or let go, the tags it read.
+  void _heardSdk(dynamic event) {
+    final map = Map<String, dynamic>.from(event as Map);
+    if (map['state'] == 'open') {
+      sdkOpen = true;
+      error = null;   // opened on returning to the screen, after a refusal
+    }
+    if (map['key'] == 'down') presses++;
+    final tags = [for (final t in (map['tags'] as List? ?? const [])) Map<String, dynamic>.from(t as Map)];
+    heard += tags.length;
+    notifyListeners();
+    for (final tag in tags) {
+      _hand(tag['value'] as String?);
+    }
+  }
+
+  /// The one door (ADR-111 2): a value, whatever its source, to the reading of the screen shown alone.
+  void _hand(String? value) {
     if (value == null || value.isEmpty) return;
     for (final hearer in _hearers.reversed) {
       if (hearer.current()) {

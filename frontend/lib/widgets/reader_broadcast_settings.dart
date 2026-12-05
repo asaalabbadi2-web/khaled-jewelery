@@ -7,6 +7,9 @@ import '../theme/app_semantic_colors.dart';
 /// instead of the field. The reader's own settings name the broadcast -- its action, and the extra that holds
 /// the value: written here as they are there, kept on this device. What came is said under them -- how many
 /// broadcasts, and the extras the last one held -- so a wrong extra is found from what the reader sent.
+///
+/// Or the maker's library (ADR-111 ب1): the app opens the reader itself, nothing set in the reader's own app;
+/// one source at a time -- chosen, the broadcast's switch and names wait.
 class ReaderBroadcastSettings extends StatefulWidget {
   const ReaderBroadcastSettings({super.key, required this.broadcast});
   final ReaderBroadcast broadcast;
@@ -19,6 +22,7 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
   late final _action = TextEditingController(text: widget.broadcast.action);
   late final _extra = TextEditingController(text: widget.broadcast.extra);
   late bool _on = widget.broadcast.on;
+  late bool _sdk = widget.broadcast.sdk;
   bool _saving = false;
 
   @override
@@ -30,7 +34,7 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    await widget.broadcast.save(action: _action.text, extra: _extra.text, on: _on);
+    await widget.broadcast.save(action: _action.text, extra: _extra.text, on: _on, sdk: _sdk);
     if (mounted) setState(() => _saving = false);
   }
 
@@ -42,12 +46,23 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
       listenable: widget.broadcast,
       builder: (context, _) {
         final b = widget.broadcast;
-        final changed = _action.text.trim() != b.action || _extra.text.trim() != b.extra || _on != b.on;
+        final changed =
+            _action.text.trim() != b.action || _extra.text.trim() != b.extra || _on != b.on || _sdk != b.sdk;
         return Card(
           key: const Key('reader-broadcast'),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SwitchListTile(
+                key: const Key('reader-sdk-on'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('القراءة بمكتبة القارئ (Seuic)'),
+                subtitle: const Text('يفتح التطبيقُ القارئَ بنفسه ويقرأ بزرّه، بلا ضبط في تطبيق القارئ. '
+                    'أغلق UHFTool قبل التشغيل.'),
+                value: _sdk,
+                onChanged: (v) => setState(() => _sdk = v),
+              ),
+              const Divider(),
               SwitchListTile(
                 key: const Key('reader-broadcast-on'),
                 contentPadding: EdgeInsets.zero,
@@ -55,11 +70,12 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
                 subtitle: const Text('يسمع التطبيقُ القارئَ مباشرة بدل أن يكتب في الحقل. '
                     'اختر في إعداد القارئ وضع الإرسال Broadcast، واكتب هنا اسمي الإجراء والحقل كما هما هناك.'),
                 value: _on,
-                onChanged: (v) => setState(() => _on = v),
+                onChanged: _sdk ? null : (v) => setState(() => _on = v),
               ),
               TextField(
                 key: const Key('reader-broadcast-action'),
                 controller: _action,
+                enabled: !_sdk,
                 textDirection: TextDirection.ltr,
                 decoration: const InputDecoration(labelText: 'اسم الإجراء (Action)'),
                 onChanged: (_) => setState(() {}),
@@ -68,6 +84,7 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
               TextField(
                 key: const Key('reader-broadcast-extra'),
                 controller: _extra,
+                enabled: !_sdk,
                 textDirection: TextDirection.ltr,
                 decoration: const InputDecoration(labelText: 'اسم الحقل (Extra)'),
                 onChanged: (_) => setState(() {}),
@@ -78,6 +95,8 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
                   child: Text(
                     b.error != null
                         ? 'لا يسمع: ${b.error}'
+                        : b.sdk
+                            ? (b.sdkOpen ? 'القارئ مفتوح · ضغطات الزر ${b.presses} · قراءات ${b.heard}' : 'يفتح القارئ…')
                         : !b.on
                             ? 'متوقف: يُقرأ من الحقل'
                             : b.heard == 0

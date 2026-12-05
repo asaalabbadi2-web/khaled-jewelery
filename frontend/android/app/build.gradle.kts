@@ -43,3 +43,11 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // The reader read through its maker's library (ADR-111): Seuic's own interfaces, from Maven Central
+    // (com.seuic.sdk, published by Seuic). Every method in them is a stub -- built against, never shipped:
+    // the reader carries the real ones as system libraries (com.seuic.uhf, com.seuic.scankey).
+    compileOnly("com.seuic.sdk:uhf:1.0.0")
+    compileOnly("com.seuic.sdk:scankey:1.0.0")
+}

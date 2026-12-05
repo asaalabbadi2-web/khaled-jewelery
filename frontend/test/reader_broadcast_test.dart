@@ -17,6 +17,7 @@ import 'package:frontend/widgets/reader_capture.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _channel = EventChannel('kj/reader/broadcast');
+const _sdkChannel = EventChannel('kj/reader/sdk');
 const _tag = '4B4A00010000000000999960';
 const _other = '4B4A00010000000000999961';
 
@@ -60,19 +61,58 @@ class _Reader {
       sink!.success({'value': value, 'keys': keys});
 }
 
+/// The Android side of the maker's library (ADR-111 ب1): whether the app listens to it, and a sink to send
+/// what the reader reads and its button by.
+class _Sdk {
+  bool listening = false;
+  MockStreamHandlerEventSink? sink;
+  String? refuse;
+
+  void install() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockStreamHandler(
+      _sdkChannel,
+      MockStreamHandler.inline(
+        onListen: (args, events) {
+          if (refuse != null) {
+            events.error(code: refuse!, message: 'its own words: never shown');
+            return;
+          }
+          listening = true;
+          sink = events;
+        },
+        onCancel: (_) {
+          listening = false;
+          sink = null;
+        },
+      ),
+    );
+  }
+
+  void opened() => sink!.success({'state': 'open'});
+  void button(String edge, [int code = 249]) => sink!.success({'key': edge, 'code': code});
+  void tags(List<String> values) => sink!.success({
+        'tags': [for (final v in values) {'value': v, 'rssi': -50}]
+      });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _Reader reader;
+  late _Sdk sdk;
   late ReaderBroadcast broadcast;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     reader = _Reader();
+    sdk = _Sdk();
     broadcast = ReaderBroadcast(supported: true);
   });
 
   // The Android side, mocked inside the test itself: its sink then answers in the test's own time.
-  Future<void> android(WidgetTester tester) async => reader.install();
+  Future<void> android(WidgetTester tester) async {
+    reader.install();
+    sdk.install();
+  }
 
   Future<void> open(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 1200);
@@ -184,6 +224,85 @@ void main() {
     expect(broadcast.hearers, 1, reason: 'a reading let go is no longer a hearer');
     below.dispose();
     expect(broadcast.hearers, 0);
+  });
+
+  // ── the maker's library (ADR-111 ب1): the reader opened by the app, its button and its tags ──────────
+
+  testWidgets("the maker's library: chosen on the reader, kept on it, and the broadcast not heard with it",
+      (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'scannerdata', on: true);
+    await open(tester);
+    expect(reader.listening, isNotNull);
+    await tester.tap(find.byKey(const Key('reader-sdk-on')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('reader-broadcast-save')));
+    await tester.pumpAndSettle();
+    expect(sdk.listening, isTrue);
+    expect(reader.listening, isNull, reason: 'one source at a time');
+    expect(said(tester, 'reader-broadcast-state'), 'يفتح القارئ…');
+    sdk.opened();
+    await tester.pumpAndSettle();
+    expect(said(tester, 'reader-broadcast-state'), 'القارئ مفتوح · ضغطات الزر 0 · قراءات 0');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('reader_sdk_on'), isTrue);
+
+    final again = ReaderBroadcast(supported: true);
+    await again.load();
+    expect(again.sdk, isTrue, reason: 'kept on the device');
+  });
+
+  testWidgets("its tags read as the broadcast's are -- through the one reading -- and its button counted",
+      (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'scannerdata', on: false, sdk: true);
+    await open(tester);
+    sdk.opened();
+    sdk.button('down');
+    sdk.tags([_tag, _other]);
+    sdk.tags([_tag]);
+    sdk.button('up');
+    await tester.pumpAndSettle();
+    expect((said(tester, 'reader-reads'), said(tester, 'reader-unique')), ('3', '2'));
+    expect(said(tester, 'reader-broadcast-state'), 'القارئ مفتوح · ضغطات الزر 1 · قراءات 3');
+  });
+
+  testWidgets("its tags go to the screen shown alone, as the broadcast's do", (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'scannerdata', on: false, sdk: true);
+    final under = <String>[], over = <String>[];
+    late BuildContext root;
+    final below = ReaderCapture(onEvents: (e) => under.addAll(e.map((x) => x.value!)));
+    final above = ReaderCapture(onEvents: (e) => over.addAll(e.map((x) => x.value!)));
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      root = context;
+      below.hearBroadcast(context, broadcast: broadcast);
+      return const Text('below');
+    })));
+    Navigator.of(root).push(MaterialPageRoute<void>(builder: (context) {
+      above.hearBroadcast(context, broadcast: broadcast);
+      return const Text('above');
+    }));
+    await tester.pumpAndSettle();
+    sdk.tags([_tag]);
+    await tester.pump();
+    expect(under, isEmpty, reason: 'the screen under it hears nothing');
+    expect(over, [_tag]);
+    above.dispose();
+    below.dispose();
+  });
+
+  testWidgets('a device without the library, or a reader not opened, is said in words', (tester) async {
+    await android(tester);
+    sdk.refuse = 'sdk_missing';
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    await open(tester);
+    expect(said(tester, 'reader-broadcast-state'), 'لا يسمع: هذا الجهاز لا يحمل مكتبة قارئ Seuic');
+
+    sdk.refuse = 'open_failed';
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    await tester.pump();
+    expect(said(tester, 'reader-broadcast-state'), 'لا يسمع: لم يُفتح القارئ — أغلق UHFTool وأعد المحاولة');
   });
 
   testWidgets('off Android: nothing to set, nothing listened to', (tester) async {

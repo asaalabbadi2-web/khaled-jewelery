@@ -17,9 +17,14 @@ import io.flutter.plugin.common.EventChannel
  * (services/reader_broadcast.dart); every broadcast of that action is passed on, its value as it came, or,
  * when the extra named holds none, the names of the extras it did hold -- so the right one can be found.
  * The value is read in Dart, by the one reading (widgets/reader_capture.dart), never here.
+ *
+ * Or, on a Seuic reader, its maker's library (ADR-111 ب1, `kj/reader/sdk`): the app opens the reader itself
+ * ([SeuicReader]), closed when the app leaves the screen and opened again when it returns.
  */
 class MainActivity : FlutterActivity() {
     private var receiver: BroadcastReceiver? = null
+    private var sdkSink: EventChannel.EventSink? = null
+    private var seuic: SeuicReader? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -68,6 +73,51 @@ class MainActivity : FlutterActivity() {
                 }
             }
         )
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "kj/reader/sdk").setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    if (!SeuicReader.available()) {
+                        events.error("sdk_missing", "this device does not carry Seuic's reader libraries", null)
+                        return
+                    }
+                    sdkSink = events
+                    openReader()
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    closeReader()
+                    sdkSink = null
+                }
+            }
+        )
+    }
+
+    private fun openReader() {
+        val events = sdkSink ?: return
+        if (seuic != null) return
+        val reader = SeuicReader(this, events)
+        val opened = runCatching { reader.open() }.getOrDefault(false)
+        if (opened) {
+            seuic = reader
+        } else {
+            runCatching { reader.close() }
+            events.error("open_failed", "the reader's module would not open", null)
+        }
+    }
+
+    private fun closeReader() {
+        seuic?.close()
+        seuic = null
+    }
+
+    override fun onResume() {
+        super.onResume()
+        openReader()
+    }
+
+    override fun onPause() {
+        closeReader()
+        super.onPause()
     }
 
     private fun stopHearing() {
@@ -77,6 +127,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         stopHearing()
+        closeReader()
         super.onDestroy()
     }
 }
