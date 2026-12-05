@@ -26,6 +26,10 @@ ALLOWED = {
     ('auth_routes.py', 'list_sessions'): OWN + ' sessions',
     ('setup_routes.py', 'setup_status'): 'the first-run wizard; refuses once setup is locked',
     ('routes/admin.py', 'serve_temp_pdf'): 'the token in the link is the permission (the printed invoice)',
+    ('routes/app_release.py', 'app_release_current'):
+        'every reader asks which release of the reader app it should carry: any signed-in user (ADR-112)',
+    ('routes/app_release.py', 'app_release_file'):
+        'every reader downloads the release it should carry: any signed-in user; uploading is system.app_release',
     ('routes/system.py', 'get_settings'): 'every signed-in user reads the settings (main karat, VAT); changing them is system.settings',
     ('routes/pricing.py', 'get_gold_price'): POS,
     ('routes/pricing.py', 'get_gold_price_24h'): POS,

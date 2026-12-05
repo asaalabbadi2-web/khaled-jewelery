@@ -340,6 +340,9 @@ const settingsRegistry = <SettingEntry>[
   // ── النسخ والصيانة ────────────────────────────────────────────────────
   SettingEntry(id: 'backup', kind: SettingKind.link, section: SettingsSection.backupMaintenance,
       label: 'النسخ الاحتياطي والاستعادة', synonyms: ['نسخة', 'استعادة'], screen: 'backup'),
+  // the reader app's release on the shop's server: upload, and download for a first install (ADR-112 م4ب)
+  SettingEntry(id: 'app_release', kind: SettingKind.link, section: SettingsSection.backupMaintenance,
+      label: 'تطبيق القارئ', synonyms: ['تحديث', 'أندرويد', 'APK', 'تثبيت', 'القارئ'], screen: 'app_release'),
   SettingEntry(id: 'import_excel', kind: SettingKind.link, section: SettingsSection.backupMaintenance,
       label: 'استيراد Excel', synonyms: ['استيراد'], screen: 'import_excel'),
   SettingEntry(id: 'about', kind: SettingKind.link, section: SettingsSection.backupMaintenance, label: 'حول النظام',

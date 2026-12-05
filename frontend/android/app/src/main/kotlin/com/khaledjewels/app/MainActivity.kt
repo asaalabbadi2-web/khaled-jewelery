@@ -76,6 +76,8 @@ class MainActivity : FlutterActivity() {
                 }
             }
         )
+        // ADR-112 م4ب: the reader app updated from the shop's server -- its fingerprints and the installer
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kj/app/update").setMethodCallHandler(AppUpdater(this))
         // ب3: Dart starts the reading for the screen shown, at its power, once the button is pressed
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kj/reader/sdk-control").setMethodCallHandler { call, result ->
             when (call.method) {

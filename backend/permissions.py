@@ -68,6 +68,8 @@ SYSTEM_PERMISSIONS = {
     'system.backup': 'النسخ الاحتياطي',
     # ADR-110 law 7: a restore replaces the whole books -- the owner's alone.
     'system.restore': 'استعادة نسخة احتياطية',
+    # ADR-112 م4ب: uploading the reader app's release, which every reader then installs -- technical work.
+    'system.app_release': 'تحديث تطبيق القارئ',
     'system.logs': 'عرض سجلات النظام',
     'business.setup': 'إعداد وسائل الدفع والفروع والمكاتب وربط الحسابات',
     # MAPPING-UI-1 (the owner, 15 Oct 2026): a role's account decides where every
@@ -237,7 +239,7 @@ ROLE_PERMISSIONS = {
     #    الإعدادات العامة وسجلات النظام؛ لا إعدادات مالية ولا قفل ولا مبالغ
     'system_admin': [
         'users.view', 'users.create', 'users.edit', 'users.delete', 'users.change_permissions',
-        'system.settings', 'system.backup', 'system.logs', 'audit.view',
+        'system.settings', 'system.backup', 'system.logs', 'audit.view', 'system.app_release',
     ],
 
     # 2. المدير — الإشراف والاعتماد: الموافقات والإلغاء وفك الترحيل والبيانات الأساسية

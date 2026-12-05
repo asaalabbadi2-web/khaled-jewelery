@@ -24,10 +24,12 @@ import 'screens/initial_setup_screen.dart';
 import 'screens/server_address_screen.dart';
 import 'screens/items_or_pieces_screen.dart';
 import 'widgets/archive_banner.dart';
+import 'widgets/app_update_banner.dart';
 import 'widgets/server_address_banner.dart';
 import 'src/ios_web_text_fields_platform.dart';
 import 'src/pointer_end_guard_platform.dart';
 import 'services/reader_broadcast.dart';
+import 'services/app_update.dart';
 import 'services/server_address.dart';
 
 Future<void> main() async {
@@ -134,7 +136,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   /// Back in the app: which of the server's addresses answers now (م4أ) -- the internet may have come or gone.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) ServerAddress.instance.check();
+    if (state == AppLifecycleState.resumed) {
+      ServerAddress.instance.check();
+      AppUpdate.instance.check(); // a release uploaded meanwhile (ADR-112 م4ب)
+    }
   }
 
   void _toggleLocale() {
@@ -206,7 +211,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           };
 
           // a closed year's archive says so above every screen (ADR-044)
-          if (widget != null) return ArchiveBanner(child: ServerAddressBanner(child: widget));
+          if (widget != null) {
+            return ArchiveBanner(child: ServerAddressBanner(child: AppUpdateBanner(child: widget)));
+          }
           throw StateError('widget is null');
         },
 
@@ -438,6 +445,8 @@ class AuthGate extends StatelessWidget {
         }
 
         if (auth.isAuthenticated) {
+          // signed in: is the release on the server what this reader carries (ADR-112 م4ب) -- once, then on resume
+          AppUpdate.instance.checkAfterSignIn();
           if (auth.mustChangePassword) {
             return const ChangePasswordScreen(force: true);
           }

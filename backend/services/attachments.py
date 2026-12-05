@@ -216,7 +216,9 @@ def add_media_to_zip(zf) -> int:
     count = 0
     if not os.path.isdir(root):
         return 0
-    for folder, _, files in os.walk(root):
+    for folder, dirs, files in os.walk(root):
+        # the reader app's releases are a build's output, rebuilt from the code and the key (ADR-112 م4ب)
+        dirs[:] = [d for d in dirs if not (folder == root and d == 'app_releases')]
         for name in files:
             if '.part-' in name:
                 continue

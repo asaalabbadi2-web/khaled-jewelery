@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../screens/about_screen.dart';
 import '../screens/accounting_mapping_screen_enhanced.dart';
 import '../screens/accounts_screen.dart';
+import '../screens/app_release_screen.dart';
 import '../screens/audit_log_screen.dart';
 import '../screens/backup_restore_screen.dart';
 import '../screens/bonus_rules_screen.dart';
@@ -57,6 +58,10 @@ final Map<String, Widget Function(BuildContext context, ApiService api)> setting
   'size_systems': (_, api) => SizeSystemsScreen(api: api),
   'label_printers': (_, api) => LabelPrintersScreen(api: api),
   'server_address': (_, _) => const ServerAddressScreen(),
+  'app_release': (context, api) => AppReleaseScreen(
+        api: api,
+        mayUpload: context.read<AuthProvider>().hasPermission('system.app_release'),
+      ),
   'scale': (context, _) => ScaleScreen(
         scale: context.read<ScaleService>(),
         settings: context.read<SettingsProvider>().settings,

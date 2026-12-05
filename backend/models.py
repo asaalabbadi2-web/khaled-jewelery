@@ -1027,6 +1027,21 @@ class Attachment(db.Model):
     linked_at = db.Column(db.DateTime, nullable=True)
 
 
+class AppRelease(db.Model):
+    """A release of the reader app kept on the server (ADR-112 م4ب): the file under the media folder's
+    app_releases/, named by its fingerprint; the last uploaded is what every reader should carry.
+    services/app_release.py is its one writer."""
+    __tablename__ = 'app_release'
+    id = db.Column(db.Integer, primary_key=True)
+    platform = db.Column(db.String(20), nullable=False, index=True)    # android
+    sha256 = db.Column(db.String(64), nullable=False)
+    bytes = db.Column(db.Integer, nullable=False)
+    label = db.Column(db.String(40), nullable=False, default='')        # the version, from the file name: shown only
+    file_name = db.Column(db.String(160), nullable=False, default='')
+    uploaded_by = db.Column(db.String(100), nullable=False)
+    uploaded_at = db.Column(db.DateTime, nullable=False)
+
+
 class SizeSystem(db.Model):
     """A system of sizes the categories share (ADR-093 §2): «مقاسات البناجر»
     the bangles' of every karat follow -- the owner enters the shop's own

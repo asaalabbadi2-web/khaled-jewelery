@@ -41,6 +41,7 @@ MATRIX = {
     'users.change_permissions': 'A', 'system.settings': 'A', 'system.backup': 'A', 'system.logs': 'A',
     'system.financial_settings': '',   # ADR-103: no role; the owner's, granted by the owner alone (ADR-110)
     'system.restore': '',              # ADR-110 law 7: the restore, the owner's alone
+    'system.app_release': 'A',         # ADR-112 م4ب: the reader app's release, the owner and the system admin
     'business.setup': 'C',
     'accounting.mapping': 'M',   # MAPPING-UI-1: the owner or the manager
     'accounting.period_lock': '',  # ADR-090 law 9: closing and reopening a month, the owner alone

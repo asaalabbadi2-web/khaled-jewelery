@@ -1366,6 +1366,42 @@ class ApiService {
     return response.bodyBytes;
   }
 
+  // ── تطبيق القارئ: نسخه على خادم المحل (ADR-112 م4ب) ─────────────────────
+
+  /// The current release of the reader app -- what every reader should carry -- or null when none is uploaded.
+  Future<Map<String, dynamic>?> appRelease() async {
+    final response = await _authedGet(Uri.parse('$_baseUrl/app/android'));
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) {
+      throw _apiError(response, fallback: 'تعذّر قراءة نسخة تطبيق القارئ');
+    }
+    return json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  /// The current release's file, through the server with the user's token.
+  Future<Uint8List> appReleaseFile() async {
+    final response = await _authedGet(Uri.parse('$_baseUrl/app/android/file'));
+    if (response.statusCode != 200) {
+      throw _apiError(response, fallback: 'تعذّر تنزيل تطبيق القارئ');
+    }
+    return response.bodyBytes;
+  }
+
+  /// A new release uploaded (system.app_release): kept as the current one.
+  Future<Map<String, dynamic>> uploadAppRelease(List<int> bytes, {required String filename}) async {
+    final response = await _authedMultipartPost(
+      Uri.parse('$_baseUrl/app/android'),
+      fields: const {},
+      fileBytes: bytes,
+      fileField: 'file',
+      filename: filename,
+    );
+    if (response.statusCode != 201) {
+      throw _apiError(response, fallback: 'تعذّر رفع تطبيق القارئ');
+    }
+    return json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
   /// The photos an invoice was saved with.
   Future<List<Map<String, dynamic>>> invoiceAttachments(int invoiceId) async {
     final response = await _authedGet(Uri.parse('$_baseUrl/invoices/$invoiceId/attachments'));
