@@ -27,8 +27,11 @@ import io.flutter.plugin.common.EventChannel
  * ب3: the button no longer starts the reading itself. Pressed, it is told to Dart, which starts it ([start]) for
  * the screen shown at that screen's power -- or not at all when no reader screen is shown. Let go, the reading
  * stops here at once; a start that arrives after the button was let go is not obeyed.
+ *
+ * ب4: Seuic's driver, one of [ReaderDrivers] -- the app above it names no maker; the maker and power range are
+ * said on opening, as facts.
  */
-class SeuicReader(private val context: Context, private val events: EventChannel.EventSink) {
+class SeuicReader(private val context: Context, private val events: EventChannel.EventSink) : ReaderDriver {
     private val main = Handler(Looper.getMainLooper())
     private var uhf: UHFService? = null
     private var keys: ScanKeyService? = null
@@ -54,7 +57,7 @@ class SeuicReader(private val context: Context, private val events: EventChannel
     }
 
     /** Opens the module at [power] dBm and listens to its button; false when the module would not open. */
-    fun open(power: Int): Boolean {
+    override fun open(power: Int): Boolean {
         val service = UHFService.getInstance(context)
         if (!service.isOpen && !service.open()) return false
         if (power in MIN_POWER..MAX_POWER && runCatching { service.setPower(power) }.getOrDefault(false)) {
@@ -73,7 +76,10 @@ class SeuicReader(private val context: Context, private val events: EventChannel
         events.success(
             mapOf(
                 "state" to "open",
+                "maker" to MAKER,
                 "power" to runCatching { service.power }.getOrNull(),
+                "minPower" to MIN_POWER,
+                "maxPower" to MAX_POWER,
                 "region" to runCatching { service.region }.getOrNull(),
                 "firmware" to runCatching { service.firmwareVersion }.getOrNull(),
             )
@@ -87,7 +93,7 @@ class SeuicReader(private val context: Context, private val events: EventChannel
     }
 
     /** Dart's answer to a press: read at [power] dBm while the button is still held. */
-    fun start(power: Int): Boolean {
+    override fun start(power: Int): Boolean {
         val service = uhf ?: return false
         if (!held || reading) return reading
         if (power in MIN_POWER..MAX_POWER && power != this.power &&
@@ -107,7 +113,7 @@ class SeuicReader(private val context: Context, private val events: EventChannel
         events.success(mapOf("key" to "up", "code" to code))
     }
 
-    fun close() {
+    override fun close() {
         runCatching { if (reading) uhf?.inventoryStop() }
         reading = false
         held = false
@@ -121,6 +127,8 @@ class SeuicReader(private val context: Context, private val events: EventChannel
     companion object {
         /** The button's key codes, as the reader's own app registers them (UHFTool: «248,249», «248,250»). */
         const val KEYS = "248,249,250"
+
+        const val MAKER = "Seuic"
 
         /** The module's power range, in dBm (UHFTool offers up to 33). */
         const val MIN_POWER = 5

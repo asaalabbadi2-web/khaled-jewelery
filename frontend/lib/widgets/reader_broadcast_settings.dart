@@ -41,23 +41,32 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
     if (mounted) setState(() => _saving = false);
   }
 
-  Widget _powerChoice(ThemeData theme, String title, String key, int selected, void Function(int) choose) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(title, style: theme.textTheme.titleSmall),
-        const SizedBox(height: 8),
-        SegmentedButton<int>(
-          segments: [
-            for (final (i, dbm) in ReaderBroadcast.powers.indexed)
-              ButtonSegment(
-                value: dbm,
-                label: Text('${const ['أقرب', 'قريب', 'متوسط', 'كامل'][i]} ${isolateLatin('$dbm dBm')}',
-                    key: Key('$key-$dbm')),
-              ),
-          ],
-          selected: {selected},
-          onSelectionChanged: (v) => setState(() => choose(v.first)),
-        ),
-      ]);
+  /// A power choice among what this reader can read at (ADR-111 ب4): a choice beyond its range is not offered, and
+  /// one saved beyond it shows as the nearest it can.
+  Widget _powerChoice(ThemeData theme, ReaderBroadcast b, String title, String key, int selected,
+      void Function(int) choose) {
+    final offered = b.availablePowers;
+    final shown = offered.contains(selected)
+        ? selected
+        : offered.reduce((a, c) => (c - selected).abs() < (a - selected).abs() ? c : a);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(title, style: theme.textTheme.titleSmall),
+      const SizedBox(height: 8),
+      SegmentedButton<int>(
+        segments: [
+          for (final dbm in offered)
+            ButtonSegment(
+              value: dbm,
+              label: Text('${_words[dbm] ?? ''} ${isolateLatin('$dbm dBm')}'.trim(), key: Key('$key-$dbm')),
+            ),
+        ],
+        selected: {shown},
+        onSelectionChanged: (v) => setState(() => choose(v.first)),
+      ),
+    ]);
+  }
+
+  static const _words = {10: 'أقرب', 15: 'قريب', 25: 'متوسط', 33: 'كامل'};
 
   @override
   Widget build(BuildContext context) {
@@ -77,18 +86,19 @@ class _ReaderBroadcastSettingsState extends State<ReaderBroadcastSettings> {
               SwitchListTile(
                 key: const Key('reader-sdk-on'),
                 contentPadding: EdgeInsets.zero,
-                title: const Text('القراءة بمكتبة القارئ (Seuic)'),
-                subtitle: const Text('يفتح التطبيقُ القارئَ بنفسه ويقرأ بزرّه، بلا ضبط في تطبيق القارئ. '
-                    'أغلق UHFTool قبل التشغيل.'),
+                title: const Text('القراءة بمكتبة القارئ'),
+                subtitle: const Text('يفتح التطبيقُ القارئَ بنفسه ويقرأ بزرّه، بلا ضبط في تطبيق القارئ الأصلي. '
+                    'أغلق تطبيق القارئ الأصلي قبل التشغيل.'),
                 value: _sdk,
                 onChanged: (v) => setState(() => _sdk = v),
               ),
               if (_sdk) ...[
                 // the read power (ADR-111 ب2, ب3): a count's -- the whole showcase -- and one piece's -- near enough
                 // not to read the next one
-                _powerChoice(theme, 'قوة القراءة في الجرد', 'reader-sdk-power', _power, (v) => _power = v),
+                _powerChoice(theme, b, 'قوة القراءة في الجرد', 'reader-sdk-power', _power, (v) => _power = v),
                 const SizedBox(height: 8),
-                _powerChoice(theme, 'قوة القراءة لقطعة واحدة', 'reader-sdk-one-power', _onePower, (v) => _onePower = v),
+                _powerChoice(
+                    theme, b, 'قوة القراءة لقطعة واحدة', 'reader-sdk-one-power', _onePower, (v) => _onePower = v),
                 if (b.sdkFacts != null) ...[
                   const SizedBox(height: 8),
                   Text(isolateLatin(b.sdkFacts!), key: const Key('reader-sdk-facts'), style: theme.textTheme.bodySmall),

@@ -104,8 +104,16 @@ class _Sdk {
     });
   }
 
-  void opened({int power = 33}) =>
-      sink!.success({'state': 'open', 'power': power, 'region': 'ETSI', 'firmware': 'R2000'});
+  /// The driver's report on opening (ADR-111 ب4): its maker and power range are facts, as the reader says them.
+  void opened({int power = 33, int minPower = 5, int maxPower = 33}) => sink!.success({
+        'state': 'open',
+        'maker': 'Seuic',
+        'power': power,
+        'minPower': minPower,
+        'maxPower': maxPower,
+        'region': 'ETSI',
+        'firmware': 'R2000',
+      });
   void button(String edge, [int code = 249]) => sink!.success({'key': edge, 'code': code});
   void tags(List<String> values) => sink!.success({
         'tags': [for (final v in values) {'value': v, 'rssi': -50}]
@@ -320,12 +328,12 @@ void main() {
     sdk.refuse = 'sdk_missing';
     await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
     await open(tester);
-    expect(said(tester, 'reader-broadcast-state'), 'لا يسمع: هذا الجهاز لا يحمل مكتبة قارئ Seuic');
+    expect(said(tester, 'reader-broadcast-state'), 'لا يسمع: هذا الجهاز لا يحمل مكتبة قارئ يعرفها التطبيق');
 
     sdk.refuse = 'open_failed';
     await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
     await tester.pump();
-    expect(said(tester, 'reader-broadcast-state'), 'لا يسمع: لم يُفتح القارئ — أغلق UHFTool وأعد المحاولة');
+    expect(said(tester, 'reader-broadcast-state'), 'لا يسمع: لم يُفتح القارئ — أغلق تطبيق القارئ الأصلي وأعد المحاولة');
   });
 
   testWidgets('the library opens the reader at the power this device set, and says what it reads with',
@@ -344,7 +352,7 @@ void main() {
     expect(said(tester, 'reader-broadcast-state'),
         'القارئ مفتوح · القوة ${isolateLatin('15 dBm')} · ضغطات الزر 0 · قراءات 0',
         reason: 'the power the reader reports, not the one asked');
-    expect(said(tester, 'reader-sdk-facts'), isolateLatin('ETSI · R2000'));
+    expect(said(tester, 'reader-sdk-facts'), isolateLatin('Seuic · ETSI · R2000'), reason: 'the maker, as reported');
     final again = ReaderBroadcast(supported: true);
     await again.load();
     expect(again.power, 15, reason: 'kept on the device');
@@ -459,6 +467,20 @@ void main() {
     sdk.button('up');
     count.dispose();
     piece.dispose();
+  });
+
+  testWidgets("another maker's reader: only the powers it can read at are offered, and a power above its range "
+      'reads at its most', (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true, power: 33, onePower: 10);
+    await open(tester);
+    sdk.opened(power: 30, minPower: 12, maxPower: 30);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('reader-sdk-power-33')), findsNothing, reason: 'beyond its range: not offered');
+    expect(find.byKey(const Key('reader-sdk-power-10')), findsNothing, reason: 'below its range: not offered');
+    expect(find.byKey(const Key('reader-sdk-power-25')), findsOneWidget);
+    expect((broadcast.powerFor(ReaderUse.count), broadcast.powerFor(ReaderUse.one)), (30, 12),
+        reason: 'the power asked, held within what the reader can do');
   });
 
   testWidgets('off Android: nothing to set, nothing listened to', (tester) async {

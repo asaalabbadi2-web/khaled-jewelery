@@ -82,7 +82,22 @@ class ReaderBroadcast extends ChangeNotifier {
   int power = defaultPower;
   int onePower = defaultOnePower;
 
-  int powerFor(ReaderUse use) => use == ReaderUse.count ? power : onePower;
+  /// The power a use reads at, held within what the reader can do (ADR-111 ب4: another maker's range).
+  int powerFor(ReaderUse use) => _withinRange(use == ReaderUse.count ? power : onePower);
+
+  int _withinRange(int dbm) {
+    final low = sdkMinPower, high = sdkMaxPower;
+    if (low != null && dbm < low) return low;
+    if (high != null && dbm > high) return high;
+    return dbm;
+  }
+
+  /// The choices this reader can read at: [powers] within the range it reported, its most when none is.
+  List<int> get availablePowers {
+    final low = sdkMinPower ?? powers.first, high = sdkMaxPower ?? powers.last;
+    final within = [for (final p in powers) if (p >= low && p <= high) p];
+    return within.isEmpty ? [high] : within;
+  }
 
   /// The library's reader: opened, and its button's presses since; and what it said it reads with -- its power,
   /// region and module, as the reader reports them, not as asked.
@@ -90,6 +105,10 @@ class ReaderBroadcast extends ChangeNotifier {
   int presses = 0;
   int? sdkPower;
   String? sdkFacts;
+
+  /// The reader's power range as its driver reported it -- a maker's own (ADR-111 ب4); unknown until opened.
+  int? sdkMinPower;
+  int? sdkMaxPower;
 
   /// Reads that were not our tags -- another maker's chips near the reader (a printer's blank roll): the
   /// screen reads ours alone, so they are counted here, by the one rule of what our tag is (ReaderCapture).
@@ -152,6 +171,8 @@ class ReaderBroadcast extends ChangeNotifier {
     sdkOpen = false;
     sdkPower = null;
     sdkFacts = null;
+    sdkMinPower = null;
+    sdkMaxPower = null;
     if (supported && sdk) {
       // the library alone: the broadcast is not heard with it (ADR-111 4)
       _subscription = _sdkChannel.receiveBroadcastStream({'power': power}).listen(_heardSdk, onError: (Object e) {
@@ -172,8 +193,8 @@ class ReaderBroadcast extends ChangeNotifier {
   /// Why the app could not listen, in the user's words (ADR-049 UI-1): never the exception's own text.
   static String _refusal(Object e) => switch (e) {
         PlatformException(code: 'no_action') => 'اكتب اسم الإجراء كما في إعداد القارئ',
-        PlatformException(code: 'sdk_missing') => 'هذا الجهاز لا يحمل مكتبة قارئ Seuic',
-        PlatformException(code: 'open_failed') => 'لم يُفتح القارئ — أغلق UHFTool وأعد المحاولة',
+        PlatformException(code: 'sdk_missing') => 'هذا الجهاز لا يحمل مكتبة قارئ يعرفها التطبيق',
+        PlatformException(code: 'open_failed') => 'لم يُفتح القارئ — أغلق تطبيق القارئ الأصلي وأعد المحاولة',
         PlatformException(:final code) => 'لم يقبل الجهاز الاستماع ($code)',
         _ => 'لم يقبل الجهاز الاستماع',
       };
@@ -193,7 +214,10 @@ class ReaderBroadcast extends ChangeNotifier {
       sdkOpen = true;
       error = null;   // opened on returning to the screen, after a refusal
       sdkPower = map['power'] as int?;
-      final facts = [for (final k in const ['region', 'firmware']) map[k]]
+      sdkMinPower = map['minPower'] as int?;
+      sdkMaxPower = map['maxPower'] as int?;
+      // the maker is a fact the reader reports, shown as it came -- never a name the app knows (ADR-111 ب4)
+      final facts = [for (final k in const ['maker', 'region', 'firmware']) map[k]]
           .whereType<String>()
           .where((f) => f.isNotEmpty);
       sdkFacts = facts.isEmpty ? null : facts.join(' · ');
