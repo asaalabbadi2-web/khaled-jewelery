@@ -17,9 +17,12 @@ import '../services/scale/scale_service.dart';
 import '../theme/app_breakpoints.dart';
 import '../theme/app_semantic_colors.dart';
 import '../utils/bidi.dart' show ltrIsolate;
+import '../utils/coding_plan.dart';
+import '../utils/local_draft_store.dart';
 import '../utils/currency_utils.dart' show formatAmount, formatGrams;
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
+import '../widgets/coding_plan_dialog.dart';
 import '../widgets/inline_number_cell.dart' show readTypedNumber;
 import '../widgets/label_preview.dart';
 import '../widgets/piece_label_actions.dart';
@@ -150,6 +153,10 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   int? _sizeId;
   Map<String, dynamic>? _wageCheck;
 
+  /// «العدد المسبق» of the line open (the owner, 7 Dec 2026): optional; set, a piece past its count -- or of a
+  /// model and size not counted -- is refused. Kept on this device, under the line, the coder's.
+  CodingPlan _plan = CodingPlan();
+
   // The scale (ADR-106; the owner, 30 Nov 2026): a piece taken once its weight is stable, the next
   // after the pan was empty again; a weight typed by hand never overwritten. Where the field's weight
   // came from -- 'scale' or 'typed' -- is sent with the piece.
@@ -271,9 +278,115 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       _model = null;
       _sizeId = null;
       _wageCheck = null;
+      _plan = CodingPlan();
     });
     _weightFocus.requestFocus();
     _loadModels(body['line'] as Map<String, dynamic>);
+    _loadPlan(body['line'] as Map<String, dynamic>);
+  }
+
+  // ── «العدد المسبق» (the owner, 7 Dec 2026) ─────────────────────────────
+
+  LocalDraftStore _planStore(Map<String, dynamic> line) => LocalDraftStore.of(
+      context, 'piece_station_plan:${_isBatch(line) ? 'coding:${line['coding_id']}' : 'line:${line['line_id']}'}');
+
+  Future<void> _loadPlan(Map<String, dynamic> line) async {
+    final raw = await _planStore(line).read();
+    if (!mounted || _line == null || _planStore(_line!).screenKey != _planStore(line).screenKey) return;
+    setState(() => _plan = CodingPlan.decode(raw));
+  }
+
+  Future<void> _savePlan() async {
+    final line = _line;
+    if (line == null) return;
+    final store = _planStore(line);
+    _plan.active ? await store.write(_plan.encode()) : await store.remove();
+  }
+
+  int? get _modelId => (_model?['id'] as num?)?.toInt();
+  String get _modelWords => _model == null ? 'بلا موديل' : '${_model!['name']}';
+  String? get _sizeLabel {
+    final size = _offeredSizes.where((s) => s['id'] == _sizeId).toList();
+    return size.isEmpty ? null : '${size.first['label']}';
+  }
+
+  /// This pile -- the model and the size chosen now -- in words.
+  String get _pileWords => '$_modelWords${_sizeLabel == null ? '' : ' مقاس $_sizeLabel'}';
+
+  PlanCheck get _planNow => _plan.check(_pieces, _modelId, _sizeId, words: _pileWords);
+
+  /// What is left of this pile, said beside the choices kept.
+  String? get _planWords {
+    if (!_plan.active) return null;
+    final now = _planNow;
+    final entry = now.entry;
+    if (entry == null) return 'ليس في العدد المسبق';
+    return 'بقي ${now.left} من ${entry.count}';
+  }
+
+  /// The count of the model chosen now: each of its sizes' piles.
+  Future<void> _openPlan() async {
+    final sizes = _offeredSizes;
+    final ids = sizes.isEmpty ? const <int?>[null] : [for (final s in sizes) (s['id'] as num).toInt()];
+    final counts = {
+      for (final id in ids)
+        if (_plan.entries[CodingPlan.keyOf(_modelId, id)] != null)
+          id: _plan.entries[CodingPlan.keyOf(_modelId, id)]!.count,
+    };
+    final coded = {for (final id in ids) id: CodingPlan.coded(_pieces, _modelId, id)};
+    final chosen = await showDialog<Map<int?, int>>(
+      context: context,
+      builder: (_) => CodingPlanDialog(modelName: _modelWords, sizes: sizes, counts: counts, coded: coded),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      for (final MapEntry(key: id, value: count) in chosen.entries) {
+        final size = sizes.where((s) => s['id'] == id).toList();
+        _plan.put(PlanEntry(modelId: _modelId, modelName: _modelWords, sizeId: id,
+            sizeLabel: size.isEmpty ? null : '${size.first['label']}', count: count));
+      }
+    });
+    await _savePlan();
+    _weightFocus.requestFocus();
+  }
+
+  /// The next piece against the count: allowed, or refused -- «زِد العدد» the explicit way when the count was
+  /// wrong. A size kept from the pile before is caught at its first piece past the count.
+  Future<bool> _planAllows() async {
+    final now = _planNow;
+    if (now.allowed) return true;
+    final entry = now.entry;
+    final words = entry == null
+        ? '${now.notCountedWords} ليس في العدد المسبق: اختر الموديل والمقاس الصحيحين، أو أضفه إن كان العدّ ناقصًا.'
+        : 'عددتم ${entry.count} من ${entry.words}، وهذه رقم ${(now.done ?? 0) + 1}: اختر الموديل أو المقاس التالي، '
+            'أو زِد العدد إن كان العدّ خطأ.';
+    final raise = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          key: const Key('plan-refused'),
+          title: const Text('خارج العدد المسبق'),
+          content: Text(words),
+          actions: [
+            TextButton(
+              key: const Key('plan-refused-raise'),
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: Text(entry == null ? 'أضفه بقطعة وسجّل' : 'زِد العدد وسجّل'),
+            ),
+            FilledButton(
+              key: const Key('plan-refused-back'),
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('رجوع'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (raise != true || !mounted) return false;
+    setState(() => _plan.raise(_modelId, _sizeId, modelName: _modelWords, sizeLabel: _sizeLabel));
+    await _savePlan();
+    return true;
   }
 
   /// The line's category's models and its size system's sizes.
@@ -559,6 +672,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     final words = [
       _model == null ? 'بلا موديل' : '${_model!['name']}',
       if (_offeredSizes.isNotEmpty) size.isEmpty ? 'بلا مقاس' : 'مقاس ${size.first['label']}',
+      if (_planWords case final left?) left,
       _autoPrint ? 'طباعة تلقائية' : 'تسجيل فقط',
     ];
     return Padding(
@@ -574,6 +688,23 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
               style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
+          // «العدد المسبق» of the model chosen now: optional (the owner, 7 Dec 2026); on a phone its icon
+          // alone, the weight kept where it rises to
+          if (AppBreakpoints.isPhone(context))
+            IconButton(
+              key: const Key('station-plan'),
+              onPressed: _openPlan,
+              tooltip: 'العدد المسبق',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.format_list_numbered),
+            )
+          else
+            TextButton.icon(
+              key: const Key('station-plan'),
+              onPressed: _openPlan,
+              icon: const Icon(Icons.format_list_numbered),
+              label: const Text('العدد المسبق'),
+            ),
         ],
       ),
     );
@@ -762,8 +893,43 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
 
   /// A batch with no weight ended: it takes no piece after; nothing written but its end.
   Future<void> _endBatch(Map<String, dynamic> line) async {
+    final left = _plan.unfinished(_pieces);
+    if (left.isNotEmpty) {
+      final end = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            key: const Key('plan-unfinished'),
+            title: const Text('العدد المسبق لم يكتمل'),
+            // each model -- its sizes' sum -- then each size left
+            content: Text([
+              for (final (name, done, count) in _plan.byModel(_pieces))
+                if (done < count) '$name: رُمّز $done من $count، بقيت ${count - done}',
+              for (final (e, n) in left) '${e.words}: بقيت $n',
+            ].join('\n')),
+            actions: [
+              TextButton(
+                key: const Key('plan-unfinished-end'),
+                onPressed: () => Navigator.of(dialog).pop(true),
+                child: const Text('أنهِ الدفعة رغم ذلك'),
+              ),
+              FilledButton(
+                key: const Key('plan-unfinished-back'),
+                onPressed: () => Navigator.of(dialog).pop(false),
+                child: const Text('رجوع'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (end != true || !mounted) return;
+    }
     try {
       await _api.endStockCoding(line['coding_id'] as int);
+      if (!mounted) return;
+      setState(() => _plan = CodingPlan());
+      await _savePlan();
       if (!mounted) return;
       AppFeedback.success(context, 'انتهت الدفعة: ${line['pieces']} قطعة، ${_g(line['pieces_weight'])} جم');
       await _close();
@@ -812,6 +978,11 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     if (overRestReason == null && refused != null) {
       AppFeedback.warning(context, refused);
       _weightFocus.requestFocus();
+      return;
+    }
+    // a piece sent again after a lost answer is the same piece: counted once (its key kept)
+    if (_requestKey == null && !await _planAllows()) {
+      if (mounted) _weightFocus.requestFocus();
       return;
     }
     if (_requestKey == null && !await _weightLooksRight(weight)) {
