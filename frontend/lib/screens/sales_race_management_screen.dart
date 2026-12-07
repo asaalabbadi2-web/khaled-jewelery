@@ -11,6 +11,7 @@ import '../utils/currency_utils.dart' as cu;
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
 import '../widgets/confirm_financial_action.dart';
+import '../widgets/race_participants_section.dart';
 import '../widgets/race_rank_row.dart';
 import '../widgets/goal_ring_tile.dart';
 import '../widgets/app_bar_tab_bar.dart';
@@ -921,6 +922,11 @@ class _SalesRaceManagementScreenState extends State<SalesRaceManagementScreen> {
               activeColor: _cs.primary,
             ),
           ),
+          const SizedBox(height: 20),
+          // who the race shows, and to whom -- each saved as it is chosen (ADR-113)
+          _buildSectionHeader(isAr ? 'من يُعرض في السباق' : 'Who the race shows', Icons.visibility_rounded),
+          const SizedBox(height: 8),
+          RaceParticipantsSection(api: widget.api),
           const SizedBox(height: 20),
           _buildSectionHeader(
             isAr ? 'الفترة الافتراضية' : 'Default Period',

@@ -49,6 +49,7 @@ MATRIX = {
     'employees.view': 'MCR', 'employees.create': 'M', 'employees.edit': 'M', 'employees.delete': 'M',
     'employees.payroll': 'MC', 'employees.bonuses': 'M',
     'bonus.calculate': 'MC', 'bonus.approve': 'M', 'bonus.pay': 'MC',
+    'race.view': 'MCSE',               # ADR-113: the race -- the manager, the accountant (bonuses), storekeeper, seller
     'bonus_rule.view': 'MCR', 'bonus_rule.create': 'M', 'bonus_rule.update': 'M', 'bonus_rule.delete': 'M',
     'invoices.view': 'MCER', 'invoices.create': 'MCE', 'invoices.edit': 'MCE', 'invoices.delete': 'MC',
     'invoices.edit_others': 'MC', 'invoices.delete_others': 'MC', 'invoices.approve': 'M',

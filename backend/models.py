@@ -4332,6 +4332,10 @@ class Employee(db.Model):
     )
     is_active = db.Column(db.Boolean, default=True, index=True, nullable=False)
     notes = db.Column(db.Text, nullable=True)
+    # The performance race (ADR-113): visible -- everyone who sees the race sees them; hidden -- ranked, shown only
+    # to the users chosen (race_viewer), to themselves and to who manages the race; out -- never ranked. Their sales
+    # count in the team summary whatever the place.
+    race_mode = db.Column(db.String(10), nullable=False, default='visible', server_default='visible')
 
     # 🎯 أهداف الأداء الشخصية (مستقلة عن أهداف الفريق في الإعدادات)
     goal_metric          = db.Column(db.String(20),  nullable=True)   # 'weight'|'points'|'invoices'
@@ -6207,6 +6211,15 @@ class BonusInvoiceLink(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     bonus_id = db.Column(db.Integer, db.ForeignKey('employee_bonus.id'), nullable=False)
     invoice_id = db.Column(db.Integer, db.ForeignKey('invoice.id'), nullable=False)
+
+
+class RaceViewer(db.Model):
+    """A user chosen to see a hidden employee in the performance race (ADR-113)."""
+    __tablename__ = 'race_viewer'
+    __table_args__ = (db.UniqueConstraint('employee_id', 'app_user_id', name='uq_race_viewer_once'),)
+    id = db.Column(db.Integer, primary_key=True)
+    employee_id = db.Column(db.Integer, db.ForeignKey('employee.id', ondelete='CASCADE'), nullable=False, index=True)
+    app_user_id = db.Column(db.Integer, db.ForeignKey('app_user.id', ondelete='CASCADE'), nullable=False)
 
 
 class RaceHonour(db.Model):

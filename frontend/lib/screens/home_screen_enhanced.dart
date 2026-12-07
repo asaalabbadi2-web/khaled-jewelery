@@ -311,7 +311,7 @@ class _HomeScreenEnhancedState extends State<HomeScreenEnhanced>
 
       final auth = context.read<AuthProvider>();
       final quickActions = context.read<QuickActionsProvider>();
-      if (!auth.isAuthenticated || !quickActions.showSalesRaceCard) return;
+      if (!auth.isAuthenticated || !quickActions.showSalesRaceCard || !auth.hasPermission('race.view')) return;
 
       if (_leaderboardLoading) {
         _pendingLeaderboardRefresh = true;
@@ -473,7 +473,7 @@ class _HomeScreenEnhancedState extends State<HomeScreenEnhanced>
       if (auth.isAuthenticated) essentialFutures.add(_loadPendingApprovalsCount(startTimer: true));
       if (auth.hasPermission('safe_boxes.view')) essentialFutures.add(_loadSafeBoxes());
       final quickActions = context.read<QuickActionsProvider>();
-      if (auth.isAuthenticated && quickActions.showSalesRaceCard) {
+      if (auth.isAuthenticated && quickActions.showSalesRaceCard && auth.hasPermission('race.view')) {
         essentialFutures.add(_loadLeaderboard());
       }
 
@@ -2383,7 +2383,7 @@ class _HomeScreenEnhancedState extends State<HomeScreenEnhanced>
         if (!mounted) return;
         final auth = context.read<AuthProvider>();
         final quickActions = context.read<QuickActionsProvider>();
-        if (!auth.isAuthenticated || !quickActions.showSalesRaceCard) return;
+        if (!auth.isAuthenticated || !quickActions.showSalesRaceCard || !auth.hasPermission('race.view')) return;
         if (_leaderboardLoading) {
           _pendingLeaderboardRefresh = true;
           return;
@@ -3010,9 +3010,9 @@ class _HomeScreenEnhancedState extends State<HomeScreenEnhanced>
 
   // Original home screen content
   Widget _buildHomeTabContent(bool isAr) {
-    final showSalesRaceCard = context
-        .watch<QuickActionsProvider>()
-        .showSalesRaceCard;
+    // the device's choice, and the user's right to see the race (ADR-113: race.view)
+    final showSalesRaceCard = context.watch<QuickActionsProvider>().showSalesRaceCard &&
+        context.watch<AuthProvider>().hasPermission('race.view');
     return Column(
       children: [
         Expanded(

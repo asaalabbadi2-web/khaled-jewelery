@@ -259,7 +259,58 @@ def update_sales_race_config():
     result['monthly_sales_target_weight'] = _monthly
     return jsonify(result)
 
+# ── who is shown in the race, and to whom (ADR-113) ────────────────────────────────────────────────────────────
+
+@sales_race_bp.route('/sales-race/participants', methods=['GET'])
+@require_permission('system.settings')
+def get_race_participants():
+    """Every active employee's place in the race and, for a hidden one, the users chosen to see them; and the users
+    who can be chosen (the race's manager may not hold users.view)."""
+    from models import AppUser
+    from services.race_visibility import chosen_viewers
+    employees = Employee.query.filter_by(is_active=True).order_by(Employee.name).all()
+    viewers = chosen_viewers([e.id for e in employees])
+    users = AppUser.query.filter_by(is_active=True).order_by(AppUser.full_name, AppUser.username).all()
+    return jsonify({
+        'participants': [{'employee_id': e.id, 'name': e.name, 'mode': e.race_mode or 'visible',
+                          'viewers': sorted(viewers.get(e.id, set()))} for e in employees],
+        'users': [{'id': u.id, 'name': u.full_name or u.username, 'username': u.username} for u in users],
+    })
+
+
+@sales_race_bp.route('/sales-race/participants/<int:employee_id>', methods=['PUT'])
+@require_permission('system.settings')
+def put_race_participant(employee_id: int):
+    """One employee's place: {mode: visible|hidden|out, viewers: [app user ids]} -- the viewers kept for a hidden
+    one alone (visible to all, or out of the race, keeps no list)."""
+    from models import AppUser, RaceViewer
+    from services.race_visibility import RACE_MODES
+    employee = db.session.get(Employee, employee_id)
+    if employee is None:
+        return jsonify({'error': 'not_found', 'message': 'الموظف غير موجود'}), 404
+    data = request.get_json(silent=True) or {}
+    mode = data.get('mode')
+    if mode not in RACE_MODES:
+        return jsonify({'error': 'race_mode_invalid', 'message': 'اختر: ظاهر أو مخفي أو خارج السباق'}), 400
+    wanted = set()
+    if mode == 'hidden':
+        try:
+            wanted = {int(v) for v in (data.get('viewers') or [])}
+        except (TypeError, ValueError):
+            return jsonify({'error': 'race_viewer_invalid', 'message': 'قائمة من يرى الموظف غير صحيحة'}), 400
+        known = {u.id for u in AppUser.query.filter(AppUser.id.in_(wanted), AppUser.is_active.is_(True)).all()}
+        if wanted - known:
+            return jsonify({'error': 'race_viewer_invalid', 'message': 'أحد المختارين ليس مستخدمًا نشطًا'}), 400
+    employee.race_mode = mode
+    RaceViewer.query.filter_by(employee_id=employee.id).delete()
+    for user_id in sorted(wanted):
+        db.session.add(RaceViewer(employee_id=employee.id, app_user_id=user_id))
+    db.session.commit()
+    return jsonify({'employee_id': employee.id, 'mode': mode, 'viewers': sorted(wanted)})
+
+
 @sales_race_bp.route('/home/leaderboard', methods=['GET'])
+@require_permission('race.view')   # ADR-113: who sees the race at all (the owner, 7 Dec 2026)
 def get_home_leaderboard():
     """Gamification leaderboard (safe for employees).
 
@@ -536,6 +587,16 @@ def get_home_leaderboard():
             continue
         ranking.append(row_entry)
 
+    # The team's points count everyone in the period, whatever their place in the race -- the hidden and those out
+    # of it (ADR-113: «المبيعات تُحسب دائمًا»); as its money does, read from every invoice below.
+    _team_points = sum(int(r.get('score', 0) or 0) for r in ranking)
+
+    # Who the viewer is shown (ADR-113): out of the race for no one, a hidden employee for the users chosen, for
+    # themselves and for who manages the race -- dropped here, on the server, so a hidden employee's name and
+    # figures never leave it; the ranks close up and the champion is the highest shown (the owner's (أ), both).
+    from services.race_visibility import shown_to
+    ranking = shown_to(_lb_user, ranking, _emp_by_id)
+
     # The months each led and the goal periods each reached, as kept when
     # their periods closed (bonus study م3هـ).
     from services.race_honours import honours_of
@@ -543,9 +604,6 @@ def get_home_leaderboard():
     for r in ranking:
         r.update(_honours.get(r['id'], {'crowns': 0, 'goals_reached': 0}))
 
-    # Recompute after visibility filtering so total always = sum of displayed cards --
-    # a row below nothing too: its loss comes off the team's (POINTS-DEFICIT-1).
-    _display_total_points = sum(int(r.get('score', 0) or 0) for r in ranking)
 
     champion = None
     if ranking and bool(sales_race_config.get('show_champion', True)):
@@ -649,9 +707,10 @@ def get_home_leaderboard():
             summary_payload['total_cash'] = total_sales_amount
             summary_payload['total_sales_amount'] = total_sales_amount
             summary_payload['total_purchase_amount'] = total_purchase_amount
-            # Use sum of the filtered ranking so the summary card always matches
-            # exactly what is visible to the current user.
-            summary_payload['total_points'] = _display_total_points
+            # Everyone's points -- a row below nothing too: its loss comes off the team's (POINTS-DEFICIT-1). It is
+            # the sum of the cards beneath for who sees everyone; to a viewer a hidden employee is kept from, the
+            # difference is theirs, unnamed (ADR-113).
+            summary_payload['total_points'] = _team_points
         if can_view_total_profit:
             summary_payload['total_profit'] = round(_to_float(getattr(totals, 'profit_total', 0.0), 0.0), 2)
         payload['admin_summary'] = summary_payload

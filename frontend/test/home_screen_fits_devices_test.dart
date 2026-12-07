@@ -40,7 +40,7 @@ const _devices = <String, Size>{
 const _seller = [
   'customers.create', 'customers.view', 'gold_price.update', 'gold_price.view', 'inventory.view',
   'invoices.create', 'invoices.edit', 'invoices.view', 'items.view', 'print.invoices', 'safe_boxes.view',
-  'suppliers.view',
+  'suppliers.view', 'race.view',   // the race: the seller's by default (ADR-113)
 ];
 
 const _manager = [

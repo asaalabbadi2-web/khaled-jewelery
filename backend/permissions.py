@@ -93,6 +93,9 @@ EMPLOYEE_PERMISSIONS = {
     'bonus.approve': 'اعتماد الحوافز',
     'bonus.pay': 'دفع الحوافز',
     'bonus_rule.view': 'عرض قواعد الحوافز',
+    # ADR-113 (the owner, 7 Dec 2026): who sees the performance race at all; each employee's place in it is the race's
+    # settings (system.settings).
+    'race.view': 'عرض سباق الأداء',
     'bonus_rule.create': 'إضافة قواعد الحوافز',
     'bonus_rule.update': 'تعديل قواعد الحوافز',
     'bonus_rule.delete': 'حذف قواعد الحوافز',
@@ -272,6 +275,7 @@ ROLE_PERMISSIONS = {
         'supplier_settlement_adjustments.reverse',
         'supplier_settlement_adjustments.cancel',
         'dashboard.admin',
+        'race.view',
         'reports.financial', 'reports.inventory', 'reports.sales', 'reports.purchases',
         'reports.customers', 'reports.employees', 'reports.gold_position',
         'print.invoices', 'print.reports', 'print.statements',
@@ -306,6 +310,7 @@ ROLE_PERMISSIONS = {
         'reports.financial', 'reports.inventory', 'reports.sales', 'reports.purchases',
         'reports.customers', 'reports.gold_position',
         'print.invoices', 'print.reports', 'print.statements',
+        'race.view',   # the bonus calculation reads the race (calculate_bonuses_screen)
     ],
 
     # 4. أمين المخزون — الذهب الفعلي: تحويل الخزائن وتصحيح العيار والجرد والأصناف
@@ -316,12 +321,15 @@ ROLE_PERMISSIONS = {
         'safe_boxes.view', 'safe_boxes.transfer',
         'reports.inventory',
         'print.reports',
+        'race.view',
     ],
 
     # 6. المراجع (ADR-110) — قراءة كل شيء وطباعته، ولا كتابة: المحاسب القانوني، الزكاة، الشريك
     'auditor': sorted(code for code in ALL_PERMISSIONS
                       if (code.endswith(('.view', '.view_others')) or code.startswith(('reports.', 'print.'))
-                          or code == 'dashboard.admin') and not code.startswith('users.')),
+                          or code == 'dashboard.admin') and not code.startswith('users.')
+                      # the race is the sellers' game, not the books (ADR-113): granted to an auditor by hand
+                      and code != 'race.view'),
 
     # 5. البائع — نقطة البيع: البيع وشراء الكسر والتحصيل على فواتيره هو
     'employee': [
@@ -333,6 +341,7 @@ ROLE_PERMISSIONS = {
         'inventory.view',
         'safe_boxes.view',
         'print.invoices',
+        'race.view',
     ],
 }
 

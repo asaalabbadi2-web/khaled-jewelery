@@ -5195,6 +5195,29 @@ class ApiService {
     throw ApiException.text(msg?.toString() ?? 'فشل حفظ إعدادات سباق المبيعات');
   }
 
+  /// Who the race shows, and to whom (ADR-113): every active employee's place -- visible, hidden, out -- and, for
+  /// a hidden one, the users chosen; with the users who can be chosen. `{participants: [...], users: [...]}`.
+  Future<Map<String, dynamic>> getRaceParticipants() async {
+    final response = await _authedGet(Uri.parse('$_baseUrl/sales-race/participants'));
+    if (response.statusCode != 200) {
+      throw _apiError(response, fallback: 'تعذّر تحميل المشاركين في السباق');
+    }
+    return Map<String, dynamic>.from(json.decode(utf8.decode(response.bodyBytes)) as Map);
+  }
+
+  /// One employee's place in the race, and for a hidden one the users chosen to see them.
+  Future<Map<String, dynamic>> saveRaceParticipant(int employeeId,
+      {required String mode, List<int> viewers = const []}) async {
+    final response = await _authedPut(
+      Uri.parse('$_baseUrl/sales-race/participants/$employeeId'),
+      body: json.encode({'mode': mode, 'viewers': viewers}),
+    );
+    if (response.statusCode != 200) {
+      throw _apiError(response, fallback: 'تعذّر حفظ مكان الموظف في السباق');
+    }
+    return Map<String, dynamic>.from(json.decode(utf8.decode(response.bodyBytes)) as Map);
+  }
+
   /// What a change of the race's points settings does to the open period,
   /// before it is saved (bonus study م3د): each employee's points this month
   /// now and with it, and what each open points rule pays now and with it.
