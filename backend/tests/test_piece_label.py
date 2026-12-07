@@ -187,12 +187,13 @@ def test_a_square_code_within_its_face_its_words_beside_it(kind):
     side = L.SQUARE_SIDE[kind]
     code = re.search(r'\^FO(\d+),(\d+)\^B[XQO]N', zpl)
     x, y = int(code.group(1)), int(code.group(2))
-    drawn = y + (L.QR_DROP if kind == 'qr' else 0)               # where the printer draws it
+    drawn = y                                                    # the printer draws it at its origin
     assert L.MARGIN <= x and x + side <= L.FACE_W - L.MARGIN
     assert L.TOP + L.MARGIN <= drawn and drawn + side <= L.TOP + L.FACE_H - L.MARGIN, 'not across the fold'
     _within_the_first_face(_typeset(zpl), x + side + L.MARGIN)   # the words beside the code, not over it
     assert drawn == L.TOP + (L.FACE_H - side) // 2, \
-        'in the middle of its face -- a QR placed higher, the printer drawing it lower (the owner, 27 Nov)'
+        'in the middle of its face, as much under it as above -- a QR too (the owner, 7 Dec 2026: «الرمز راسه ' \
+        'مع حافة البطاقة العليا» -- placed 34 dots higher since 27 Nov, it is drawn where it is placed)'
     assert y >= 0, 'its origin on the label'
 
 

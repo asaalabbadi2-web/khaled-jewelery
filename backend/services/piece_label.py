@@ -91,10 +91,10 @@ SQUARE_WORDS = {'weight': WEIGHT_H, 'karat': KARAT_H, 'box': KARAT_BOX, 'row': R
 CODE_KINDS = ('datamatrix', 'qr', 'aztec', 'code128')
 DEFAULT_CODE = 'datamatrix'
 QR_MODULE, AZTEC_MODULE = 4, 4
-# The printer draws a QR lower than its field's origin (the owner's prints, 27 Nov 2026: «QR ليس في
-# منتصف البطاقة عموديا بل الى الاسفل»; placed 10 dots higher it still had 5 mm above it and 1 mm under
-# it -- drawn 34 dots under its origin): it is placed this much higher to sit in the middle.
-QR_DROP = 34
+# Every square code in the middle of its face, as much under it as above (the owner, 7 Dec 2026: «الرمز
+# راسه مع حافة البطاقة العليا» -- «اريد انزال الرمز ليكون المسافه السفليه والعلويه متساويه», the words
+# 1.5 mm under the edge as designed): a QR is drawn where it is placed. From 27 Nov it was placed 34
+# dots higher, the printer drawing it that much lower then (QR_DROP, gone).
 SQUARE_SIDE = {'datamatrix': CODE_SIDE, 'qr': 21 * QR_MODULE, 'aztec': 19 * AZTEC_MODULE}
 BAR_MODULE, BAR_H, BAR_QUIET = 2, 40, 20   # dots: a bar's narrowest, its height, its quiet zone each side
 # The bar where the owner set it (27 Nov 2026: 2 mm lower, then «يمكن رفعه»), and under it the same
@@ -342,7 +342,7 @@ def _first_face(number: str, kind: str, faces: dict, first: int) -> list:
                f'^FO{(FACE_W - bars) // 2},{top}^BCN,{BAR_H},N,N,N,A^FD{number}^FS']
         return out + _words(faces, MARGIN, FACE_W - MARGIN, top + BAR_H + 4, first + FACE_H - MARGIN, BAR_WORDS)
     side = SQUARE_SIDE[kind]
-    y_code = first + (FACE_H - side) // 2 - (QR_DROP if kind == 'qr' else 0)
+    y_code = first + (FACE_H - side) // 2
     code = {'datamatrix': f'^BXN,{CODE_CELL},200,14,14^FD{number}^FS',
             'qr': f'^BQN,2,{QR_MODULE}^FDMA,{number}^FS',
             'aztec': f'^BON,{AZTEC_MODULE},N,102,N,1^FD{number}^FS'}[kind]
