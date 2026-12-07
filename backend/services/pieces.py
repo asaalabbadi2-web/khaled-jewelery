@@ -1058,6 +1058,16 @@ def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
     if WageAllocation.query.filter_by(item_id=piece.id).first() is not None:
         raise PieceRefused('piece_uncode_wage_moved',
                            f'أجرة القطعة {piece.item_code} في دفتر الأجور بقيد: لا يُلغى ترميزها')
+    # its open print job ends with its coding (the owner, 7 Dec 2026: KJ-000255 uncoded, its job left in the
+    # station's failures, a label printed for it after); a label on its way now, not under it
+    from services.label_printing import OPEN_STATES
+    jobs = (PrintJob.query.filter(PrintJob.item_id == piece.id, PrintJob.status.in_(OPEN_STATES))
+            .with_for_update().all())
+    if any(j.status in ('printing', 'verifying') for j in jobs):
+        raise PieceRefused('piece_label_printing',
+                           f'بطاقة القطعة {piece.item_code} تُطبع الآن: انتظر انتهاءها ثم ألغِ الترميز')
+    for job in jobs:
+        job.status = 'cancelled'
     for row in StockLineAllocation.query.filter_by(item_id=piece.id).all():
         row.item_id = None                              # its category's, under no number
     tag = PieceTag.query.filter_by(item_id=piece.id, stopped_at=None).first()

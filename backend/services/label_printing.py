@@ -108,6 +108,8 @@ def request_print(piece: Item, *, request_key: str, by: str, now, kind: str = 'f
         return same
     if not is_piece(piece):
         raise PrintRefused('piece_unknown', 'البطاقة تُطبع لقطعة مرمَّزة')
+    if piece.uncoded_at is not None:
+        raise PrintRefused('piece_uncoded', f'القطعة {piece.item_code} أُلغي ترميزها: لا بطاقة لها')
     if kind not in ('first', 'reprint'):
         raise PrintRefused('print_kind_invalid', 'نوع الطباعة: الأولى أو إعادة الطباعة')
     reason = str(reason or '').strip() or None
@@ -248,6 +250,8 @@ def run_job(job: PrintJob, *, by: str, clock, commit, link=None, wait: float = L
     from services.pieces import next_generation
     if job.status == 'completed':
         return job                                          # law 6: never printed twice
+    if job.status == 'cancelled':
+        raise PrintRefused('job_cancelled', 'أُلغي ترميز القطعة فانتهت مهمة طباعتها: لا بطاقة لها')
     if job.status == 'needs_attention':
         raise PrintRefused('attempt_unresolved', 'محاولة سابقة لم يُعرف مصيرها: احسمها أولًا')
     printer = db.session.get(LabelPrinter, job.printer_id)
@@ -256,9 +260,12 @@ def run_job(job: PrintJob, *, by: str, clock, commit, link=None, wait: float = L
     with turn as mine:
         if not mine:
             raise PrinterBusy()                             # nothing written: asked again by the screen
-        db.session.refresh(job)
+        # its row held to the run's first commit: an uncoding waits, or ended it first (uncode_piece)
+        job = PrintJob.query.with_for_update().populate_existing().get(job.id)
         if job.status == 'completed':
             return job
+        if job.status == 'cancelled':
+            raise PrintRefused('job_cancelled', 'أُلغي ترميز القطعة فانتهت مهمة طباعتها: لا بطاقة لها')
         stale = PrintAttempt.query.filter_by(job_id=job.id, finished_at=None).first()
         if stale is not None:
             # its run stopped mid-way (the lock is ours: no one is running it) -- unknown, never failed

@@ -6578,8 +6578,9 @@ class PrintJob(db.Model):
     __tablename__ = 'print_job'
     __table_args__ = (
         db.CheckConstraint("kind IN ('first', 'reprint')", name='ck_print_job_kind'),
+        # «cancelled»: its piece uncoded, the job ended (the owner, 7 Dec 2026; 20261207_print_job_cancelled)
         db.CheckConstraint("status IN ('pending', 'printing', 'verifying', 'completed', 'failed', "
-                           "'needs_attention')", name='ck_print_job_status'),
+                           "'needs_attention', 'cancelled')", name='ck_print_job_status'),
         db.CheckConstraint("kind <> 'reprint' OR length(trim(coalesce(reason, ''))) > 0",
                            name='ck_print_job_reprint_reason'),
     )

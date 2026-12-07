@@ -617,3 +617,75 @@ def test_a_test_label_or_a_calibration_waits_its_turn(auth_headers, action):
     r, heard = _held_printer_route(auth_headers, 'post', f'/api/label-printers/{{id}}/{action}', json={})
     assert heard == [], 'nothing sent into a label printing'
     assert r.status_code == 409 and r.get_json()['error'] == 'printer_busy'
+
+
+# ── an uncoded piece has no label (the owner, 7 Dec 2026: «البطاقه رقم ٢٥٥ الغي ترميزها وما زالت عالقه كمجهوله
+# وليست موجوده في قائمة القطع») ────────────────────────────────────────────────────────────────────────────
+# KJ-000255: its label's end unknown at 14:27:11, the piece uncoded at 14:27:40 («وزن مكتوب خطأ»); its job left
+# open -- in the station's failures, «إعادة المحاولة» printing a second label with a chip for a piece uncoded
+# (16:04). Uncoding ends its open job, «cancelled»; an uncoded piece is printed no label; a label printing
+# now, the piece is not uncoded under it.
+
+def _uncode(piece):
+    from services.pieces import uncode_piece
+    return uncode_piece(piece, reason='وزن مكتوب خطأ', by='t', now=NOW)
+
+
+@pytest.mark.parametrize('answer', ['other', 'lost'])
+def test_uncoding_a_piece_ends_its_open_job(answer):
+    [piece] = _pieces(10.0)
+    job = _job(piece, _printer())
+    _run(job, FakeLink(answer=answer))
+    assert job.status == ('failed' if answer == 'other' else 'needs_attention')
+    _uncode(piece)
+    assert job.status == 'cancelled', 'its job ended with its coding'
+    from services.label_printing import OPEN_STATES
+    assert PrintJob.query.filter(PrintJob.item_id == piece.id, PrintJob.status.in_(OPEN_STATES)).count() == 0
+
+
+def test_an_uncoded_piece_is_printed_no_label():
+    [piece] = _pieces(10.0)
+    printer = _printer()
+    job = _job(piece, printer)
+    _run(job, FakeLink(answer='other'))
+    _uncode(piece)
+    link = FakeLink()
+    with pytest.raises(PrintRefused) as run:
+        _run(job, link)
+    assert run.value.code == 'job_cancelled' and link.sent == [], 'its job run again sends nothing'
+    with pytest.raises(PrintRefused) as asked:
+        _job(piece, printer, kind='reprint', reason='تلفت')
+    assert asked.value.code == 'piece_uncoded'
+
+
+def test_a_piece_is_not_uncoded_while_its_label_prints():
+    from services.pieces import PieceRefused
+    [piece] = _pieces(10.0)
+    job = _job(piece, _printer())
+    job.status = 'printing'                               # a label on its way, in another request
+    db.session.flush()
+    with pytest.raises(PieceRefused) as said:
+        _uncode(piece)
+    assert said.value.code == 'piece_label_printing' and piece.uncoded_at is None
+
+
+def test_a_batch_undone_ends_its_pieces_open_jobs():
+    from models import StockCoding
+    from services.pieces import uncode_batch
+    a, b = _pieces(10.0, 12.0)
+    printer = _printer()
+    ja, jb = _job(a, printer), _job(b, printer)
+    _run(ja, FakeLink(answer='lost'))
+    uncode_batch(db.session.get(StockCoding, a.coding_id), reason='دفعة خطأ', by='t', now=NOW)
+    assert (ja.status, jb.status) == ('cancelled', 'cancelled')
+
+
+def test_the_waiting_labels_leave_out_a_cancelled_job(auth_headers):
+    from flask import g
+    from tests.test_wage_treatment_follows_the_setting import flask_app
+    [piece] = _pieces(10.0)
+    _run(_job(piece, _printer()), FakeLink(answer='lost'))
+    _uncode(piece)
+    g.pop('current_user', None)
+    body = flask_app.test_client().get('/api/print-jobs', headers=auth_headers).get_json()
+    assert piece.item_code not in [j['item_code'] for j in body['jobs']]
