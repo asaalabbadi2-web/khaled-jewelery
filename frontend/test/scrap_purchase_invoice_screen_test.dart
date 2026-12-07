@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/reader_sdk.dart';
 import 'support/shots.dart';
 import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/providers/settings_provider.dart';
@@ -759,6 +760,21 @@ void main() {
       await open(tester, api: api);
       await tester.enterText(find.widgetWithText(TextField, 'امسح بطاقة القطعة أو اكتب رقمها'), 'KJ-000005');
       await tester.pumpAndSettle();
+      expect(api.piecesAsked, ['KJ-000005']);
+      expect(find.textContaining('KJ-000005 —'), findsWidgets, reason: 'the line names the piece');
+    });
+
+    // The reader app (ADR-111; the owner, 7 Dec 2026: «باقي المحطات ان وجد بها نفس الخلل»): it types nothing
+    // into the field -- the screen heard nothing it read.
+    testWidgets('the reader app: the nearest chip of a press is the piece we sold, on its line', (tester) async {
+      final reader = ReaderSdk();
+      await reader.install(tester);
+      final api = FakeSalesApi()
+        ..activeTags = {'4B4A00010000000000000005': 'KJ-000005'}
+        ..piecesByTyped = {'KJ-000005': sold}
+        ..piecesOutByTyped = {'KJ-000005': {'state': 'sold', 'words': 'ليست في المخزون — بيعت 2026-11-02'}};
+      await open(tester, api: api);
+      await reader.press(tester, [('4B4A00010000000000000005', -30)]);
       expect(api.piecesAsked, ['KJ-000005']);
       expect(find.textContaining('KJ-000005 —'), findsWidgets, reason: 'the line names the piece');
     });

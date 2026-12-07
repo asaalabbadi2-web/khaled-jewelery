@@ -12,6 +12,7 @@ import '../utils/photo_resize.dart';
 import '../utils/gold_kind.dart';
 import '../utils/piece_number.dart';
 import '../widgets/reader_capture.dart';
+import '../services/reader_broadcast.dart';
 import '../widgets/gold_photos.dart';
 import '../api_service.dart';
 import '../theme/app_breakpoints.dart';
@@ -115,6 +116,10 @@ class _ScrapPurchaseInvoiceScreenState
   // ==================== State Variables ====================
   final _smartInputController = TextEditingController();
   final _smartInputFocus = FocusNode();
+
+  /// The reader app's reader (ADR-111): it types nothing into the field -- its value reaches the screen shown
+  /// (the owner, 7 Dec 2026: «باقي المحطات ان وجد بها نفس الخلل»).
+  late final ReaderCapture _readerCapture = ReaderCapture(onEvents: _readerRead);
   final _customAmountController = TextEditingController(); // 🆕 للمبلغ المخصص
 
   // Branches (فروع المعرض/المحل)
@@ -212,6 +217,7 @@ class _ScrapPurchaseInvoiceScreenState
     _loadDefaultSafeBox(); // 🆕 تحميل الخزينة النقدية
     _loadPurchaseBaseline();
     _ensureCategoriesLoaded();
+    _readerCapture.hearBroadcast(context); // the reader app: its reads, this screen shown
     if (_isEditMode) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _prefillFromExistingInvoice());
     }
@@ -475,6 +481,7 @@ class _ScrapPurchaseInvoiceScreenState
   @override
   void dispose() {
     stopLiveGoldPrices();
+    _readerCapture.dispose();
     _smartInputController.dispose();
     _smartInputFocus.dispose();
     _customAmountController.dispose(); // 🆕
@@ -728,6 +735,43 @@ class _ScrapPurchaseInvoiceScreenState
       codes.forEach(_addSoldPiece);
     }
     setState(() {});
+  }
+
+  /// What the reader app read: a label's printed code, or -- read by the maker's library, the nearest of a
+  /// press -- its chip, the piece its active tag names; the same value again within a press held on one
+  /// label taken once.
+  void _readerRead(List<ReaderEvent> events) {
+    for (final e in events) {
+      final value = e.value;
+      if (e.kind != 'read' || value == null) continue;
+      if (value == _lastRead && _sinceRead.isRunning && _sinceRead.elapsed < _heldOnOneLabel) continue;
+      _lastRead = value;
+      _sinceRead
+        ..reset()
+        ..start();
+      if (ReaderCapture.isPrintedCode(value)) {
+        _addSoldPiece(value);
+      } else if (ReaderCapture.isTag(value) && ReaderBroadcast.instance.picksNearest) {
+        _addSoldPieceByTag(value);
+      }
+    }
+  }
+
+  static const _heldOnOneLabel = Duration(milliseconds: 1500);
+  final Stopwatch _sinceRead = Stopwatch();
+  String? _lastRead;
+
+  Future<void> _addSoldPieceByTag(String value) async {
+    final Map<String, dynamic> body;
+    try {
+      body = await _api.pieceByTag(value);
+    } on ApiException catch (e) {
+      _showError(e.message);
+      return;
+    }
+    if (!mounted) return;
+    final code = '${(body['piece'] as Map?)?['item_code'] ?? ''}';
+    if (code.isNotEmpty) await _addSoldPiece(code);
   }
 
   /// A piece we sold, bought back as scrap (ADR-107 §4; the owner, 30 Nov 2026:

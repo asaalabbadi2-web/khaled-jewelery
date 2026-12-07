@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../api_service.dart';
+import '../services/reader_broadcast.dart';
 import '../theme/app_semantic_colors.dart';
 import 'app_feedback.dart';
 import 'confirm_financial_action.dart';
@@ -317,11 +318,21 @@ class PieceLabelCell extends StatelessWidget {
 }
 
 /// An attempt whose end is not known (ADR-097 law 10): the label that came
-/// out read by the handheld reader -- it types the tag's value into the field
-/// -- or no label came out. Returns the request's body.
+/// out read by the handheld reader -- or no label came out. Returns the
+/// request's body.
+///
+/// On the reader app (ADR-111) the reader types nothing: its value reaches the
+/// screen shown, through the one door ([ReaderCapture.hearBroadcast]) -- this
+/// dialog is that screen while it is open, read as one piece (the nearest tag
+/// of a press) and the field filled with it (the owner, 7 Dec 2026: «القارئ لا
+/// يقرأ الشرايح في حسم المحاولة»). A chip that is not ours -- never written --
+/// is said, not silent. On a computer the reader types into the field, as before.
 class ResolveLabelDialog extends StatefulWidget {
-  const ResolveLabelDialog({super.key, required this.code});
+  const ResolveLabelDialog({super.key, required this.code, this.broadcast});
   final String code;
+
+  /// The reader app's reader -- [ReaderBroadcast.instance] when not given (a test's).
+  final ReaderBroadcast? broadcast;
 
   @override
   State<ResolveLabelDialog> createState() => _ResolveLabelDialogState();
@@ -329,6 +340,41 @@ class ResolveLabelDialog extends StatefulWidget {
 
 class _ResolveLabelDialogState extends State<ResolveLabelDialog> {
   final _read = TextEditingController();
+  late final ReaderCapture _capture = ReaderCapture(onEvents: _heard);
+  ReaderBroadcast get _reader => widget.broadcast ?? ReaderBroadcast.instance;
+
+  /// Chips not ours the reader read before this dialog: one read while it is open is said.
+  late int _foreignBefore;
+  bool _blank = false;
+
+  /// The reader app hears the reader: its reader, by the library or the broadcast, set on this device.
+  bool get _app => _reader.supported && (_reader.sdk || _reader.on);
+
+  @override
+  void initState() {
+    super.initState();
+    _foreignBefore = _reader.foreign;
+    _reader.addListener(_readerChanged);
+    _capture.hearBroadcast(context, broadcast: widget.broadcast);
+  }
+
+  void _readerChanged() {
+    if (!mounted || _reader.foreign <= _foreignBefore) return;
+    _foreignBefore = _reader.foreign;
+    setState(() => _blank = true);
+  }
+
+  /// A tag the reader read: the field is filled with it -- the server matches it, as typed.
+  void _heard(List<ReaderEvent> events) {
+    for (final e in events) {
+      final value = e.value;
+      if (e.kind != 'read' || value == null || !ReaderCapture.isTagShaped(value)) continue;
+      setState(() {
+        _read.text = value;
+        _blank = false;
+      });
+    }
+  }
 
   /// The tag's value as the reader types it: 24 characters, 0-9 and A-F
   /// ([ReaderCapture.isTagShaped]). Only its shape is checked here -- the
@@ -338,6 +384,8 @@ class _ResolveLabelDialogState extends State<ResolveLabelDialog> {
 
   @override
   void dispose() {
+    _reader.removeListener(_readerChanged);
+    _capture.dispose();
     _read.dispose();
     super.dispose();
   }
@@ -382,19 +430,33 @@ class _ResolveLabelDialogState extends State<ResolveLabelDialog> {
       textDirection: TextDirection.rtl,
       child: AlertDialog(
         title: Text('تحتاج المحاولة إلى حسم — ${widget.code}'),
-        content: Column(
+        // scrolled on the reader's small screen, its words and the field never cut
+        content: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('انقطع الاتصال بالطابعة، ولا يُعرف هل خرج الملصق وكُتبت رقاقته.', key: Key('resolve-why')),
             const SizedBox(height: 8),
-            // The reader types on its own screen, not this one (ط6).
-            const Text(
-              'اقرأ ملصق RFID بالقارئ المحمول. القارئ يكتب الرمز على شاشته، وليس في هذه النافذة: '
-              'اقرأه في تطبيق الملاحظات على القارئ، ثم اكتبه هنا. '
-              'يجب أن يتكون الرمز من 24 خانة ويطابق رمز هذه المحاولة بالكامل.',
-              key: Key('resolve-how'),
+            // The reader app hears the reader here; elsewhere it types on its own screen, not this one (ط6).
+            Text(
+              _app
+                  ? 'قرّب الملصق وحده من القارئ، بعيدًا عن الطابعة، واضغط زرّه: يُكتب رمز رقاقته هنا. '
+                      'يجب أن يطابق رمز هذه المحاولة بالكامل.'
+                  : 'اقرأ ملصق RFID بالقارئ المحمول. القارئ يكتب الرمز على شاشته، وليس في هذه النافذة: '
+                      'اقرأه في تطبيق الملاحظات على القارئ، ثم اكتبه هنا. '
+                      'يجب أن يتكون الرمز من 24 خانة ويطابق رمز هذه المحاولة بالكامل.',
+              key: const Key('resolve-how'),
             ),
+            if (_blank) ...[
+              const SizedBox(height: 8),
+              Text(
+                'قرأ القارئ رقاقة غير مكتوبة برمز من رقاقاتنا. إن كانت رقاقة هذا الملصق فلم تُكتب: '
+                'اختر «خرج ملصق وأتلفته».',
+                key: const Key('resolve-blank'),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppSemanticColors.of(context).warning.fg),
+              ),
+            ],
             const SizedBox(height: 12),
             TextField(
               key: const Key('resolve-read'),
@@ -410,6 +472,7 @@ class _ResolveLabelDialogState extends State<ResolveLabelDialog> {
               onSubmitted: (_) => _adopt(),
             ),
           ],
+          ),
         ),
         actions: [
           TextButton(

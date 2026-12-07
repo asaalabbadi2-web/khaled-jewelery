@@ -45,6 +45,7 @@ import '../widgets/app_feedback.dart';
 import '../widgets/reader_capture.dart';
 import '../widgets/reader_receiver.dart';
 import '../utils/piece_number.dart';
+import '../services/reader_broadcast.dart';
 import '../utils/scan_feedback.dart';
 import '../widgets/app_shortcuts.dart';
 
@@ -133,8 +134,30 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     if (widget.scrap) return;                    // scrap is sold by weight, no label read (ADR-107 §5)
     for (final e in events) {
       final value = e.value;
-      if (e.kind == 'read' && value != null && ReaderCapture.isPrintedCode(value)) _scanned(value);
+      if (e.kind != 'read' || value == null) continue;
+      if (ReaderCapture.isPrintedCode(value)) {
+        _scanned(value);
+      } else if (ReaderCapture.isTag(value) && ReaderBroadcast.instance.picksNearest) {
+        _scannedTag(value);
+      }
     }
+  }
+
+  /// A chip the reader app read -- the nearest of a press (ADR-111 ب3; the owner, 7 Dec 2026: «باقي المحطات
+  /// ان وجد بها نفس الخلل»): the piece its active tag names, scanned as its printed code would be; a tag the
+  /// server does not hold active, said in its words.
+  Future<void> _scannedTag(String value) async {
+    final Map<String, dynamic> body;
+    try {
+      body = await _api.pieceByTag(value);
+    } on ApiException catch (e) {
+      _showError(e.message);
+      ScanFeedback.refused();
+      return;
+    }
+    if (!mounted) return;
+    final code = '${(body['piece'] as Map?)?['item_code'] ?? ''}';
+    if (code.isNotEmpty) _scanned(code);
   }
   final _customAmountController = TextEditingController(); // 🆕 للمبلغ المخصص
   /// «المبلغ المطلوب»: while it holds an amount, it is the invoice's total,

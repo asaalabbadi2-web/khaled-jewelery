@@ -20,6 +20,7 @@ import 'package:frontend/utils/local_draft_store.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/reader_sdk.dart';
 import 'support/signed_in.dart';
 import 'support/fake_sales_api.dart';
 import 'support/gold_price_answer.dart';
@@ -588,6 +589,22 @@ void main() {
         final buttons = find.descendant(of: card, matching: find.byIcon(Icons.camera_alt));
         expect(tester.getCenter(icon).dx, lessThan(tester.getCenter(buttons).dx), reason: 'to the left of its buttons');
         expect(find.descendant(of: find.byType(AppBar), matching: icon), findsNothing, reason: 'not in the bar');
+      });
+
+      // The reader app (ADR-111 ب3; the owner, 7 Dec 2026: «باقي المحطات ان وجد بها نفس الخلل»): the library
+      // sends chips, not printed codes -- the sale took printed codes alone, and a chip read added nothing.
+      testWidgets('the reader app: the nearest chip of a press is its piece, added', (tester) async {
+        final reader = ReaderSdk();
+        await reader.install(tester);
+        final api = FakeSalesApi()
+          ..stockItems = [coded]
+          ..activeTags = {'4B4A00010000000000000005': 'KJ-000005'};
+        await open(tester, api: api, items: [coded], readerPanel: true);
+        await reader.press(tester, [('4B4A00010000000000000005', -30)]);
+        expect(find.text('1 صنف'), findsWidgets);
+        await reader.press(tester, [('4B4A00010000000000000077', -30)]);
+        expect(find.textContaining('رقاقة غير معروفة'), findsWidgets, reason: 'a chip not held active: said');
+        expect(find.text('1 صنف'), findsWidgets);
       });
 
       testWidgets('on a computer there is no panel', (tester) async {

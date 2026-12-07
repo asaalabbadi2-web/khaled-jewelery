@@ -78,6 +78,11 @@ class ReaderBroadcast extends ChangeNotifier {
   /// Read through the maker's library instead of the broadcast (ADR-111): this device's choice.
   bool sdk = false;
 
+  /// A tag heard is one piece's: the library's nearest of a press (ADR-111 ب3) -- what a screen of one piece
+  /// may take a chip from (the sale, a scrap purchase). The broadcast and a typed tag are the reader's own
+  /// reading, at its own power -- a showcase's tags among them -- and are not.
+  bool get picksNearest => supported && sdk;
+
   /// The power a count reads at (and the library opens the reader at), and one piece's.
   int power = defaultPower;
   int onePower = defaultOnePower;
