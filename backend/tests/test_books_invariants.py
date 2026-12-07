@@ -611,6 +611,50 @@ class TestLifecycle:
         assert db.session.get(ReconciliationFinding, other.id).resolved_at is None
 
 
+class TestAcceptFromTheTool:
+    """The owner's acceptance applied on production through the tool, not by hand (7 Dec 2026: #511 and #570,
+    March office purchases whose reservation entries were deleted on 30 Jul for one manual entry,
+    JE-2026-04561, that names neither -- «موافق، جهّز القبول»). A dry run by default; --apply commits."""
+
+    def test_a_dry_run_says_and_writes_nothing(self, app, capsys):
+        from tools.check_books import accept
+        inv = _invoice(posted=True)
+        key = f'POSTED_INVOICE_WITHOUT_ENTRY:invoice:{inv.id}'
+        assert accept([key], reason='قيمتها عبر قيد يدوي', by='المالك', apply=False) == 0
+        assert 'dry run' in capsys.readouterr().out
+        row = ReconciliationFinding.query.filter_by(subject_key=f'invoice:{inv.id}').first()
+        assert row is None or row.accepted_at is None
+
+    def test_applied_it_is_accepted_with_its_reason(self, app, monkeypatch):
+        from tools.check_books import accept
+        monkeypatch.setattr(db.session, 'commit', db.session.flush)   # the test fence: a commit leaks
+        inv = _invoice(posted=True)
+        key = f'POSTED_INVOICE_WITHOUT_ENTRY:invoice:{inv.id}'
+        assert accept([key], reason='قيمتها عبر قيد يدوي', by='المالك', apply=True) == 0
+        row = ReconciliationFinding.query.filter_by(subject_key=f'invoice:{inv.id}', resolved_at=None).one()
+        assert (row.accepted_by, row.accepted_reason) == ('المالك', 'قيمتها عبر قيد يدوي')
+
+    def test_the_reason_survives_a_windows_shell_as_base64(self, app):
+        import base64
+        from tools.check_books import reason_of
+        reason = 'قيمتها عبر القيد اليدوي JE-2026-04561'
+        encoded = base64.b64encode(reason.encode('utf-8')).decode('ascii')
+        assert encoded.isascii()
+        assert reason_of('', encoded) == reason
+        assert reason_of(reason) == reason, 'as given when not encoded'
+
+    def test_a_fact_that_does_not_hold_or_a_bad_key_refuses_all(self, app, monkeypatch):
+        from tools.check_books import accept
+        monkeypatch.setattr(db.session, 'commit', db.session.flush)
+        inv = _invoice(posted=True)
+        good = f'POSTED_INVOICE_WITHOUT_ENTRY:invoice:{inv.id}'
+        assert accept([good, 'POSTED_INVOICE_WITHOUT_ENTRY:invoice:0'], reason='x', by='المالك', apply=True) == 1
+        row = ReconciliationFinding.query.filter_by(subject_key=f'invoice:{inv.id}').first()
+        assert row is None or row.accepted_at is None, 'one refused: none accepted'
+        assert accept(['no-colon'], reason='x', by='المالك', apply=True) == 2
+        assert accept([good], reason=' ', by='المالك', apply=True) == 2, 'a reason is needed'
+
+
 class TestAcceptedFinding:
     """The owner accepts a finding that is true and stays true: JE-00851, posted
     for Tamara, its voucher 526 gone, the money in the bank (3 Oct 2026)."""
