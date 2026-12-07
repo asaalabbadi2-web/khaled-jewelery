@@ -3213,6 +3213,10 @@ class Settings(db.Model):
     # the pieces coded before the 31 Dec count (the owner, 19 Nov 2026). NULL:
     # with receiving, as before. Set to the server's day when it is turned on.
     coding_from = db.Column(db.Date, nullable=True)
+    # The year's last days in which no supplier's gold is received before its invoice, so none waits at
+    # the close (2027 is a new database, ADR-044): 8, from 24 Dec (the owner, 7 Dec 2026: «وقف الاستلام
+    # آخر الشهر»، «24 ديسمبر»). In them a purchase posts whole, as before receiving; 0: no pause.
+    receiving_pause_days = db.Column(db.Integer, nullable=False, default=8, server_default='8')
     # From which day every line on the wages' stock (1320) is allocated to a
     # category or a piece, and none is written by hand (ADR-096 ت1; the owner,
     # 19 Nov 2026: from 2027's opening). NULL in 2026's books; the transition

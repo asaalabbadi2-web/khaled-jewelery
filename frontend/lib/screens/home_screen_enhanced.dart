@@ -1511,20 +1511,24 @@ class _HomeScreenEnhancedState extends State<HomeScreenEnhanced>
       },
     );
     // Receiving before the invoice (ADR-087 R2): offered from the day the
-    // server says it works -- 2027's first -- never before.
+    // server says it works, never before -- and not in the year's last days
+    // before the close (the owner, 7 Dec 2026: «24 ديسمبر»), when what was
+    // received is still completed.
     if (context.read<SettingsProvider>().receivingActive) {
-      addDestination(
-        icon: Icons.inventory_2_outlined,
-        title: isAr ? 'استلام ذهب من مورد' : 'Receive Supplier Gold',
-        keywords: const ['استلام', 'مورد', 'ميزان'],
-        color: _tone.invoice(InvoiceKind.purchase).fg,
-        onSelected: () async {
-          await Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const ReceivingScreen()),
-          );
-        },
-      );
+      if (context.read<SettingsProvider>().receiptsTaken) {
+        addDestination(
+          icon: Icons.inventory_2_outlined,
+          title: isAr ? 'استلام ذهب من مورد' : 'Receive Supplier Gold',
+          keywords: const ['استلام', 'مورد', 'ميزان'],
+          color: _tone.invoice(InvoiceKind.purchase).fg,
+          onSelected: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ReceivingScreen()),
+            );
+          },
+        );
+      }
       addDestination(
         icon: Icons.pending_actions_outlined,
         title: isAr ? 'استلامات بلا فاتورة' : 'Receipts Awaiting Invoice',

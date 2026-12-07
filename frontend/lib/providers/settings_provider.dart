@@ -102,6 +102,11 @@ class SettingsProvider with ChangeNotifier {
   /// answer, from its day (Settings.receiving_from); off in 2026.
   bool get receivingActive => _settings['receiving_active'] == true;
 
+  /// A supplier's gold is received before its invoice today -- receiving on, and not in the year's last
+  /// days before the close (Settings.receiving_pause_days; the owner, 7 Dec 2026: «24 ديسمبر»). The
+  /// server's answer; in those days the purchase screen posts it whole, as before.
+  bool get receiptsTaken => _settings['receipts_taken'] == true;
+
   /// Coding the stock on hand into pieces is open today -- on its own day
   /// (Settings.coding_from, the pieces coded before the 31 Dec count; the
   /// owner, 19 Nov 2026) or with receiving. The server's answer.

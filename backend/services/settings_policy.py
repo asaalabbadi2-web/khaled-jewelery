@@ -28,6 +28,10 @@ LEVEL_3 = frozenset({
     'office_main_fees_usd', 'office_custom_fees_usd', 'office_discount_21', 'office_discount_18',
     'weight_closing_settings', 'payroll_policy',
     'bonus_expense_account_number', 'bonus_payable_account_number',
+    # a supplier's gold enters the books at its receipt (ADR-087; the owner, 7 Dec 2026)
+    'receiving_on', 'receiving_from',
+    # and in the year's last days it posts whole again (the owner, 7 Dec 2026: «24 ديسمبر»)
+    'receiving_pause_days',
 })
 LEVEL_2 = frozenset({
     'company_tax_number',

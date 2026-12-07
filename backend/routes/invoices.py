@@ -3960,10 +3960,12 @@ def add_invoice(preserve_employee_id=None, preserve_posted_by=None, preserve_inv
                         'message': 'الاستلام واستكماله بأسطر التصنيفات، لا بأسطر العيار'}), 400
 
     # Law 1 (ADR-087): from the day the settings name, a supplier's new gold
-    # is received first -- no purchase of it posted whole.
-    from services.receiving import receiving_on
+    # is received first -- no purchase of it posted whole. Not in the year's
+    # last days before the close: there it posts whole, as before receiving
+    # (the owner, 7 Dec 2026: «وقف الاستلام آخر الشهر»).
+    from services.receiving import receipts_taken
     if (invoice_type == 'شراء' and str(gold_type or 'new').strip().lower() == 'new'
-            and posting_part == 'whole' and receiving_on(requested_date)):
+            and posting_part == 'whole' and receipts_taken(requested_date, datetime.now())):
         return jsonify({'error': 'receiving_first',
                         'message': 'الذهب الجديد من المورد يُستلم أولًا، ثم تُستكمل فاتورته'}), 400
 

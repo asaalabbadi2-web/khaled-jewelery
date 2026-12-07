@@ -267,6 +267,22 @@ void main() {
     expect(result('استلام ذهب من مورد'), findsNothing, reason: 'receiving keeps its own day');
   });
 
+  // The year's last days before the close (the owner, 7 Dec 2026: «24 ديسمبر»): no new receipt -- the
+  // purchase is posted whole -- and what was received is still completed.
+  for (final taken in [true, false]) {
+    testWidgets('receiving on, receipts ${taken ? 'taken' : 'paused before the close'}', (tester) async {
+      await openHome(tester, prefs: {
+        'app_settings': jsonEncode(
+            {'main_karat': 21, 'coding_active': true, 'receiving_active': true, 'receipts_taken': taken}),
+      });
+      await tester.tap(find.byKey(const Key('screen-search-open')));
+      await settle(tester);
+      await search(tester, 'استلام');
+      expect(result('استلام ذهب من مورد'), taken ? findsOneWidget : findsNothing);
+      expect(result('استلامات بلا فاتورة'), findsOneWidget, reason: 'what was received is completed in the pause');
+    });
+  }
+
   testWidgets('closed, the coding station is not there', (tester) async {
     await openHome(tester);
     await tester.tap(find.byKey(const Key('screen-search-open')));

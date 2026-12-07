@@ -6,7 +6,7 @@ a supplier's purchase posts whole, as it always has; the transition writes
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 RECEIVED = 'received'
 INVOICED = 'invoiced'
@@ -25,6 +25,45 @@ def receiving_on(day) -> bool:
     if isinstance(day, datetime):
         day = day.date()
     return isinstance(day, date) and day >= start
+
+
+def receiving_paused_from(year: int):
+    """The first of the year's last days in which no receipt is taken (Settings.receiving_pause_days --
+    the owner, 7 Dec 2026: «وقف الاستلام آخر الشهر»، «24 ديسمبر»: 8, 24 Dec to 31 Dec), or None."""
+    from models import Settings
+    days = getattr(Settings.query.first(), 'receiving_pause_days', None) or 0
+    return date(year, 12, 31) - timedelta(days=days - 1) if days > 0 else None
+
+
+def receiving_paused(day) -> bool:
+    """Whether *day* is in its year's last days, before the close, in which no receipt is taken."""
+    if day is None:
+        return False
+    if isinstance(day, datetime):
+        day = day.date()
+    start = receiving_paused_from(day.year)
+    return start is not None and day >= start
+
+
+def receipts_taken(day, today) -> bool:
+    """Whether a supplier's new gold dated *day*, written on *today* (the server's), is received first: with
+    receiving on, outside the pause before the close on either day -- a receipt dated before it but written
+    in it would wait at the close all the same. Paused, it is posted whole with its invoice, as before."""
+    return receiving_on(day) and not receiving_paused(day) and not receiving_paused(today)
+
+
+def waiting_receipts(conn) -> list:
+    """The numbers of the supplier's receipts waiting for their invoice -- received, not invoiced nor
+    cancelled -- on *conn* (the session's, or 2026's at the close, read only): what turning receiving
+    off and the 2027 close are refused by (the owner, 7 Dec 2026: «تشغيله الآن في 2026»)."""
+    from sqlalchemy import text
+    from invoice_number_generator import generate_invoice_number
+    # the number is the model's, made of its type, its sequence and its day -- no column holds it
+    return [generate_invoice_number(invoice_type='شراء', invoice_type_id=int(r.invoice_type_id or 0),
+                                    invoice_date=r.date, use_arabic=False)
+            for r in conn.execute(text(
+                "SELECT invoice_type_id, date FROM invoice WHERE invoice_type = 'شراء' "
+                "AND receiving_stage = 'received' ORDER BY id"))]
 
 
 def coding_from():

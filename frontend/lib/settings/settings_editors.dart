@@ -252,6 +252,21 @@ String _codingExplained(Object? on, Map<String, dynamic> server) => on == true &
     : 'عند التفعيل يُفتح «ترميز من المخزون الموجود» في محطة ترميز القطع من اليوم، '
         'لتُرمَّز قطع المخزون قبل جرد 31 ديسمبر. الاستلام من المورد يبقى كما هو.';
 
+/// Receiving, on its day (the owner, 7 Dec 2026: «تشغيله الآن في 2026»).
+String _receivingExplained(Object? on, Map<String, dynamic> server) => on == true && server['receiving_from'] != null
+    ? 'مفعَّل منذ ${displayDate(server['receiving_from'])}: ذهب المورد الجديد يُستلم أولًا، ثم تُستكمل فاتورته.'
+    : 'عند التفعيل يُستلم ذهب المورد الجديد أولًا من يوم التفعيل، ثم تُستكمل فاتورته حين تصل.';
+
+/// The year's last days without a receipt (the owner, 7 Dec 2026: «24 ديسمبر» -- 8).
+String _receivingPauseExplained(Object? days, Map<String, dynamic> server) {
+  final n = int.tryParse('${days ?? ''}'.trim()) ?? 0;
+  if (n <= 0 || n > 31) {
+    return 'بلا وقف: يُستلم حتى آخر يوم في السنة، ويُرفض إقفال 31 ديسمبر ما دام استلامٌ ينتظر فاتورته.';
+  }
+  return 'من ${32 - n} ديسمبر حتى الإقفال لا يُستلم ذهب مورد قبل فاتورته: تُسجَّل فاتورته كاملة بذهبها، '
+      'وما استُلم قبله تُستكمل فاتورته قبل الإقفال.';
+}
+
 /// What the label's code is (the owner, 27 Nov 2026): it holds the piece's number whatever its kind,
 /// so the reader types the same; the reader must have the kind turned on; a test label first.
 String _labelCodeExplained(Object? kind, Map<String, dynamic> server) =>
@@ -317,6 +332,9 @@ final Map<String, EditorSpec> editors = {
   ], explain: _wageExplained),
   // الأصناف والقطع
   'coding_on': const EditorSpec(EditorKind.toggle, source: 'coding_from', explain: _codingExplained),
+  'receiving_on': const EditorSpec(EditorKind.toggle, source: 'receiving_from', explain: _receivingExplained),
+  'receiving_pause_days': const EditorSpec(EditorKind.number,
+      min: 0, max: 31, decimals: 0, unit: 'يوم', hint: '8 = من 24 ديسمبر', explain: _receivingPauseExplained),
   'piece_label_code': const EditorSpec(EditorKind.choice, options: [
     ('datamatrix', 'DataMatrix (DM)'),
     ('qr', 'QR'),

@@ -271,6 +271,20 @@ const settingsRegistry = <SettingEntry>[
   // ── الأصناف والقطع ────────────────────────────────────────────────────
   SettingEntry(id: 'coding_on', key: 'coding_on', section: SettingsSection.itemsPieces,
       label: 'ترميز المخزون الموجود قطعًا', synonyms: ['الترميز', 'القطع', 'الجرد'], level: 2),
+  // Receiving turned on in 2026 (the owner, 7 Dec 2026: «تشغيله الآن في 2026»; ADR-087 §8's amendment).
+  SettingEntry(id: 'receiving_on', key: 'receiving_on', section: SettingsSection.itemsPieces,
+      label: 'الاستلام من المورد قبل فاتورته', synonyms: ['الاستلام', 'المورد', 'الشراء', 'محطة الترميز', 'القطع'],
+      level: 3,
+      effect: 'من يوم التفعيل يُستلم ذهب المورد الجديد أولًا، فيدخل المخزون وذمة المورد بالوزن يوم وصوله، '
+          'ثم تُستكمل فاتورته حين تصل. الشراء المؤرَّخ قبله يبقى كما كان، و«إضافة صنف» تُمنع.',
+      revertRule: 'يُطفأ ما لم ينتظر استلامٌ فاتورته. وكل استلام تُستكمل فاتورته قبل إقفال 31 ديسمبر.'),
+  // Receiving paused before the close, so no receipt waits at it (the owner, 7 Dec 2026: «24 ديسمبر»).
+  SettingEntry(id: 'receiving_pause_days', key: 'receiving_pause_days', section: SettingsSection.itemsPieces,
+      label: 'أيام آخر السنة بلا استلام', synonyms: ['الاستلام', 'وقف الاستلام', 'الإقفال', 'المورد', 'ديسمبر'],
+      level: 3,
+      effect: 'في آخر أيام السنة لا يُستلم ذهب مورد قبل فاتورته: تُسجَّل فاتورته كاملة بذهبها كما قبل الاستلام، '
+          'وما استُلم قبلها تُستكمل فاتورته. القطع ومحطة الترميز ومنع «إضافة صنف» تبقى كما هي.',
+      revertRule: 'يُعاد في أي وقت؛ لا يغيّر مستندًا محفوظًا.'),
   SettingEntry(id: 'piece_label_code', key: 'piece_label_code', section: SettingsSection.itemsPieces,
       label: 'نوع رمز بطاقة القطعة',
       synonyms: ['الرمز', 'باركود', 'QR', 'DataMatrix', 'DM', 'BC', 'Code 128', 'Aztec', 'البطاقة', 'الملصق'],

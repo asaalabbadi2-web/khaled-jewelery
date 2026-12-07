@@ -322,6 +322,12 @@ def _excluded(conn) -> dict:
     safes. A custody safe of one holding a balance refuses, by name."""
     from sqlalchemy import text
     from models import CASH_CUSTOMER_NAMES
+    from services.receiving import waiting_receipts
+    # a receipt waiting for its invoice stays in 2026's archive, its invoice never made in 2027
+    # (receiving turned on in 2026, the owner, 7 Dec 2026)
+    waiting = waiting_receipts(conn)
+    if waiting:
+        raise TransitionRefused(f'استلام ينتظر فاتورته: {"، ".join(waiting)} — تُستكمل فاتورته أو يُلغى قبل الإقفال')
     employees = {r.id for r in conn.execute(text('SELECT id FROM employee WHERE NOT is_active'))}
     # one walk-in customer (the owner, 6 Nov 2026: «عميل نقدي واحد + الثلاثة»):
     # the first; the others, each with an account and no balance, stay behind

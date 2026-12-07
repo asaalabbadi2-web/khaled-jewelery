@@ -12,7 +12,9 @@ they were. It writes: on a copy, never a reference nor production.
     DATABASE_URL=postgresql:///r3gate alembic upgrade head
     DATABASE_URL=postgresql:///r3gate python tools/receiving/r3_gate.py --showroom 30 --custody 39 --bangles 28
 
-Result of 9 Nov 2026 on a copy of 5 Nov: 24 of 24 (ADR-087, R3's gate).
+Result of 9 Nov 2026 on a copy of 5 Nov: 24 of 24 (ADR-087, R3's gate). Brought to the laws since on
+7 Dec 2026 -- the chip by a print job (ADR-097), no worked piece to a custody (ADR-107), a piece sold at its
+invoice's wage (18 Nov) -- for receiving turned on in 2026 (the owner, 7 Dec 2026: «تشغيله الآن في 2026»).
 """
 import argparse
 import os
@@ -36,7 +38,7 @@ def main(argv=None):
     from app import app
     from auth_decorators import generate_token
     from models import Category, Customer, Employee, InvoiceItem, Item, SafeBox, Settings, Supplier, User, db
-    from services.pieces import line_wages, piece_held, piece_location
+    from services.pieces import line_wages, piece_held, piece_location, piece_wage_per_gram
     from tools.receiving.parity import checks
 
     R = []
@@ -86,12 +88,12 @@ def main(argv=None):
 
         # law 8 before the invoice
         cust = Customer.query.filter(Customer.account_id.isnot(None), ~Customer.name.like('%نقد%')).order_by(Customer.id.desc()).first(); print('customer', cust.name); emp = Employee.query.filter_by(is_active=True).first()
-        def sell(item, price=4000.0):
+        def sell(item, price=4000.0, wage=0):
             return call('post', '/api/invoices', json={'customer_id': cust.id, 'invoice_type': 'بيع', 'gold_type': 'new',
                 'employee_id': emp.id, 'date': datetime.now().isoformat(), 'total': price, 'total_weight': item.weight,
                 'total_tax': 0.0, 'total_cost': 1.0, 'amount_paid': 0.0, 'payments': [],
                 'items': [{'item_id': item.id, 'name': item.name, 'karat': int(item.karat), 'weight': item.weight,
-                           'category_id': item.category_id, 'price': price, 'net': price, 'quantity': 1, 'wage': 0,
+                           'category_id': item.category_id, 'price': price, 'net': price, 'quantity': 1, 'wage': wage,
                            'selling_price': price}]})
         st, b = sell(first)
         check('3. not sold before its wage is known', st == 400 and b.get('error') == 'piece_wage_unknown', b.get('message'))
@@ -120,27 +122,23 @@ def main(argv=None):
             check(f'   law 5: the pieces = the line to the halala ({cat.name})',
                   round(sum(wages), 2) == line['line'] and line['rest'] == 0.0, f"{round(sum(wages), 2)} = {line['line']}")
 
-        # a tag mounted, then replaced
-        st, b = call('post', f'/api/pieces/{first.id}/tag', json={}); tag = b.get('tag', {}).get('value')
-        check('tag mounted from the number', st == 201 and tag == '4B4A' + f"{int(first.item_code[3:]):020d}", tag)
-        st, b = call('post', f'/api/pieces/{first.id}/tag/replace', json={'reason': 'تلفت عند التعليق'})
-        st2, b2 = call('get', f'/api/pieces/by-tag/{tag}')
-        check('tag replaced, the reader finds the piece', st == 201 and b2['piece']['item_code'] == first.item_code)
+        # a chip is written by a print job alone (ADR-097 law 3, 20 Nov 2026): the button's route is gone
+        st, b = call('post', f'/api/pieces/{first.id}/tag', json={})
+        check('no chip mounted by a button (ADR-097)', st in (404, 405), str(st))
 
-        # moved by name to a custody, back by name
+        # a worked piece is not moved to a custody (ADR-107, 30 Nov 2026): refused by name, left where it is
         st, b = call('post', '/api/safe-boxes/transfer-voucher', json={'from_safe_box_id': showroom.id,
                      'to_safe_box_id': custody.id, 'weights': {'21k': first.weight}, 'pieces': [first.item_code]})
-        check('moved by name to the custody', st == 201 and piece_location(first).id == custody.id,
-              (b.get('voucher') or {}).get('voucher_number') or b.get('message'))
-        st, b = call('post', '/api/safe-boxes/transfer-voucher', json={'from_safe_box_id': custody.id,
-                     'to_safe_box_id': showroom.id, 'weights': {'21k': first.weight}, 'pieces': [first.item_code]})
-        check('and back', st == 201 and piece_location(first).id == showroom.id)
+        check('not moved to a custody (ADR-107)', st == 400 and b.get('error') == 'piece_destination_invalid'
+              and piece_location(first).id == showroom.id, b.get('message') or '')
 
-        # sold by its number, once
-        st, b = sell(first)
+        # sold by its number at its invoice's wage (18 Nov 2026), once
+        st, b = sell(first, wage=0)
+        check('   not sold at a wage typed', st == 400 and b.get('error') == 'piece_wage_differs', b.get('message'))
+        st, b = sell(first, wage=piece_wage_per_gram(first))
         check('sold once its wage is known', st in (200, 201), b.get('error') or '')
         check('   out of the stock', piece_held(first.id) == 0.0, f'held {piece_held(first.id)}')
-        st, b = sell(first)
+        st, b = sell(first, wage=piece_wage_per_gram(first))
         check('   not sold twice', st == 400 and b.get('error') == 'piece_sold', b.get('message'))
         st, b = call('post', '/api/invoices', json={'customer_id': cust.id, 'invoice_type': 'بيع', 'gold_type': 'new',
             'employee_id': emp.id, 'date': datetime.now().isoformat(), 'total': 4000.0, 'total_weight': 15.0,

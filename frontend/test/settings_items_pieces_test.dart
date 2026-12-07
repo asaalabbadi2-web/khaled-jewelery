@@ -15,9 +15,11 @@ import 'package:frontend/utils/display_date.dart';
 import 'support/dark_text.dart';
 
 class _Api extends ApiService {
-  _Api({String? codingFrom})
+  _Api({String? codingFrom, String? receivingFrom})
       : settings = {
           'coding_from': codingFrom,
+          'receiving_from': receivingFrom,
+          'receiving_pause_days': 8,
           'scale_baud_rate': 9600,
           'scale_frame': '8N1',
           'scale_flow_control': 'none',
@@ -31,7 +33,8 @@ class _Api extends ApiService {
   Future<Map<String, dynamic>> getSettings() async => Map.of(settings);
 
   @override
-  Future<Map<String, int>> getSettingsVersions() async => {'coding_from': 11};
+  Future<Map<String, int>> getSettingsVersions() async =>
+      {'coding_from': 11, 'receiving_from': 21, 'receiving_pause_days': 31};
 
   @override
   Future<Map<String, dynamic>> patchSettings({
@@ -46,6 +49,14 @@ class _Api extends ApiService {
       throw f;
     }
     if (changes.containsKey('coding_on')) settings['coding_from'] = changes['coding_on'] == true ? '2026-11-26' : null;
+    if (changes.containsKey('receiving_on')) {
+      settings['receiving_from'] = changes['receiving_on'] == true ? '2026-12-07' : null;
+      return {'settings': Map.of(settings), 'versions': {'receiving_from': 22}, 'written': ['receiving_on']};
+    }
+    if (changes.containsKey('receiving_pause_days')) {
+      settings['receiving_pause_days'] = changes['receiving_pause_days'];
+      return {'settings': Map.of(settings), 'versions': {'receiving_pause_days': 32}, 'written': ['receiving_pause_days']};
+    }
     for (final k in changes.keys.where((k) => k.startsWith('scale_'))) {
       settings[k] = changes[k];
     }
@@ -64,7 +75,8 @@ void main() {
     await cairo.load();
   });
 
-  Future<_Api> open(WidgetTester tester, _Api api, {Size size = const Size(1000, 1400), bool dark = false}) async {
+  Future<_Api> open(WidgetTester tester, _Api api,
+      {Size size = const Size(1000, 1400), bool dark = false, bool financialAllowed = false}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -72,7 +84,8 @@ void main() {
       theme: dark ? DarkTheme.theme : LightTheme.theme,
       builder: (context, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
       home: Scaffold(
-        body: SectionEditor(section: SettingsSection.itemsPieces, api: api, opener: (_, _) async {}),
+        body: SectionEditor(section: SettingsSection.itemsPieces, api: api, financialAllowed: financialAllowed,
+            opener: (_, _) async {}),
       ),
     ));
     await tester.pumpAndSettle();
@@ -137,6 +150,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(on(tester), isTrue, reason: 'a day is on');
     expect(find.byKey(const Key('settings-save-bar')), findsNothing, reason: 'theirs is what was wanted');
+  });
+
+  // Receiving turned on in 2026 (the owner, 7 Dec 2026: «تشغيله الآن في 2026»): a supplier's gold enters
+  // the books at its receipt -- level 3, changed alone through «تغيير…» with its reason
+  // (receiving_on is receiving_from, its day: routes/system.py _VERSION_COLUMN).
+  String receivingSaid(WidgetTester tester) =>
+      tester.widget<Text>(find.byKey(const Key('settings-explain-receiving_on'))).data!;
+
+  testWidgets('receiving: off; turned on through «تغيير…» with its reason, at its day\'s version', (tester) async {
+    final api = await open(tester, _Api(), financialAllowed: true);
+    expect(receivingSaid(tester), startsWith('عند التفعيل'));
+    await tester.ensureVisible(find.byKey(const Key('settings-change-receiving_on')));
+    await tester.tap(find.byKey(const Key('settings-change-receiving_on')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('financial-reason')), 'تشغيل الاستلام قبل الافتتاح');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('financial-confirm')));
+    await tester.pumpAndSettle();
+    final (changes, versions, reason) = api.saved.single;
+    expect(changes, {'receiving_on': true});
+    expect(versions, {'receiving_on': 21}, reason: "receiving_on's version is receiving_from's");
+    expect(reason, 'تشغيل الاستلام قبل الافتتاح');
+    expect(receivingSaid(tester), startsWith('مفعَّل منذ ${displayDate('2026-12-07')}:'));
+  });
+
+  testWidgets('receiving: a day set is on; without the financial permission it is not changed', (tester) async {
+    await open(tester, _Api(receivingFrom: '2026-12-07'));
+    expect(receivingSaid(tester), startsWith('مفعَّل منذ ${displayDate('2026-12-07')}:'));
+    expect(tester.widget<OutlinedButton>(find.byKey(const Key('settings-change-receiving_on'))).onPressed, isNull);
+  });
+
+  // The year's last days without a receipt (the owner, 7 Dec 2026: «24 ديسمبر» -- 8): level 3, said by
+  // its first day, changed through «تغيير…» with its reason, a whole number of days.
+  String pauseSaid(WidgetTester tester) =>
+      tester.widget<Text>(find.byKey(const Key('settings-explain-receiving_pause_days'))).data!;
+
+  testWidgets('the pause before the close: from 24 Dec; changed with its reason, in whole days', (tester) async {
+    final api = await open(tester, _Api(receivingFrom: '2026-12-07'), financialAllowed: true);
+    expect(pauseSaid(tester), startsWith('من 24 ديسمبر حتى الإقفال'));
+    await tester.ensureVisible(find.byKey(const Key('settings-change-receiving_pause_days')));
+    await tester.tap(find.byKey(const Key('settings-change-receiving_pause_days')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('financial-field-receiving_pause_days')), '5');
+    await tester.enterText(find.byKey(const Key('financial-reason')), 'الموردون يرسلون فواتيرهم أسرع');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('financial-confirm')));
+    await tester.pumpAndSettle();
+    final (changes, versions, reason) = api.saved.single;
+    expect(changes, {'receiving_pause_days': 5});
+    expect(changes['receiving_pause_days'], isA<int>(), reason: 'the server takes a whole number alone');
+    expect(versions, {'receiving_pause_days': 31});
+    expect(reason, 'الموردون يرسلون فواتيرهم أسرع');
+    expect(pauseSaid(tester), startsWith('من 27 ديسمبر حتى الإقفال'));
+  });
+
+  testWidgets('the pause: without the financial permission it is not changed', (tester) async {
+    await open(tester, _Api(receivingFrom: '2026-12-07'));
+    expect(tester.widget<OutlinedButton>(find.byKey(const Key('settings-change-receiving_pause_days'))).onPressed,
+        isNull);
   });
 
   testWidgets("the section's screens are linked", (tester) async {

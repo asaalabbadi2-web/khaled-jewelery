@@ -61,14 +61,21 @@ def _purchase_of(data: dict) -> dict:
 @purchase_receipts_bp.route('/purchase-receipts', methods=['POST'])
 @require_permission('invoices.supplier')
 def receive():
-    from services.receiving import receiving_from, receiving_on
+    from services.receiving import receipts_taken, receiving_from, receiving_on, receiving_paused_from
     data = request.get_json(silent=True) or {}
-    day = datetime.fromisoformat(data['date']) if data.get('date') else datetime.now()
+    today = datetime.now()
+    day = datetime.fromisoformat(data['date']) if data.get('date') else today
     if not receiving_on(day):
         start = receiving_from()
         return jsonify({'error': 'receiving_not_active',
                         'message': (f'الاستلام يعمل من {start.isoformat()}' if start
                                     else 'الاستلام لم يُفعَّل بعد: يعمل من أول يوم في 2027')}), 400
+    # None in the year's last days, so none waits at the close (the owner, 7 Dec 2026: «24 ديسمبر»)
+    if not receipts_taken(day, today):
+        paused = receiving_paused_from(day.year) or receiving_paused_from(today.year)
+        return jsonify({'error': 'receiving_paused',
+                        'message': f'الاستلام موقوف من {paused.isoformat()} حتى إقفال السنة: تُسجَّل فاتورة '
+                                   'المورد كاملة بذهبها، وما استُلم قبله تُستكمل فاتورته'}), 400
     body, status = _through_add_invoice(_purchase_of(data), posting_part='gold')
     if status in (200, 201):
         db.session.commit()

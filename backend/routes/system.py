@@ -634,7 +634,8 @@ def get_settings():
     settings = _get_settings_singleton(create_if_missing=True)
     from services.vat_policy import periods as _vat_periods
     # Receiving works today or not -- the server's day, not the screen's (ADR-087 R2).
-    from services.receiving import coding_from, coding_on, receiving_from, receiving_on
+    from services.receiving import (coding_from, coding_on, receipts_taken, receiving_from, receiving_on,
+                                    receiving_paused_from)
     from services.wage_ledger import wage_pools_on as _wage_pools_on
     from services.main_karat_lock import locked as _main_karat_locked
     _start = receiving_from()
@@ -642,6 +643,12 @@ def get_settings():
     response = jsonify({**settings.to_dict(), 'vat_periods': _vat_periods(),
                         'receiving_from': _start.isoformat() if _start else None,
                         'receiving_active': receiving_on(datetime.now()),
+                        # the year's last days without a receipt, and whether one is taken today
+                        # (the owner, 7 Dec 2026: «وقف الاستلام آخر الشهر»)
+                        'receiving_pause_days': settings.receiving_pause_days,
+                        'receiving_paused_from': (lambda d: d.isoformat() if d else None)(
+                            receiving_paused_from(datetime.now().year)),
+                        'receipts_taken': receipts_taken(datetime.now(), datetime.now()),
                         # coding the stock on hand, on its own day (the owner, 19 Nov 2026)
                         'coding_from': _coding.isoformat() if _coding else None,
                         'coding_active': coding_on(datetime.now()),
@@ -756,7 +763,7 @@ def update_settings():
 
 
 # A key whose save writes another column: its version is that column's (ADR-102).
-_VERSION_COLUMN = {'coding_on': 'coding_from'}
+_VERSION_COLUMN = {'coding_on': 'coding_from', 'receiving_on': 'receiving_from'}
 
 
 def _version_key(key: str) -> str:
@@ -960,6 +967,8 @@ def _apply_settings(data):
         'backup_auto_interval_minutes',
         'backup_retention_count',
         'coding_on',
+        'receiving_on',
+        'receiving_pause_days',
         'piece_label_code',
         'scale_baud_rate', 'scale_frame', 'scale_flow_control',
     }
@@ -981,6 +990,33 @@ def _apply_settings(data):
             settings.coding_from = settings.coding_from or datetime.now().date()
         else:
             settings.coding_from = None
+
+    # Receiving turned on in 2026 (the owner, 7 Dec 2026: «تشغيله الآن في 2026»; ADR-087 §8's amendment):
+    # on the server's day, its first day kept; a supplier's new gold received first from it. Turned off,
+    # refused while a receipt waits for its invoice -- left with no way to its cash.
+    if 'receiving_on' in data:
+        if not isinstance(data['receiving_on'], bool):
+            return jsonify({'error': 'invalid_receiving_on', 'message': 'receiving_on: true أو false'}), 400
+        if data['receiving_on']:
+            settings.receiving_from = settings.receiving_from or datetime.now().date()
+        else:
+            from services.receiving import waiting_receipts
+            waiting = waiting_receipts(db.session.connection())
+            if waiting:
+                return jsonify({'error': 'receiving_receipts_waiting',
+                                'message': f'لا يُطفأ الاستلام وفاتورة استلام تنتظر: {"، ".join(waiting)} — '
+                                           'تُستكمل فاتورتها أو يُلغى استلامها أولًا',
+                                'receipts': waiting}), 400
+            settings.receiving_from = None
+
+    # The year's last days in which no receipt is taken, so none waits at the close (the owner, 7 Dec 2026:
+    # «وقف الاستلام آخر الشهر»، «24 ديسمبر» -- 8): a whole number of days, 0 to 31 -- anything else refused.
+    if 'receiving_pause_days' in data:
+        days = data['receiving_pause_days']
+        if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= 31:
+            return jsonify({'error': 'invalid_receiving_pause_days',
+                            'message': 'أيام وقف الاستلام: عدد صحيح من 0 إلى 31'}), 400
+        settings.receiving_pause_days = days
 
     # The code a piece's label prints its number in (the owner, 27 Nov 2026): one of the kinds the
     # label's face holds -- anything else refused, not printed as the default.
