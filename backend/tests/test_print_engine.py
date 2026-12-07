@@ -572,3 +572,48 @@ def test_the_route_says_the_printer_is_busy(auth_headers):
         busy.__exit__(None, None, None)
     body = r.get_json()
     assert r.status_code == 200 and body['printer']['busy'] is True and body['job']['attempts'] == 0
+
+
+# ── one talk with the printer at a time (the owner, 7 Dec 2026: «النسخ المجهوله اتت كثيره جدا بترميز اليوم
+# وبعد قرائتها جائت كلها سليمه») ───────────────────────────────────────────────────────────────────────────
+# 69 of 399 attempts that day ended «لم تردّ الطابعة» -- each printed and its tag written, read sound after.
+# The station asks the printer's state every 15 seconds, on a connection of its own, while a label printed:
+# the printer's answer -- the tag's value -- went to that other talk, never to the label's, and the unknown
+# attempts fell on the station's 15-second beat (in three runs, 0.97, 0.95 and 0.82 of one phase; ~0.3 by
+# chance). Every talk with a printer takes its turn, as a label does.
+
+def _held_printer_route(auth_headers, method, path, **kw):
+    """*path* asked of a printer whose turn another holds -- the printer a socket that records what it hears."""
+    from flask import g
+    from tests.test_wage_treatment_follows_the_setting import flask_app
+    import services.label_printing as engine
+    printer = _printer()
+    sock = SocketPrinter()
+    printer.host, printer.port = '127.0.0.1', sock.port
+    db.session.flush()
+    busy = _Turn(printer.id, wait=0.0)
+    assert busy.__enter__() is True                       # a label printing
+    saved, engine.LOCK_WAIT = engine.LOCK_WAIT, 0.0
+    try:
+        g.pop('current_user', None)
+        r = getattr(flask_app.test_client(), method)(path.format(id=printer.id), headers=auth_headers, **kw)
+    finally:
+        engine.LOCK_WAIT = saved
+        busy.__exit__(None, None, None)
+        sock.close()
+    return r, sock.received
+
+
+def test_its_state_is_not_asked_while_a_label_prints(auth_headers):
+    r, heard = _held_printer_route(auth_headers, 'get', '/api/label-printers/{id}/status')
+    assert heard == [], 'the printer hears nothing while a label prints: its answer stays the label\'s'
+    body = r.get_json()
+    assert r.status_code == 200 and body['status']['busy'] is True and body['status']['ready'] is True, \
+        'said busy, not stopped: the station keeps coding'
+
+
+@pytest.mark.parametrize('action', ['test-label', 'calibrate'])
+def test_a_test_label_or_a_calibration_waits_its_turn(auth_headers, action):
+    r, heard = _held_printer_route(auth_headers, 'post', f'/api/label-printers/{{id}}/{action}', json={})
+    assert heard == [], 'nothing sent into a label printing'
+    assert r.status_code == 409 and r.get_json()['error'] == 'printer_busy'

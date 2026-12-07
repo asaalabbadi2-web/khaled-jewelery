@@ -527,16 +527,23 @@ def print_jobs_open():
 @pieces_bp.route('/label-printers/<int:printer_id>/status', methods=['GET'])
 @require_permission('items.view')
 def label_printer_status(printer_id: int):
-    """Ready, or what stops it -- in the shop's words; «لا تردّ» when it does not answer."""
+    """Ready, or what stops it -- in the shop's words; «لا تردّ» when it does not answer. Asked in the
+    printer's turn (the owner, 7 Dec 2026): a label printing, it is not asked -- said busy -- or its answer,
+    the label's tag, would come to this talk instead of the label's."""
     from models import LabelPrinter
+    from services import label_printing
     from services.printer_link import UNREACHABLE, PrinterUnreachable, ZebraLink
     printer = db.session.get(LabelPrinter, printer_id)
     if printer is None:
         return jsonify({'error': 'not_found', 'message': 'الطابعة غير موجودة'}), 404
-    try:
-        state = ZebraLink(printer.host, printer.port).status()
-    except PrinterUnreachable:
-        state = {'ready': False, 'stops': ['unreachable'], 'message': UNREACHABLE}
+    with label_printing.printer_turn(printer.id) as mine:
+        if not mine:
+            state = label_printing.PrinterBusy().state
+        else:
+            try:
+                state = ZebraLink(printer.host, printer.port).status()
+            except PrinterUnreachable:
+                state = {'ready': False, 'stops': ['unreachable'], 'message': UNREACHABLE}
     return jsonify({'printer': _printer_view(printer), 'status': state}), 200
 
 
@@ -591,15 +598,21 @@ def label_printer_edit(printer_id: int):
 
 
 def _printer_call(printer_id: int, what):
-    """*what*(link, printer) on the printer -- «لا تردّ» when it does not answer."""
+    """*what*(link, printer) on the printer, in its turn -- a label printing, nothing sent into it (the
+    owner, 7 Dec 2026); «لا تردّ» when it does not answer."""
+    from services import label_printing
     from services.printer_link import UNREACHABLE, PrinterUnreachable, ZebraLink
     printer = _printer_or_404(printer_id)
     if printer is None:
         return jsonify({'error': 'not_found', 'message': 'الطابعة غير موجودة'}), 404
-    try:
-        message = what(ZebraLink(printer.host, printer.port), printer)
-    except PrinterUnreachable:
-        return jsonify({'error': 'printer_unreachable', 'message': UNREACHABLE}), 400
+    with label_printing.printer_turn(printer.id) as mine:
+        if not mine:
+            busy = label_printing.PrinterBusy()
+            return jsonify({'error': busy.code, 'message': busy.message}), 409
+        try:
+            message = what(ZebraLink(printer.host, printer.port), printer)
+        except PrinterUnreachable:
+            return jsonify({'error': 'printer_unreachable', 'message': UNREACHABLE}), 400
     return jsonify({'printer': _printer_view(printer), 'message': message}), 200
 
 

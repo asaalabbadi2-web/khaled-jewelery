@@ -165,6 +165,14 @@ class _Turn:
         return False
 
 
+def printer_turn(printer_id: int) -> _Turn:
+    """The printer's turn for any talk with it -- its state asked, a test label, a calibration, its font
+    -- as a label takes it (the owner, 7 Dec 2026: «النسخ المجهوله اتت كثيره جدا ... وبعد قرائتها جائت كلها
+    سليمه»): a printer heard mid-label sends its answer, the label's tag, to the other talk, and the label's
+    end is unknown. Within LOCK_WAIT, or not yours."""
+    return _Turn(printer_id, LOCK_WAIT)
+
+
 # ── the run ──────────────────────────────────────────────────────────────────
 
 def _finish(attempt, job, *, status, clock, error=None, **facts):
