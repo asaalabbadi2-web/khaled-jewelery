@@ -50,6 +50,8 @@ READERS = {
     'services/receiving.py': 'write',                # a receipt's lines, matched by the invoice completing it (ADR-087)
     'routes/purchase_receipts.py': 'derived',        # «استلامات بلا فاتورة»: a receipt's weight by karat (ADR-087 R2)
     'services/pieces.py': 'write',                   # a piece born under a receipt's line (ADR-087 R3)
+    'services/receipt_line_split.py': 'write',      # a receipt line split by its pieces' weights before its invoice
+                                                     # (8 Dec 2026): refused once corrected, the correction's line kept
     'services/coding_rest.py': 'derived',         # a receipt line's rest as it stands, closed at the station («إقفال الباقي»)
     'routes/pieces.py': 'derived',                   # «محطة ترميز القطع»: a receipt line, its pieces, its rest (R3.4)
     'services/return_lines.py': 'derived',           # a return's share of its original

@@ -372,6 +372,26 @@ def stock_coding_uncode(coding_id: int):
     return jsonify({'undone': len(undone), 'line': coding_view(db.session.get(StockCoding, coding_id))}), 200
 
 
+@pieces_bp.route('/receipt-lines/<int:line_id>/split-by-weight', methods=['POST'])
+@require_permission('invoices.supplier')
+def receipt_line_split(line_id: int):
+    """A receipt line coded whole, split into one line per weight of its pieces before its invoice is
+    completed -- each bar size its line, its wage the bar's (services/receipt_line_split.py)."""
+    from services.pieces import line_view
+    from services.receipt_line_split import split_by_piece_weight
+    line = db.session.get(InvoiceItem, line_id)
+    if line is None:
+        return jsonify({'error': 'not_found', 'message': 'سطر الاستلام غير موجود'}), 404
+    try:
+        lines = split_by_piece_weight(line, by=_by(), now=datetime.now())
+    except PieceRefused as refused:
+        db.session.rollback()
+        return jsonify({'error': refused.code, 'message': refused.message}), 400
+    db.session.commit()
+    return jsonify({'lines': [{'id': l.id, 'weight': l.weight, 'quantity': l.quantity, 'line': line_view(l)}
+                              for l in lines]}), 200
+
+
 @pieces_bp.route('/stock-codings/<int:coding_id>/end', methods=['POST'])
 @require_permission('items.create')
 def stock_coding_end(coding_id: int):
