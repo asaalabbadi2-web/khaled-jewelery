@@ -14,6 +14,7 @@ import '../utils/display_date.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
 import '../widgets/label_preview.dart';
+import '../widgets/piece_edit_dialog.dart';
 import '../widgets/piece_label_actions.dart';
 import '../widgets/piece_split_dialog.dart';
 import 'items_screen_enhanced.dart' show showCategoriesManagement;
@@ -411,114 +412,25 @@ class _PiecesScreenState extends State<PiecesScreen> {
         : (on) => setState(() => on == true ? _selected.add(p['id'] as int) : _selected.remove(p['id'])),
   );
 
-  /// A piece's words (ADR-093 §5): its name, description, model and size --
-  /// descriptions, recorded by the server; its book facts stay.
+  /// A piece's words (ADR-093 §5) -- one edit with the station's (widgets/piece_edit_dialog.dart): its
+  /// reprint offered when its label says the old model or size.
   Future<void> _editText(Map<String, dynamic> p) async {
-    final name = TextEditingController(text: '${p['name'] ?? ''}');
-    final description = TextEditingController(text: '${p['description'] ?? ''}');
     final models = [
       for (final m in _models)
         if ((m['category'] as Map?)?['id'] == p['category_id'] && (m['is_active'] != false || m['id'] == (p['model'] as Map?)?['id'])) m,
     ];
-    int? modelId = (p['model'] as Map?)?['id'] as int?;
-    int? sizeId = (p['size'] as Map?)?['id'] as int?;
-    List<Map<String, dynamic>> offered() {
-      final model = models.where((m) => m['id'] == modelId).firstOrNull;
-      final named = [for (final s in (model?['sizes'] as List? ?? const [])) Map<String, dynamic>.from(s as Map)];
-      return named.isNotEmpty ? named : _sizesOf(p['category_id'] as int?);
-    }
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialog) => AlertDialog(
-          title: Text('تعديل ${p['item_code']}'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  key: const Key('piece-edit-name'),
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'الاسم'),
-                ),
-                const SizedBox(height: AppSpace.md),
-                TextField(
-                  key: const Key('piece-edit-description'),
-                  controller: description,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'الوصف'),
-                ),
-                const SizedBox(height: AppSpace.md),
-                DropdownButtonFormField<int?>(
-                  key: const Key('piece-edit-model'),
-                  initialValue: modelId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'الموديل'),
-                  items: [
-                    const DropdownMenuItem<int?>(value: null, child: Text('بلا موديل')),
-                    for (final m in models)
-                      DropdownMenuItem<int?>(value: m['id'] as int, child: Text('${m['name']}')),
-                  ],
-                  onChanged: (v) => setDialog(() {
-                    modelId = v;
-                    if (!offered().any((s) => s['id'] == sizeId)) sizeId = null;
-                  }),
-                ),
-                if (offered().isNotEmpty) ...[
-                  const SizedBox(height: AppSpace.md),
-                  DropdownButtonFormField<int?>(
-                    key: ValueKey('piece-edit-size-$modelId'),
-                    initialValue: sizeId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'المقاس'),
-                    items: [
-                      const DropdownMenuItem<int?>(value: null, child: Text('بلا مقاس')),
-                      for (final s in offered())
-                        DropdownMenuItem<int?>(value: s['id'] as int, child: Text('${s['label']}')),
-                    ],
-                    onChanged: (v) => setDialog(() => sizeId = v),
-                  ),
-                ],
-                const SizedBox(height: AppSpace.md),
-                Text(
-                  'الوزن والعيار والتصنيف والأحجار والمصنعية حقائق استلامها، فلا تُعدَّل. '
-                  'الاسم والوصف والموديل والمقاس أوصاف، ويُسجَّل كل تعديل لها.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-            FilledButton(
-              key: const Key('piece-edit-save'),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
-      ),
+    final after = await editPieceWords(
+      context,
+      api: widget.api,
+      labels: _labels,
+      piece: p,
+      models: models,
+      sizesFor: (model) {
+        final named = [for (final s in (model?['sizes'] as List? ?? const [])) Map<String, dynamic>.from(s as Map)];
+        return named.isNotEmpty ? named : _sizesOf(p['category_id'] as int?);
+      },
     );
-    if (saved != true || !mounted) return;
-    if (name.text.trim().isEmpty) {
-      AppFeedback.warning(context, 'اسم القطعة لا يكون فارغًا');
-      return;
-    }
-    try {
-      await widget.api.updatePiece(p['id'] as int, {
-        'name': name.text.trim(),
-        'description': description.text.trim(),
-        'model_id': modelId,
-        'size_id': sizeId,
-      });
-      if (!mounted) return;
-      AppFeedback.success(context, 'حُفظ تعديل القطعة ${p['item_code']}');
-      _load();
-    } catch (error) {
-      if (mounted) AppFeedback.error(context, error, title: 'لم يُحفظ التعديل');
-    }
+    if (after != null && mounted) _load();
   }
 
   bool get _canEdit => context.read<AuthProvider>().hasPermission('items.edit');

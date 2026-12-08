@@ -157,10 +157,13 @@ class _FakeApi extends ApiService {
   }) async =>
       [SafeBoxModel(id: 7, name: 'المعرض', safeType: 'gold', accountId: 70, stockLocation: 'showroom')];
 
+  /// What the server says changed, as it says it: {field: [before, after]}.
+  Map<String, dynamic> changedAnswer = const {};
+
   @override
   Future<Map<String, dynamic>> updatePiece(int id, Map<String, dynamic> body) async {
     edits.add({'id': id, ...body});
-    return {'piece': {}, 'changed': {}};
+    return {'piece': {'id': id, 'item_code': 'KJ-000$id'}, 'changed': changedAnswer};
   }
 
   @override
@@ -334,6 +337,28 @@ void main() {
     expect(api.edits.single,
         {'id': 241, 'name': 'بنجرة حرير ناعمة', 'description': 'نقش يدوي', 'model_id': 5, 'size_id': 12},
         reason: 'its words, nothing of its receiving');
+    expect(find.byKey(const Key('piece-reprint-offer')), findsNothing, reason: 'its name is not on its label');
+  });
+
+  // The owner, 8 Dec 2026: «وجدت فيما بعد انه يمكننا تعديل المقاس وغيره في القطع». Its label carries its model and
+  // its size: edited, the label printed says the old -- its reprint offered, the reason the edit itself.
+  testWidgets('its size edited on a printed label: its reprint offered, the edit its reason', (tester) async {
+    final api = _FakeApi(pieces: [_piece('KJ-000250', 'بنجرة ذهب 21', 20.0, wage: 800, tag: 'T')])
+      ..changedAnswer = {'size': ['19', '18']};
+    await _mount(tester, PiecesScreen(api: api));
+    await tester.tap(find.byKey(const Key('piece-actions-KJ-000250')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تعديل الوصف والموديل والمقاس'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('piece-edit-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('piece-reprint-offer')), findsOneWidget);
+    expect(find.textContaining('المقاس 19'), findsWidgets, reason: 'what the printed label says');
+    await tester.tap(find.byKey(const Key('piece-reprint-now')));
+    await tester.pumpAndSettle();
+    final sent = api.printed.single;
+    expect((sent['piece_id'], sent['kind']), (250, 'reprint'));
+    expect('${sent['reason']}', contains('المقاس 19 ← 18'));
   });
 
   testWidgets('no pieces yet: it says where a piece is born', (tester) async {

@@ -48,6 +48,26 @@ Map<String, dynamic> _line({int pieces = 0, double coded = 0}) => {
 
 class _Api extends ApiService {
   final sent = <Map<String, dynamic>>[];
+
+  // The line's category's models -- none unless a test gives some; a piece's words edited, as the server
+  // says what changed.
+  List<Map<String, dynamic>> models = const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getPieceModels({int? categoryId, String? q, bool includeInactive = false}) async =>
+      models;
+
+  final edits = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>> updatePiece(int id, Map<String, dynamic> body) async {
+    edits.add({'id': id, ...body});
+    return {
+      'piece': {'id': id, 'item_code': 'KJ-000121', 'model': {'id': 5, 'name': 'بنجرة الشمس'},
+                'size': {'id': 12, 'label': '18'}},
+      'changed': {'model': [null, 'بنجرة الشمس'], 'size': [null, '18']},
+    };
+  }
   final opened = <Map<String, dynamic>>[];
 
   @override
@@ -1174,8 +1194,12 @@ void main() {
     expect(find.textContaining('انزع بطاقتها'), findsOneWidget, reason: 'the label is said before');
     expect(find.text('إلغاء ترميز ${ltrIsolate('KJ-000121')}؟'), findsOneWidget,
         reason: 'its number kept whole: the «؟» never jumps before it');
-    expect(tester.widget<TextField>(find.byKey(const Key('station-close-rest-reason'))).controller!.text,
-        'وزن مكتوب خطأ', reason: 'the usual reason written for it');
+    // the owner, 8 Dec 2026: 17 undone «وزن مكتوب خطأ» -- the reason written for it -- most of them a size
+    expect(tester.widget<TextField>(find.byKey(const Key('station-close-rest-reason'))).controller!.text, isEmpty,
+        reason: 'no reason written for it: the record says what was wrong');
+    expect(find.textContaining('المقاس أو الموديل يُعدَّلان'), findsOneWidget, reason: 'the edit said, not the undoing');
+    await tester.enterText(find.byKey(const Key('station-close-rest-reason')), 'وزن مكتوب خطأ');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('station-close-rest-sure')));
     await tester.pumpAndSettle();
     expect(api.uncoded, [(101, 'وزن مكتوب خطأ')]);
@@ -1195,9 +1219,58 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('piece-details-uncode-101')));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('station-close-rest-reason')), 'قطعة مكررة');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('station-close-rest-sure')));
     await tester.pumpAndSettle();
     expect(api.uncoded.single.$1, 101);
+  });
+
+  // The owner, 8 Dec 2026: 17 pieces undone that day, most of them for their size -- a number and a label
+  // destroyed for a word. Its model and size are edited where it is, and its label printed again.
+  testWidgets('a piece in the log: its model and size edited here, its label printed again', (tester) async {
+    final api = _Api()
+      ..models = [
+        {'id': 5, 'name': 'بنجرة الشمس', 'supplier_code': 'A', 'thumbnail': null, 'is_active': true,
+         'sizes': [{'id': 11, 'label': '17', 'position': 1}, {'id': 12, 'label': '18', 'position': 2}]},
+      ];
+    await openAs(tester, api, const ['items.view', 'items.create', 'items.edit']);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+    await tester.tap(find.byKey(const Key('piece-register')));
+    await tester.pumpAndSettle();
+    expect(api.printed, hasLength(1), reason: 'its first label printed');
+    await tester.tap(find.byKey(const Key('station-piece-101')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('piece-details-edit-101')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('piece-edit-name')), 'بنجرة ذهب 21');   // a piece has its name
+    await tester.tap(find.byKey(const Key('piece-edit-model')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('بنجرة الشمس').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('piece-edit-size-5')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('18').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('piece-edit-save')));
+    await tester.pumpAndSettle();
+    expect((api.edits.single['model_id'], api.edits.single['size_id']), (5, 12));
+    expect(api.uncoded, isEmpty, reason: 'its number and its chip kept');
+    await tester.tap(find.byKey(const Key('piece-reprint-now')));
+    await tester.pumpAndSettle();
+    expect((api.printed.last['kind'], api.printed.last['piece_id']), ('reprint', 101));
+    expect('${api.printed.last['reason']}', contains('المقاس'));
+  });
+
+  testWidgets('no edit without «تعديل الأصناف»', (tester) async {
+    final api = _Api();
+    await openAs(tester, api, const ['items.view', 'items.create']);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+    await tester.tap(find.byKey(const Key('piece-register')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-piece-101')).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('piece-details-edit-101')), findsNothing);
   });
 
   testWidgets('no undoing without «إلغاء ترميز قطعة» -- deleting items is not it', (tester) async {

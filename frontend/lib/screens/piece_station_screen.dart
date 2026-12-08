@@ -25,6 +25,7 @@ import '../widgets/app_state_views.dart';
 import '../widgets/coding_plan_dialog.dart';
 import '../widgets/inline_number_cell.dart' show readTypedNumber;
 import '../widgets/label_preview.dart';
+import '../widgets/piece_edit_dialog.dart';
 import '../widgets/piece_label_actions.dart';
 import 'label_printers_screen.dart';
 import '../widgets/scale_strip.dart';
@@ -847,6 +848,33 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
 
   /// A piece registered by mistake (the owner, 30 Nov 2026: «صلاحية منفصلة»): whoever holds «إلغاء ترميز
   /// قطعة», a piece in the stock that is not a split's part. The server judges the rest and says why.
+  /// Its model and size edited where it is (the owner, 8 Dec 2026): a piece in the stock, by who edits items.
+  bool _canEdit(Map<String, dynamic> p) =>
+      p['in_stock'] != false &&
+      p['uncoded_at'] == null &&
+      Provider.of<AuthProvider?>(context, listen: false)?.hasPermission(PermissionCodes.itemsEdit) == true;
+
+  Future<void> _editPiece(Map<String, dynamic> p) async {
+    final after = await editPieceWords(
+      context,
+      api: _api,
+      labels: _labels,
+      piece: p,
+      models: _models,
+      sizesFor: (model) {
+        final named = [for (final s in (model?['sizes'] as List? ?? const [])) Map<String, dynamic>.from(s as Map)];
+        return named.isNotEmpty ? named : _systemSizes;
+      },
+    );
+    if (after == null || !mounted) return;
+    Map<String, dynamic> withIt(Map<String, dynamic> q) =>
+        q['id'] == p['id'] ? {...q, 'model': after['model'], 'size': after['size']} : q;
+    setState(() {
+      _pieces = [for (final q in _pieces) withIt(q)];
+      if (_last != null) _last = withIt(_last!);
+    });
+  }
+
   bool _canUncode(Map<String, dynamic> p) =>
       p['in_stock'] != false &&
       p['split_part_id'] == null &&
@@ -863,8 +891,10 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       builder: (_) => _CloseRestDialog(
         title: 'إلغاء ترميز $code؟',
         body: 'يُرفع رقمها عن السطر ويعود وزنها (${_g(p['weight'])} جم) إلى باقيه لتُسجَّل من جديد، '
-            'وتُلغى رقاقتها، ويبقى رقمها في السجلّ ولا يُستعمل ثانية. انزع بطاقتها وأتلفها.',
-        reason: 'وزن مكتوب خطأ',
+            'وتُلغى رقاقتها، ويبقى رقمها في السجلّ ولا يُستعمل ثانية. انزع بطاقتها وأتلفها.\n'
+            'المقاس أو الموديل يُعدَّلان من تفاصيل القطعة دون إلغاء ترميزها.',
+        // no reason written for it (the owner, 8 Dec 2026: 17 undone «وزن مكتوب خطأ», most of them a size)
+        reason: '',
         action: 'ألغِ ترميزها',
       ),
     );
@@ -1869,6 +1899,21 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                     if (label['generation'] != null) fact('الجيل', '${label['generation']}', ltr: true),
                     if (label['attempt_id'] != null) ...[const SizedBox(height: 4), _steps(sheet, label)],
                     if (message != null) ...[const SizedBox(height: 8), Text('$message')],
+                  ],
+                  if (_canEdit(p)) ...[
+                    const Divider(height: 24),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: OutlinedButton.icon(
+                        key: Key('piece-details-edit-${p['id']}'),
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('تعديل الموديل والمقاس'),
+                        onPressed: () {
+                          Navigator.of(sheet).pop();
+                          _editPiece(p);
+                        },
+                      ),
+                    ),
                   ],
                   if (_canUncode(p)) ...[
                     const Divider(height: 24),
