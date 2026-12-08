@@ -34,6 +34,22 @@ class FakePurchaseApi extends ApiService {
   @override
   Future<Map<String, dynamic>> getInvoiceCodedLines(int invoiceId) async => {'lines': codedLines};
 
+  /// A receipt line split by its pieces' weights (8 Dec 2026): each line asked, and the receipt and its coded
+  /// lines as the server has them after.
+  final splits = <int>[];
+  Map<String, dynamic>? receiptAfterSplit;
+  Map<String, dynamic> codedLinesAfterSplit = const {};
+
+  @override
+  Future<Map<String, dynamic>> splitReceiptLine(int lineId) async {
+    splits.add(lineId);
+    codedLines = codedLinesAfterSplit;
+    return {'lines': []};
+  }
+
+  @override
+  Future<Map<String, dynamic>> getInvoiceById(int invoiceId) async => receiptAfterSplit ?? {};
+
   /// The tags the server knows (value -> its piece's number); a number typed is read as itself.
   Map<String, String> activeTags = const {};
 

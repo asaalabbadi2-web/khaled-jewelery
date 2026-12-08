@@ -43,6 +43,7 @@ import '../utils/invoice_saved_facts.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_shortcuts.dart';
 import '../widgets/reader_capture.dart';
+import '../widgets/receipt_piece_sizes.dart';
 import '../widgets/scan_field.dart';
 
 enum _PurchaseSettlementMode { credit, barter, partial }
@@ -149,6 +150,12 @@ class _PurchaseInvoiceScreenState extends State<PurchaseInvoiceScreen>
   AppSemanticColors get _tone => AppSemanticColors.of(context);
 
   late final ApiService _api = widget.apiService ?? ApiService();
+
+  // A receipt completed: its lines' ids, in the invoice's order, and each coded line's pieces -- their sizes
+  // offered a split, or one piece's wage (the owner, 8 Dec 2026). The receipt as read again after a split.
+  List<int?> _receiptLineIds = const [];
+  Map<String, dynamic> _codedLines = const {};
+  Map<String, dynamic>? _receiptData;
 
   @override
   Future<Map<String, dynamic>> fetchLiveGoldPrice() => _api.getGoldPrice();
@@ -901,7 +908,7 @@ class _PurchaseInvoiceScreenState extends State<PurchaseInvoiceScreen>
   }
 
   void _prefillFromEditData() {
-    final data = widget.editInvoiceData ?? widget.completeReceiptData;
+    final data = _receiptData ?? widget.editInvoiceData ?? widget.completeReceiptData;
     if (data == null) return;
 
     double toDouble(dynamic v) {
@@ -978,8 +985,51 @@ class _PurchaseInvoiceScreenState extends State<PurchaseInvoiceScreen>
       _applyVatOnGold = data['apply_gold_tax'] == true;
       _settlementMode = modeFromStr(data['settlement_method']?.toString());
       _inlineItems = restoredInlineItems;
+      if (_isCompletion) _receiptLineIds = [for (final item in itemsList) toInt(item['id'])];
     });
     _applyCombinedTotals();
+    if (_isCompletion) unawaited(_loadCodedLines());
+  }
+
+  Future<void> _loadCodedLines() async {
+    try {
+      final body = await _api.getInvoiceCodedLines(widget.completeReceiptId!);
+      if (mounted) setState(() => _codedLines = Map<String, dynamic>.from(body['lines'] as Map? ?? const {}));
+    } catch (_) {
+      // the sizes are a help: without them the lines are completed by their wage a gram, as before
+    }
+  }
+
+  /// Each receipt line coded into pieces, by its pieces' sizes.
+  List<ReceiptLineSizes> get _receiptSizes => [
+        for (final (i, item) in _inlineItems.indexed)
+          if (i < _receiptLineIds.length && _receiptLineIds[i] != null && _codedLines['${_receiptLineIds[i]}'] is Map)
+            ReceiptLineSizes(
+              index: i,
+              lineId: _receiptLineIds[i]!,
+              name: item.name,
+              weights: [
+                for (final p in ((_codedLines['${_receiptLineIds[i]}'] as Map)['pieces'] as List? ?? const []))
+                  ((p as Map)['weight'] as num? ?? 0).toDouble(),
+              ],
+              rest: (((_codedLines['${_receiptLineIds[i]}'] as Map)['rest']) as num? ?? 0).toDouble(),
+              wagePerGram: item.wagePerGram,
+            ),
+      ];
+
+  /// A line of bars of several sizes split by the server, one line a size; the receipt read again.
+  Future<void> _splitReceiptLine(int lineId) async {
+    try {
+      final done = await _api.splitReceiptLine(lineId);
+      final data = await _api.getInvoiceById(widget.completeReceiptId!);
+      if (!mounted) return;
+      _receiptData = data;
+      _prefillFromEditData();
+      final count = (done['lines'] as List? ?? const []).length;
+      AppFeedback.success(context, count > 0 ? 'قُسّم السطر إلى $count أسطر: سطر لكل حجم' : 'قُسّم السطر: سطر لكل حجم');
+    } on ApiException catch (e) {
+      if (mounted) AppFeedback.error(context, e);
+    }
   }
 
   String _localDraftKey() => 'yasargold_purchase_invoice_complete_later';
@@ -4362,6 +4412,13 @@ class _PurchaseInvoiceScreenState extends State<PurchaseInvoiceScreen>
               _buildInlineWeightChips(),
               const SizedBox(height: 12),
               _buildInlineItemsTable(),
+              if (_isCompletion)
+                ReceiptPieceSizesPanel(
+                  lines: _receiptSizes,
+                  onSplit: _splitReceiptLine,
+                  onWagePerGram: (index, perGram) =>
+                      _setInlineItem(index, _inlineItems[index].copyWith(wagePerGram: perGram)),
+                ),
             ],
           ],
         ),

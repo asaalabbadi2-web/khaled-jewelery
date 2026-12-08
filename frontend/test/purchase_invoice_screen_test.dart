@@ -888,6 +888,56 @@ void main() {
       expect((line['weight'], line['category_id'], line['wage_per_gram']), (12.5, 40, 18.0));
     });
 
+    // The owner, 8 Dec 2026: «سبايك مختلف اوزانها واجورها» -- «مبلغ ثابت لكل سبيكة حسب حجمها». A receipt line
+    // coded into bars of several sizes is offered its split; a line of one size takes the wage of one piece.
+    Map<String, dynamic> bars(List<(int, double, int)> lines) => {
+      ...receipt(),
+      'items': [
+        for (final (id, weight, count) in lines)
+          {'id': id, 'name': 'سبايك ذهب عيار 24', 'karat': 24, 'weight': weight, 'quantity': count,
+           'supplier_weight': weight, 'category_id': 62, 'category': 'سبايك ذهب عيار 24', 'entry_type': 'category'},
+      ],
+    };
+    Map<String, dynamic> coded(Map<int, List<double>> lines) => {
+      for (final MapEntry(:key, :value) in lines.entries)
+        '$key': {'rest': 0.0, 'pieces': [for (final (i, w) in value.indexed) {'id': key * 100 + i, 'weight': w}]},
+    };
+
+    testWidgets('bars of several sizes on one line: its split offered, then each size its piece\'s wage', (tester) async {
+      final api = FakePurchaseApi()
+        ..codedLines = coded({501: [5.0, 5.0, 5.0, 2.5, 2.5]})
+        ..receiptAfterSplit = bars([(501, 15.0, 3), (502, 5.0, 2)])
+        ..codedLinesAfterSplit = coded({501: [5.0, 5.0, 5.0], 502: [2.5, 2.5]});
+      await open(tester, api: api, completing: bars([(501, 20.0, 5)]));
+      expect(find.textContaining('5 × 3، 2.5 × 2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('piece-wage-501')), findsNothing, reason: 'sizes mixed: no one piece\'s wage');
+      await tester.ensureVisible(find.byKey(const Key('receipt-split-501')));
+      await tester.tap(find.byKey(const Key('receipt-split-501')));
+      await tester.pumpAndSettle();
+      expect(api.splits, [501]);
+      for (final (id, wage) in [(501, '40'), (502, '30')]) {
+        final field = find.descendant(of: find.byKey(ValueKey('piece-wage-$id')), matching: find.byType(TextField));
+        await tester.ensureVisible(field);
+        await tester.enterText(field, wage);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+      }
+      await awaitPreview(tester);
+      await pressCtrlS(tester);
+      await tester.tap(find.text('حفظ الفاتورة').last);
+      await settle(tester);
+      final lines = api.completed.single.$2['items'] as List;
+      expect([for (final l in lines) (l['weight'], l['wage_per_gram'])], [(15.0, 8.0), (5.0, 12.0)],
+          reason: '40 a 5 g bar, 30 a 2.5 g bar: the wage a gram of each line');
+    });
+
+    testWidgets('pieces each of its own weight -- bangles -- are offered no split', (tester) async {
+      final api = FakePurchaseApi()..codedLines = coded({501: [5.12, 4.87, 6.2]});
+      await open(tester, api: api, completing: bars([(501, 16.19, 3)]));
+      expect(find.byKey(const Key('receipt-split-501')), findsNothing);
+      expect(find.byKey(const ValueKey('piece-wage-501')), findsNothing);
+    });
+
     testWidgets('bullion: the line\'s wage written whole is divided by its weight', (tester) async {
       // The wage is per gram, always (the owner, 9 Nov 2026): 12.5 g of bars,
       // 250 riyals for the line -- 20 a gram.

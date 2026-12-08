@@ -6034,6 +6034,11 @@ class ApiService {
   Future<Map<String, dynamic>> endStockCoding(int codingId) =>
       _postJson('/stock-codings/$codingId/end', const {}, fallback: 'تعذّر إنهاء الدفعة');
 
+  /// A receipt line coded whole, split into one line per weight of its pieces before its invoice is
+  /// completed (8 Dec 2026): `{lines: [{id, weight, quantity, line}]}`.
+  Future<Map<String, dynamic>> splitReceiptLine(int lineId) =>
+      _postJson('/receipt-lines/$lineId/split-by-weight', const {}, fallback: 'تعذّر تقسيم السطر');
+
   /// A piece under a line (line_id) or a batch (coding_id): weight,
   /// stones_weight, request_key -- the same key, the same piece.
   /// `{piece: {...}, line: {...}}`.
