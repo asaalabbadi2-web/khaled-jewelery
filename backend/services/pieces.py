@@ -466,13 +466,24 @@ def _wage_to_the_piece(piece: Item, source, batch: bool, karat: int, category: C
 def piece_held(item_id: int) -> float:
     """A piece's grams in the stock: its allocations on posted, standing lines
     -- its receipt put it in, a sale takes it out (ADR-045)."""
+    return pieces_held([item_id])[int(item_id)]
+
+
+def pieces_held(item_ids) -> dict:
+    """{piece id: its grams in the stock} -- piece_held's reading, a list's in
+    one query (the station's batch of 871, the owner, 8 Dec 2026)."""
     from accounting.balances import counted_line_filters
-    grams = (db.session.query(func.coalesce(func.sum(StockLineAllocation.grams), 0.0))
-             .join(JournalEntryLine, JournalEntryLine.id == StockLineAllocation.journal_entry_line_id)
-             .join(JournalEntry, JournalEntry.id == JournalEntryLine.journal_entry_id)
-             .filter(StockLineAllocation.item_id == int(item_id), *counted_line_filters())
-             .scalar())
-    return round(float(grams or 0.0), 3)
+    ids = [int(i) for i in item_ids]
+    held = {i: 0.0 for i in ids}
+    if not ids:
+        return held
+    rows = (db.session.query(StockLineAllocation.item_id, func.coalesce(func.sum(StockLineAllocation.grams), 0.0))
+            .join(JournalEntryLine, JournalEntryLine.id == StockLineAllocation.journal_entry_line_id)
+            .join(JournalEntry, JournalEntry.id == JournalEntryLine.journal_entry_id)
+            .filter(StockLineAllocation.item_id.in_(ids), *counted_line_filters())
+            .group_by(StockLineAllocation.item_id).all())
+    held.update({int(i): round(float(grams or 0.0), 3) for i, grams in rows})
+    return held
 
 
 def refuse_piece_sales(invoice_type, items) -> None:
@@ -818,13 +829,34 @@ def piece_view(piece: Item) -> dict:
     """A piece as a screen shows it -- «تحقّق من بطاقة», the station, the list: its facts, its model with
     the model's photo (a piece has none of its own, ADR-093 §7; the owner, 1 Dec 2026: «تظهر مواصفات
     القطعه وصورتها»), its category and its description."""
+    return piece_views([piece])[0]
+
+
+def piece_views(pieces) -> list[dict]:
+    """Each piece's view, the list read as a list: its source's wages once, its chips, labels and grams
+    in a query each -- a batch of 871 read its whole batch again for each piece's wage, 8 seconds to open
+    (the owner, 8 Dec 2026: «الاستجابة متأخرة جدا»)."""
     from models import PieceModel, SizeSystemSize
-    wage = piece_wage(piece)
-    tag = active_tag(piece)
-    model = db.session.get(PieceModel, piece.model_id) if getattr(piece, 'model_id', None) else None
-    size = db.session.get(SizeSystemSize, piece.size_id) if getattr(piece, 'size_id', None) else None
-    category = db.session.get(Category, piece.category_id) if piece.category_id else None
-    return {'uncoded_at': piece.uncoded_at.isoformat() if getattr(piece, 'uncoded_at', None) else None,
+    pieces = list(pieces)
+    if not pieces:
+        return []
+    ids = [p.id for p in pieces]
+    tags, labels, held = active_tags(ids), label_states(ids), pieces_held(ids)
+    wages_of: dict = {}
+    views = []
+    for piece in pieces:
+        source = piece_source(piece)
+        key = (type(source).__name__, getattr(source, 'id', None))
+        if key not in wages_of:
+            wages_of[key] = line_wages(source) if source is not None else None
+        wages = wages_of[key]
+        wage = None if wages is None else wages['pieces'].get(piece.id)
+        tag = tags.get(piece.id)
+        model = db.session.get(PieceModel, piece.model_id) if getattr(piece, 'model_id', None) else None
+        size = db.session.get(SizeSystemSize, piece.size_id) if getattr(piece, 'size_id', None) else None
+        category = db.session.get(Category, piece.category_id) if piece.category_id else None
+        views.append({
+            'uncoded_at': piece.uncoded_at.isoformat() if getattr(piece, 'uncoded_at', None) else None,
             'uncoded_by': getattr(piece, 'uncoded_by', None), 'uncode_reason': getattr(piece, 'uncode_reason', None),
             'id': piece.id, 'item_code': piece.item_code, 'barcode': piece.barcode, 'name': piece.name,
             'model': {'id': model.id, 'name': model.name, 'photo_id': model.photo_id,
@@ -837,19 +869,37 @@ def piece_view(piece: Item) -> dict:
             'weight_source': getattr(piece, 'weight_source', None),
             'line_id': piece.receipt_item_id,
             'coding_id': piece.coding_id, 'split_part_id': piece.split_part_id,
-            'wage': wage, 'wage_known': wage is not None, 'in_stock': piece_held(piece.id) > GRAM,
+            'wage': wage, 'wage_known': wage is not None, 'in_stock': held[piece.id] > GRAM,
             'created_at': piece.created_at.isoformat() if piece.created_at else None,
             'created_by': piece.created_by, 'tag': tag.value if tag is not None else None,
-            'label': label_state(piece)}
+            'label': labels[piece.id]})
+    return views
 
 
 def label_state(piece: Item):
     """Its label as the station shows it (ADR-097): its last print job and
     that job's last attempt -- None when none was asked."""
-    job = PrintJob.query.filter_by(item_id=piece.id).order_by(PrintJob.id.desc()).first()
+    return label_states([piece.id])[piece.id]
+
+
+def label_states(item_ids) -> dict:
+    """{piece id: its label's state} -- label_state's reading, a list's in two queries."""
+    ids = [int(i) for i in item_ids]
+    jobs: dict = {}
+    if ids:
+        for job in PrintJob.query.filter(PrintJob.item_id.in_(ids)).order_by(PrintJob.id.desc()):
+            jobs.setdefault(job.item_id, job)
+    attempts: dict = {}
+    if jobs:
+        for attempt in (PrintAttempt.query.filter(PrintAttempt.job_id.in_([j.id for j in jobs.values()]))
+                        .order_by(PrintAttempt.id.desc())):
+            attempts.setdefault(attempt.job_id, attempt)
+    return {i: _label_of(jobs.get(i), attempts.get(jobs[i].id) if i in jobs else None) for i in ids}
+
+
+def _label_of(job, attempt):
     if job is None:
         return None
-    attempt = PrintAttempt.query.filter_by(job_id=job.id).order_by(PrintAttempt.id.desc()).first()
     return {'job_id': job.id, 'kind': job.kind, 'status': job.status,
             'attempt_id': attempt.id if attempt else None, 'generation': attempt.generation if attempt else None,
             'printed': attempt.printed if attempt else None, 'written': attempt.written if attempt else None,
@@ -868,7 +918,7 @@ def coded_lines(invoice_id: int) -> dict:
         if not pieces:
             continue
         out[line.id] = {'rest': max(line_rest(line), 0.0),
-                        'pieces': [v for v in (piece_view(p) for p in pieces) if v['in_stock']]}
+                        'pieces': [v for v in piece_views(pieces) if v['in_stock']]}
     return out
 
 
@@ -1325,7 +1375,17 @@ def _valid_epc96(value: str) -> bool:
 
 
 def active_tag(piece: Item):
-    return PieceTag.query.filter_by(item_id=piece.id, stopped_at=None).first()
+    return active_tags([piece.id]).get(piece.id)
+
+
+def active_tags(item_ids) -> dict:
+    """{piece id: its active tag} -- one a piece (law 6), a list's in one query."""
+    ids = [int(i) for i in item_ids]
+    tags: dict = {}
+    if ids:
+        for tag in PieceTag.query.filter(PieceTag.item_id.in_(ids), PieceTag.stopped_at.is_(None)).order_by(PieceTag.id):
+            tags.setdefault(tag.item_id, tag)
+    return tags
 
 
 def piece_by_tag(value: str):

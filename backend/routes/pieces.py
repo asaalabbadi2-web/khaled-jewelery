@@ -70,7 +70,7 @@ from sqlalchemy.exc import IntegrityError
 from auth_decorators import require_permission
 from models import Category, InvoiceItem, Item, SafeBox, StockCoding, db
 from services.pieces import (PieceRefused, coded_lines, coding_view, free_grams, line_pieces, line_view, open_coding,
-                             pending_lines, piece_source, piece_view, register_piece, reserved_grams)
+                             pending_lines, piece_source, piece_view, piece_views, register_piece, reserved_grams)
 
 pieces_bp = Blueprint('pieces', __name__)
 
@@ -103,7 +103,7 @@ def station_line(line_id: int):
     line = db.session.get(InvoiceItem, line_id)
     if line is None:
         return jsonify({'error': 'not_found', 'message': 'سطر الاستلام غير موجود'}), 404
-    return jsonify({'line': line_view(line), 'pieces': [piece_view(p) for p in line_pieces(line)]}), 200
+    return jsonify({'line': line_view(line), 'pieces': piece_views(line_pieces(line))}), 200
 
 
 @pieces_bp.route('/pieces/invoices/<int:invoice_id>/coded-lines', methods=['GET'])
@@ -120,7 +120,7 @@ def station_coding(coding_id: int):
     batch = db.session.get(StockCoding, coding_id)
     if batch is None:
         return jsonify({'error': 'not_found', 'message': 'دفعة الترميز غير موجودة'}), 404
-    return jsonify({'line': coding_view(batch), 'pieces': [piece_view(p) for p in line_pieces(batch)]}), 200
+    return jsonify({'line': coding_view(batch), 'pieces': piece_views(line_pieces(batch))}), 200
 
 
 def _view(source):
