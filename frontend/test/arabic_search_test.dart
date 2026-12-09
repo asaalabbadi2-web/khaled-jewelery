@@ -17,4 +17,12 @@ void main() {
       expect(normalizeForSearch(input), key, reason: input);
     }
   });
+
+  test('a query is found in any of its texts, its letters read as one', () {
+    expect(searchMatches('بنجره', ['بنجرة الشمس']), isTrue);
+    expect(searchMatches('اساور', [null, 'أساور ذهب']), isTrue);
+    expect(searchMatches('١٢', ['KJ-0012']), isTrue);
+    expect(searchMatches('قمر', ['بنجرة الشمس', null]), isFalse);
+    expect(searchMatches('  ', ['x']), isTrue, reason: 'an empty query finds everything');
+  });
 }

@@ -31,6 +31,7 @@ import '../safe_boxes_screen.dart';
 import 'analytics_dashboard_screen.dart';
 import 'admin_dashboard_screen.dart';
 import 'weight_position_screen.dart';
+import '../../utils/arabic_search.dart';
 
 /// The screen a report's route opens (ADR-057 ق٠) -- one place for the
 /// reports centre and the home screen's search. Null for a route not built.
@@ -150,12 +151,12 @@ class _ReportsMainScreenState extends State<ReportsMainScreen> {
   ) {
     if (query.isEmpty) return true;
     final isArabic = widget.isArabic;
-    return [
+    return searchMatches(query, [
       report.localizedTitle(isArabic),
       report.localizedDescription(isArabic),
       category.localizedName(isArabic),
       ...report.keywords,
-    ].any((text) => text.toLowerCase().contains(query));
+    ]);
   }
 
   Iterable<ReportCategory> get _filteredCategories sync* {

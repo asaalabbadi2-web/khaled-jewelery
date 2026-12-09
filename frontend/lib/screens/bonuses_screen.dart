@@ -16,6 +16,7 @@ import '../widgets/tiered_rule_editor.dart' show tierMeasures;
 import 'bonus_management_screen.dart';
 import 'calculate_bonuses_screen.dart';
 import '../widgets/bonus_owed_from_books_card.dart';
+import '../utils/arabic_search.dart';
 
 class BonusesScreen extends StatefulWidget {
   final ApiService api;
@@ -118,9 +119,8 @@ class _BonusesScreenState extends State<BonusesScreen>
     if (_maxAmount != null) list = list.where((b) => b.amount <= _maxAmount!);
 
     if (_searchQuery.isNotEmpty) {
-      final q = _searchQuery.toLowerCase();
       list = list.where((b) {
-        return [
+        return searchMatches(_searchQuery, [
           b.employee?.fullName,
           b.employee?.employeeCode,
           b.employee?.department,
@@ -128,7 +128,7 @@ class _BonusesScreenState extends State<BonusesScreen>
           b.bonusRule?.name,
           b.bonusType,
           b.notes,
-        ].any((f) => f != null && f.toLowerCase().contains(q));
+        ]);
       });
     }
 

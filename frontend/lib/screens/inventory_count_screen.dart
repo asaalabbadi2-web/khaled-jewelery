@@ -14,6 +14,7 @@ import '../utils/currency_utils.dart' show formatGrams;
 import '../utils/two_places.dart';
 import '../theme/app_semantic_colors.dart';
 import '../widgets/app_feedback.dart';
+import '../utils/arabic_search.dart';
 
 /// The theme's colours (ADR-038): the scheme and the semantic tones.
 ColorScheme _cs(BuildContext context) => Theme.of(context).colorScheme;
@@ -3116,19 +3117,12 @@ class _AddItemSheetState extends State<_AddItemSheet> {
   }
 
   void _onSearchChanged() {
-    final q = _searchCtrl.text.trim().toLowerCase();
+    final q = _searchCtrl.text;
     setState(() {
-      _filtered = q.isEmpty
-          ? _allCategories
-          : _allCategories
-              .where((c) =>
-                  (c['name'] as String? ?? '').toLowerCase().contains(q))
-              .toList();
+      _filtered = _allCategories.where((c) => searchMatches(q, [c['name']])).toList();
       // Clear selection if it no longer matches
-      if (_selectedCategory != null) {
-        final name =
-            (_selectedCategory!['name'] as String? ?? '').toLowerCase();
-        if (!name.contains(q)) _selectedCategory = null;
+      if (_selectedCategory != null && !searchMatches(q, [_selectedCategory!['name']])) {
+        _selectedCategory = null;
       }
     });
   }

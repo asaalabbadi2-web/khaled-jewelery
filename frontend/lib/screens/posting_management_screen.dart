@@ -13,6 +13,7 @@ import '../widgets/app_feedback.dart';
 import '../widgets/confirm_financial_action.dart';
 import '../widgets/app_bar_tab_bar.dart';
 import '../utils/invoice_type_label.dart';
+import '../utils/arabic_search.dart';
 
 /// شاشة إدارة الترحيل (Posting Management)
 /// تسمح بترحيل الفواتير والقيود، ومراجعتها قبل التأثير على الحسابات
@@ -1004,14 +1005,7 @@ class _PostingManagementScreenState extends State<PostingManagementScreen>
     // Apply search filter
     if (_searchQuery.isNotEmpty) {
       filtered = filtered.where((invoice) {
-        final id = invoice['id'].toString();
-        final type = (invoice['invoice_type'] ?? '').toString().toLowerCase();
-        final total = invoice['total'].toString();
-        final query = _searchQuery.toLowerCase();
-
-        return id.contains(query) ||
-            type.contains(query) ||
-            total.contains(query);
+        return searchMatches(_searchQuery, [invoice['id'], invoice['invoice_type'], invoice['total']]);
       }).toList();
     }
 
@@ -1054,16 +1048,8 @@ class _PostingManagementScreenState extends State<PostingManagementScreen>
     // Apply search filter
     if (_searchQuery.isNotEmpty) {
       filtered = filtered.where((entry) {
-        final id = entry['id'].toString();
-        final number = (entry['entry_number'] ?? '').toString().toLowerCase();
-        final desc = (entry['description'] ?? '').toString().toLowerCase();
-        final type = (entry['entry_type'] ?? '').toString().toLowerCase();
-        final query = _searchQuery.toLowerCase();
-
-        return id.contains(query) ||
-            number.contains(query) ||
-            desc.contains(query) ||
-            type.contains(query);
+        return searchMatches(
+            _searchQuery, [entry['id'], entry['entry_number'], entry['description'], entry['entry_type']]);
       }).toList();
     }
 

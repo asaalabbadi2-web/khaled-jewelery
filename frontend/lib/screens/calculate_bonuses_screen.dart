@@ -7,6 +7,7 @@ import '../models/employee_model.dart';
 import '../theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../providers/settings_provider.dart';
+import '../utils/arabic_search.dart';
 
 class CalculateBonusesScreen extends StatefulWidget {
   final ApiService api;
@@ -531,9 +532,10 @@ class _WinnersBonusContentState extends State<_WinnersBonusContent> {
         final score = (row['score'] as num?)?.toDouble() ?? 0.0;
         EmployeeModel? matched;
         try {
-          final nl = name.toLowerCase();
+          // the leaderboard's name and the employee's, their letters read as one
+          final nl = normalizeForSearch(name);
           matched = _employees.firstWhere(
-            (e) => e.name.toLowerCase().contains(nl) || nl.contains(e.name.toLowerCase()),
+            (e) => normalizeForSearch(e.name).contains(nl) || nl.contains(normalizeForSearch(e.name)),
           );
         } catch (_) {}
         entries.add(_WinnerEntry(

@@ -12,6 +12,7 @@ import '../widgets/app_state_views.dart';
 import '../widgets/party_table.dart';
 import 'account_statement_screen.dart';
 import 'add_customer_screen.dart';
+import '../utils/arabic_search.dart';
 
 /// The customers (the owner, 17 Nov 2026: «طريقة عرض قائمة الموردين والعملاء
 /// في الشاشات العريضة تحتاج تطوير»): a table on a wide screen, as the
@@ -91,11 +92,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   /// The customers the search and the filters leave, as the header sorts them.
   List<Map<String, dynamic>> get _visible {
-    final query = _searchController.text.trim().toLowerCase();
-    bool matches(Map c) =>
-        query.isEmpty ||
-        [c['name'], c['phone'], c['customer_code']]
-            .any((v) => '${v ?? ''}'.toLowerCase().contains(query));
+    final query = _searchController.text;
+    bool matches(Map c) => searchMatches(query, [c['name'], c['phone'], c['customer_code']]);
     int by(Map a, Map b) => switch (_sort) {
       PartyTableSort.cash => _cash(a).compareTo(_cash(b)),
       PartyTableSort.gold => (_gold(a) ?? 0).compareTo(_gold(b) ?? 0),

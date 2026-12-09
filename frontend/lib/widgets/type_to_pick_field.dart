@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../utils/arabic_search.dart';
 
 /// A field found by typing in it (the owner, 20 Oct 2026: «أليس من الأسهل
 /// والأسرع الكتابة والبحث في الحقل نفسه مع إتاحة إظهار القائمة؟»).
@@ -115,14 +116,12 @@ class _TypeToPickFieldState extends State<TypeToPickField> {
   /// Everything, until something other than the choice is typed. Shown
   /// only while the field has the focus.
   Iterable<Map<String, dynamic>> _matches(TextEditingValue value) {
-    final q = value.text.trim().toLowerCase();
-    if (q.isEmpty || value.text == _selectedLabel) {
+    if (value.text.trim().isEmpty || value.text == _selectedLabel) {
       return widget.items.take(widget.maxOptions);
     }
     final search = widget.searchTextOf ?? widget.labelOf;
-    return widget.items
-        .where((item) => search(item).toLowerCase().contains(q))
-        .take(widget.maxOptions);
+    // its letters read as one (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»)
+    return widget.items.where((item) => searchMatches(value.text, [search(item)])).take(widget.maxOptions);
   }
 
   /// Taken, the field keeps the focus: Tab moves on. Moving it for them

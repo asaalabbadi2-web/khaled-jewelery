@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../utils/display_date.dart';
+import '../utils/arabic_search.dart';
 
 /// The weight in the voucher's own karat for an amount shown in main-karat
 /// grams. Sending the main-karat figure as the karat's weight under-attributed
@@ -124,7 +125,7 @@ class _InvoiceAttributionSheetState extends State<InvoiceAttributionSheet> {
     if (q.isEmpty) return rows;
     return rows.where((c) {
       final date = c.date != null ? displayDate(c.date!) : '';
-      return c.label.contains(q) || date.contains(q) || '${c.invoiceId}'.contains(q);
+      return searchMatches(q, [c.label, date, c.invoiceId]);
     }).toList();
   }
 

@@ -998,6 +998,18 @@ void main() {
       expect(find.byIcon(Icons.lock), findsWidgets);
     });
 
+    // the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»
+    testWidgets('a category found however its letters are typed', (tester) async {
+      final api = FakeSalesApi(categories: const [
+        {'id': 1, 'name': 'أساور', 'karat': 21, 'default_wage': 15},
+        {'id': 2, 'name': 'سلسلة'},
+      ]);
+      await open(tester, api: api);
+      await pick(tester, 'اساور', 'أساور');
+      await pick(tester, 'سلسله', 'سلسلة');
+      expect(tester.widget<TextField>(find.byKey(const Key('sales-entry-category'))).controller!.text, 'سلسلة');
+    });
+
     testWidgets('before the pools\' day a line takes the category\'s wage, as it did', (tester) async {
       final api = FakeSalesApi(categories: categories)..poolCosts = {1: 20.0};
       await open(tester, api: api);

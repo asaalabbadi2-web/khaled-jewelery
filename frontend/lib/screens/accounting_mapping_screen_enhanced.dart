@@ -5,6 +5,7 @@ import '../api_service.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_semantic_colors.dart';
 import '../widgets/account_picker_sheet.dart';
+import '../utils/arabic_search.dart';
 
 /// «الربط المحاسبي» (MAPPING-UI-1): يرسم ما يقوله الخادم في `/accounting-roles`
 /// -- كل دور يطلبه الكود باسمه وغرضه ونوعه، ولكل عملية حسابها، صريحًا أو
@@ -129,9 +130,8 @@ class _AccountingMappingScreenEnhancedState
       case _Filter.all:
         break;
     }
-    final q = _search.text.trim();
-    if (q.isEmpty) return true;
-    final haystack = [
+    final q = _search.text;
+    return searchMatches(q, [
       role['label'],
       role['purpose'],
       role['key'],
@@ -139,8 +139,7 @@ class _AccountingMappingScreenEnhancedState
         _account(op)?['number'],
         _account(op)?['name'],
       ],
-    ].whereType<Object>().join(' ');
-    return haystack.contains(q);
+    ]);
   }
 
   // ── التغيير ──────────────────────────────────────────────────────────────

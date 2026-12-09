@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_semantic_colors.dart';
+import '../utils/arabic_search.dart';
 
 /// The invoices a supplier payment is for (VOUCHER-ATTR-1, the owner 9 Oct
 /// 2026): the supplier's open invoices, oldest first, each with what it still
@@ -130,11 +131,8 @@ class _SupplierInvoicePickerState extends State<SupplierInvoicePicker> {
       _num(plan!['gold_on_account_main_karat']) <= 0.0004;
 
   List<Map<String, dynamic>> get _shown {
-    final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return _ordered;
-    return _ordered
-        .where((r) => '${r['invoice_number'] ?? r['invoice_id']}'.toLowerCase().contains(q))
-        .toList();
+    if (_query.trim().isEmpty) return _ordered;
+    return _ordered.where((r) => searchMatches(_query, [r['invoice_number'] ?? r['invoice_id']])).toList();
   }
 
   @override

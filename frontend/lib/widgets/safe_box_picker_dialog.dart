@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/safe_box_model.dart';
+import '../utils/arabic_search.dart';
 
 class SafeBoxPickerDialog extends StatefulWidget {
   final List<SafeBoxModel> safeBoxes;
@@ -45,12 +46,7 @@ class _SafeBoxPickerDialogState extends State<SafeBoxPickerDialog> {
 
     final q = _query.trim().toLowerCase();
     if (q.isNotEmpty) {
-      items = items.where((sb) {
-        final name = sb.name.toLowerCase();
-        final bank = (sb.bankName ?? '').toLowerCase();
-        final iban = (sb.iban ?? '').toLowerCase();
-        return name.contains(q) || bank.contains(q) || iban.contains(q);
-      });
+      items = items.where((sb) => searchMatches(q, [sb.name, sb.bankName, sb.iban]));
     }
 
     final list = items.toList();

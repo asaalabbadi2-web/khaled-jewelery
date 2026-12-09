@@ -15,6 +15,7 @@ import '../utils/currency_utils.dart' as cu;
 import '../theme/app_semantic_colors.dart';
 import 'piece_models_screen.dart';
 import 'categories_screen.dart';
+import '../utils/arabic_search.dart';
 
 /// The theme's colours (ADR-038): the scheme and the semantic tones.
 ColorScheme _cs(BuildContext context) => Theme.of(context).colorScheme;
@@ -133,16 +134,7 @@ class _ItemsScreenEnhancedState extends State<ItemsScreenEnhanced> {
     setState(() {
       filteredItems = items.where((item) {
         // Search filter
-        final matchesSearch =
-            searchTerm.isEmpty ||
-            (item['name']?.toString().toLowerCase().contains(searchTerm) ??
-                false) ||
-            (item['barcode']?.toString().toLowerCase().contains(searchTerm) ??
-                false) ||
-            (item['description']?.toString().toLowerCase().contains(
-                  searchTerm,
-                ) ??
-                false);
+        final matchesSearch = searchMatches(searchTerm, [item['name'], item['barcode'], item['description']]);
 
         // Karat filter
         final matchesKarat =

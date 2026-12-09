@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'inline_number_cell.dart';
+import '../utils/arabic_search.dart';
 
 /// One category line of a sale, as the entry row hands it back.
 class SalesCategoryEntry {
@@ -172,11 +173,9 @@ class _SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
       textEditingController: _categoryText ??= TextEditingController(),
       displayStringForOption: (c) => '${c['name'] ?? ''}',
       optionsBuilder: (value) {
-        final q = value.text.trim().toLowerCase();
-        if (q.isEmpty) return widget.categories.take(8);
-        return widget.categories
-            .where((c) => '${c['name'] ?? ''}'.toLowerCase().contains(q))
-            .take(8);
+        if (value.text.trim().isEmpty) return widget.categories.take(8);
+        // its letters read as one (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»)
+        return widget.categories.where((c) => searchMatches(value.text, [c['name']])).take(8);
       },
       onSelected: _choose,
       fieldViewBuilder: (context, controller, focus, onSubmit) => TextField(
@@ -190,10 +189,8 @@ class _SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
         },
         onSubmitted: (_) {
           // Enter on a typed name takes the first match.
-          final q = controller.text.trim().toLowerCase();
-          final first = widget.categories.where(
-            (c) => '${c['name'] ?? ''}'.toLowerCase().contains(q),
-          );
+          final q = controller.text.trim();
+          final first = widget.categories.where((c) => searchMatches(q, [c['name']]));
           if (_category == null && q.isNotEmpty && first.isNotEmpty) {
             controller.text = '${first.first['name']}';
             _choose(first.first);

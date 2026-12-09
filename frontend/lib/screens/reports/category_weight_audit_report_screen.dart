@@ -9,6 +9,7 @@ import '../../widgets/app_bar_tab_bar.dart';
 import '../../utils/invoice_type_label.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../widgets/record_card.dart';
+import '../../utils/arabic_search.dart';
 
 /// The theme's colours (ADR-038): the scheme and the semantic tones.
 ColorScheme _cs(BuildContext context) => Theme.of(context).colorScheme;
@@ -206,14 +207,11 @@ class _CategoryWeightAuditReportScreenState
   String _asString(dynamic v) => (v == null) ? '' : v.toString();
 
   List<Map<String, dynamic>> _filteredBalances() {
-    final q = _balancesSearchController.text.trim().toLowerCase();
-    if (q.isEmpty) return _balances;
-
-    return _balances.where((row) {
-      final safeName = _asString(row['safe_box_name']).toLowerCase();
-      final categoryName = _asString(row['category_name']).toLowerCase();
-      return safeName.contains(q) || categoryName.contains(q);
-    }).toList(growable: false);
+    final q = _balancesSearchController.text;
+    if (q.trim().isEmpty) return _balances;
+    return _balances
+        .where((row) => searchMatches(q, [row['safe_box_name'], row['category_name']]))
+        .toList(growable: false);
   }
 
   Widget _buildFiltersCard() {

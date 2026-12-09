@@ -48,6 +48,7 @@ import '../utils/piece_number.dart';
 import '../services/reader_broadcast.dart';
 import '../utils/scan_feedback.dart';
 import '../widgets/app_shortcuts.dart';
+import '../utils/arabic_search.dart';
 
 /// شاشة فاتورة البيع - النسخة الهجينة المحسّنة
 /// تجمع بين Smart Input (Progressive) و DataTable (Professional)
@@ -1507,13 +1508,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
   /// The pieces whose name holds [input]. Each piece is unique: when several
   /// share it, the seller chooses -- the first was added unseen.
   List<Map<String, dynamic>> _findItemsByName(String input) {
-    final part = input.toLowerCase();
-    return _availableItems
-        .where(
-          (item) =>
-              item['name']?.toString().toLowerCase().contains(part) ?? false,
-        )
-        .toList();
+    return _availableItems.where((item) => searchMatches(input, [item['name']])).toList();
   }
 
   /// What was entered -- typed and submitted, or scanned -- with the system's

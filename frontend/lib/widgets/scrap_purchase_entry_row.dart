@@ -5,6 +5,7 @@ import '../services/scale/scale_link.dart';
 import '../services/scale/scale_service.dart';
 import 'inline_number_cell.dart';
 import 'scale_strip.dart';
+import '../utils/arabic_search.dart';
 
 /// One line of a scrap purchase, as the entry row hands it back.
 class ScrapPurchaseEntry {
@@ -228,11 +229,9 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
       textEditingController: _categoryText,
       displayStringForOption: (c) => '${c['name'] ?? ''}',
       optionsBuilder: (value) {
-        final q = value.text.trim().toLowerCase();
-        if (q.isEmpty) return widget.categories.take(8);
-        return widget.categories
-            .where((c) => '${c['name'] ?? ''}'.toLowerCase().contains(q))
-            .take(8);
+        if (value.text.trim().isEmpty) return widget.categories.take(8);
+        // its letters read as one (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»)
+        return widget.categories.where((c) => searchMatches(value.text, [c['name']])).take(8);
       },
       onSelected: _choose,
       fieldViewBuilder: (context, controller, focus, onSubmit) => TextField(
@@ -249,10 +248,8 @@ class _ScrapPurchaseEntryRowState extends State<ScrapPurchaseEntryRow> {
         },
         onSubmitted: (_) {
           // Enter on a typed name takes the first match.
-          final q = controller.text.trim().toLowerCase();
-          final matches = widget.categories.where(
-            (c) => '${c['name'] ?? ''}'.toLowerCase().contains(q),
-          );
+          final q = controller.text.trim();
+          final matches = widget.categories.where((c) => searchMatches(q, [c['name']]));
           if (_category == null && q.isNotEmpty && matches.isNotEmpty) {
             controller.text = '${matches.first['name']}';
             _choose(matches.first);

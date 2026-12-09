@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/settings_provider.dart';
 import '../utils/party_balance.dart';
+import '../utils/arabic_search.dart';
 
 /// A customer or supplier picked by name, code or phone (the voucher screen
 /// review, 20 Oct 2026): the search takes the typing at once; each party
@@ -72,16 +73,7 @@ class _PartyPickerDialogState extends State<PartyPickerDialog> {
 
     if (q.isNotEmpty) {
       items = items.where((m) {
-        final name = _asString(m['name']).toLowerCase();
-        final phone = _phoneOf(m).toLowerCase();
-        final mobile = _mobileOf(m).toLowerCase();
-        final idNo = _asString(m['identity_number']).toLowerCase();
-        final code = _codeOf(m).toLowerCase();
-        return name.contains(q) ||
-            phone.contains(q) ||
-            mobile.contains(q) ||
-            idNo.contains(q) ||
-            code.contains(q);
+        return searchMatches(q, [m['name'], _phoneOf(m), _mobileOf(m), m['identity_number'], _codeOf(m)]);
       });
     }
 

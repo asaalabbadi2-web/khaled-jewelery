@@ -16,3 +16,16 @@ String normalizeForSearch(String? input) {
       .replaceAll('ئ', 'ي');
   return s.trim();
 }
+
+/// Whether [query] is found in any of [texts], each read as a search reads it -- the one comparison
+/// every search box makes (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»): «بنجره» finds
+/// «بنجرة»; an empty query finds everything. test/search_reads_letters_as_one_test.dart keeps every
+/// search on it.
+bool searchMatches(String query, Iterable<Object?> texts) {
+  final q = normalizeForSearch(query);
+  if (q.isEmpty) return true;
+  for (final t in texts) {
+    if (t != null && normalizeForSearch('$t').contains(q)) return true;
+  }
+  return false;
+}

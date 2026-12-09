@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/arabic_search.dart';
 
 typedef AccountPredicate = bool Function(Map<String, dynamic> account);
 
@@ -155,7 +156,8 @@ Future<Map<String, dynamic>?> showAccountPickerBottomSheet({
       }
 
       List<Map<String, dynamic>> applyFilters(String q) {
-        final query = q.trim().toLowerCase();
+        // its letters and digits read as one (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»)
+        final query = normalizeForSearch(q);
         final result = <Map<String, dynamic>>[];
 
         bool txOk(Map<String, dynamic> a) {
@@ -194,9 +196,9 @@ Future<Map<String, dynamic>?> showAccountPickerBottomSheet({
 
         bool queryOk(Map<String, dynamic> a) {
           if (query.isEmpty) return true;
-          final numStr = accountNumberOf(a).toLowerCase();
-          final name = accountNameOf(a).toLowerCase();
-          final nameEn = accountNameEnOf(a).toLowerCase();
+          final numStr = normalizeForSearch(accountNumberOf(a));
+          final name = normalizeForSearch(accountNameOf(a));
+          final nameEn = normalizeForSearch(accountNameEnOf(a));
           if (numStr.contains(query) ||
               name.contains(query) ||
               nameEn.contains(query)) {

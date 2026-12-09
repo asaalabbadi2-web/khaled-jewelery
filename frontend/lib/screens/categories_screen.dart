@@ -9,6 +9,7 @@ import '../widgets/app_state_views.dart';
 import '../widgets/app_table.dart';
 import 'item_sections_screen.dart';
 import 'size_systems_screen.dart';
+import '../utils/arabic_search.dart';
 
 /// The categories, a screen of their own (the owner, 24 Nov 2026: «شاشة إدارة
 /// التصنيفات برأيك ألا تحتاج شاشة وليس ديالوج؟»). They were a list in a 500-px
@@ -110,7 +111,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     final q = _search.text.trim();
     return [
       for (final c in _all ?? const <Category>[])
-        if ((q.isEmpty || c.name.contains(q) || (c.description ?? '').contains(q)) &&
+        if (searchMatches(q, [c.name, c.description]) &&
             (_karat == null || int.tryParse(c.karat ?? '') == _karat) &&
             (_sectionFilter == null ||
                 (_sectionFilter == -1 ? c.sectionId == null : c.sectionId == _sectionFilter)) &&

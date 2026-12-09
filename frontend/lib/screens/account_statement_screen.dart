@@ -34,6 +34,7 @@ import '../widgets/app_table.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_shortcuts.dart';
 import '../theme/app_breakpoints.dart';
+import '../utils/arabic_search.dart';
 
 enum _StatementDisplayMode { table, cards }
 
@@ -371,12 +372,13 @@ class _AccountStatementScreenState extends State<AccountStatementScreen> {
 
     setState(() {
       final mainKarat = (_statement?.mainKarat ?? context.read<SettingsProvider>().mainKarat).toDouble();
-      final query = _searchController.text.trim().toLowerCase();
+      // its letters and digits read as one (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»)
+      final query = normalizeForSearch(_searchController.text);
       final bounds = _dateRange == null ? null : statementRangeBounds(_dateRange!);
 
       var filtered = _statement!.lines.where((line) {
         final date = line.date;
-        final description = line.description.toLowerCase();
+        final description = normalizeForSearch(line.description);
 
         final matchesDateRange = bounds == null
             ? true
@@ -518,10 +520,10 @@ class _AccountStatementScreenState extends State<AccountStatementScreen> {
   }) {
     final normalizedQuery = query.replaceAll(',', '.');
 
-    final ref = (line.referenceNumber ?? '').toLowerCase();
+    final ref = normalizeForSearch(line.referenceNumber);
     if (ref.isNotEmpty && ref.contains(query)) return true;
 
-    final entryNum = (line.entryNumber ?? '').toLowerCase();
+    final entryNum = normalizeForSearch(line.entryNumber);
     if (entryNum.isNotEmpty && entryNum.contains(query)) return true;
 
     if (line.journalEntryId != null &&
@@ -555,7 +557,7 @@ class _AccountStatementScreenState extends State<AccountStatementScreen> {
     };
 
     for (final c in candidates) {
-      if (c.toLowerCase().contains(normalizedQuery)) return true;
+      if (normalizeForSearch(c).contains(normalizedQuery)) return true;
     }
 
     return false;

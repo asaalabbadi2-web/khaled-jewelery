@@ -9,6 +9,7 @@ import '../utils/currency_utils.dart' show formatAmount;
 import '../widgets/app_state_views.dart';
 import 'model_stock_grid_screen.dart';
 import 'piece_model_form_screen.dart';
+import '../utils/arabic_search.dart';
 
 /// «الموديلات» (ADR-093 M1; the owner, 17 Nov 2026): the models the pieces
 /// share -- each with its photo, its supplier's code, its expected wage, the
@@ -75,13 +76,10 @@ class _PieceModelsScreenState extends State<PieceModelsScreen> {
       final categoryId = _categoryId;
       if (categoryId != null) {
         final board = await widget.api.getModelsBoard(categoryId);
-        // as the server searches: the name or the supplier's code, letters' case aside
-        final text = _search.text.trim().toLowerCase();
+        // as the server searches: the name or the supplier's code, its letters read as one
         final models = [
           for (final m in board['models'] as List)
-            if (text.isEmpty ||
-                '${(m as Map)['name']}'.toLowerCase().contains(text) ||
-                '${m['supplier_code'] ?? ''}'.toLowerCase().contains(text))
+            if (searchMatches(_search.text, [(m as Map)['name'], m['supplier_code']]))
               if (_stopped || m['is_active'] != false) Map<String, dynamic>.from(m),
         ];
         if (mounted) {

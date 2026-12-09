@@ -9,6 +9,7 @@ import 'app_feedback.dart';
 import 'payment_plans_editor.dart';
 import 'safe_box_picker_dialog.dart';
 import 'settlement_schedule_editor.dart';
+import '../utils/arabic_search.dart';
 
 /// A payment method added or edited (the owner, 24 Nov 2026: «شاشة وسائل
 /// الدفع وديالوجاتها تحتاج تطوير من حيث الشكل، الألوان والتباين ودعم الشاشات
@@ -852,13 +853,9 @@ class _AccountPickerDialogState extends State<_AccountPickerDialog> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final q = _query.trim().toLowerCase();
     final shown = [
       for (final a in widget.accounts)
-        if (q.isEmpty ||
-            '${a['name'] ?? ''}'.toLowerCase().contains(q) ||
-            '${a['account_number'] ?? ''}'.contains(q))
-          a,
+        if (searchMatches(_query, [a['name'], a['account_number']])) a,
     ];
     return AlertDialog(
       title: const Text('اختر حساب المصروف'),

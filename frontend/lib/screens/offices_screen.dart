@@ -11,6 +11,7 @@ import '../utils/bidi.dart';
 import '../utils/currency_utils.dart';
 import '../utils/party_balance.dart';
 import '../widgets/app_feedback.dart';
+import '../utils/arabic_search.dart';
 
 /// شاشة قائمة مكاتب التسكير (تسكير الذهب)
 class OfficesScreen extends StatefulWidget {
@@ -124,18 +125,8 @@ class _OfficesScreenState extends State<OfficesScreen> {
       _filteredOffices = _offices.where((office) {
         if (_searchQuery.isEmpty) return true;
 
-        final name = (office['name'] ?? '').toString().toLowerCase();
-        final code = (office['office_code'] ?? '').toString().toLowerCase();
-        final phone = (office['phone'] ?? '').toString().toLowerCase();
-        final contact = (office['contact_person'] ?? '')
-            .toString()
-            .toLowerCase();
-        final query = _searchQuery.toLowerCase();
-
-        return name.contains(query) ||
-            code.contains(query) ||
-            phone.contains(query) ||
-            contact.contains(query);
+        return searchMatches(_searchQuery,
+            [office['name'], office['office_code'], office['phone'], office['contact_person']]);
       }).toList();
     });
   }
