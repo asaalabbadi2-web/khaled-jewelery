@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, date, timedelta
 
+from services.arabic_text import search_key, search_like
 from flask import Blueprint, g, jsonify, request
 from auth_decorators import require_any_permission
 from services.approval_policy import actor, may_approve_own, refuse_unless_may_approve_voucher
@@ -252,51 +253,49 @@ def get_vouchers():
 
     if party:
         query = _ensure_party_joins(query)
-        party_term = f'%{party}%'
         query = query.filter(
             or_(
-                Customer.name.ilike(party_term),
-                Supplier.name.ilike(party_term),
-                Employee.name.ilike(party_term),
-                Voucher.party_name.ilike(party_term),
+                search_like(Customer.name, party),
+                search_like(Supplier.name, party),
+                search_like(Employee.name, party),
+                search_like(Voucher.party_name, party),
             )
         )
 
     search = _normalize_text(request.args.get('search'))
     if search:
-        search_term = f'%{search}%'
         numeric_search = None
         try:
-            numeric_search = float(search)
+            numeric_search = float(search_key(search))   # «١٢٠٠» is 1200
         except Exception:
             numeric_search = None
 
         if search_type == 'number':
-            query = query.filter(Voucher.voucher_number.ilike(search_term))
+            query = query.filter(search_like(Voucher.voucher_number, search))
         elif search_type == 'party':
             query = _ensure_party_joins(query)
             query = query.filter(
                 or_(
-                    Customer.name.ilike(search_term),
-                    Supplier.name.ilike(search_term),
-                    Employee.name.ilike(search_term),
-                    Voucher.party_name.ilike(search_term),
+                    search_like(Customer.name, search),
+                    search_like(Supplier.name, search),
+                    search_like(Employee.name, search),
+                    search_like(Voucher.party_name, search),
                 )
             )
         elif search_type == 'description':
             query = query.filter(
                 or_(
-                    Voucher.description.ilike(search_term),
-                    Voucher.notes.ilike(search_term),
-                    Voucher.reference_number.ilike(search_term),
+                    search_like(Voucher.description, search),
+                    search_like(Voucher.notes, search),
+                    search_like(Voucher.reference_number, search),
                 )
             )
         elif search_type == 'reference':
             query = query.filter(
                 or_(
-                    Voucher.reference_number.ilike(search_term),
-                    Voucher.reference_type.ilike(search_term),
-                    cast(Voucher.reference_id, String).ilike(search_term),
+                    search_like(Voucher.reference_number, search),
+                    search_like(Voucher.reference_type, search),
+                    search_like(cast(Voucher.reference_id, String), search),
                 )
             )
         elif search_type == 'amount' and numeric_search is not None:
@@ -316,14 +315,14 @@ def get_vouchers():
                 ]
             query = query.filter(
                 or_(
-                    Voucher.voucher_number.ilike(search_term),
-                    Voucher.description.ilike(search_term),
-                    Voucher.notes.ilike(search_term),
-                    Voucher.reference_number.ilike(search_term),
-                    Customer.name.ilike(search_term),
-                    Supplier.name.ilike(search_term),
-                    Employee.name.ilike(search_term),
-                    Voucher.party_name.ilike(search_term),
+                    search_like(Voucher.voucher_number, search),
+                    search_like(Voucher.description, search),
+                    search_like(Voucher.notes, search),
+                    search_like(Voucher.reference_number, search),
+                    search_like(Customer.name, search),
+                    search_like(Supplier.name, search),
+                    search_like(Employee.name, search),
+                    search_like(Voucher.party_name, search),
                     *amount_match,
                 )
             )

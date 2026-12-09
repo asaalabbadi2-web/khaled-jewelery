@@ -6,6 +6,7 @@ import json
 import os
 from datetime import date, datetime, timedelta
 
+from services.arabic_text import search_like
 from flask import Blueprint, abort, g, jsonify, request
 from services.record_ownership import refuse_unless_self
 from sqlalchemy import and_, func, or_
@@ -73,17 +74,16 @@ def list_employees():
 
     department = request.args.get('department')
     if department:
-        query = query.filter(Employee.department.ilike(f'%{department}%'))
+        query = query.filter(search_like(Employee.department, department))
 
     search = request.args.get('search')
     if search:
-        search_term = f'%{search}%'
         query = query.filter(
             or_(
-                Employee.name.ilike(search_term),
-                Employee.employee_code.ilike(search_term),
-                Employee.phone.ilike(search_term),
-                Employee.email.ilike(search_term),
+                search_like(Employee.name, search),
+                search_like(Employee.employee_code, search),
+                search_like(Employee.phone, search),
+                search_like(Employee.email, search),
             )
         )
 

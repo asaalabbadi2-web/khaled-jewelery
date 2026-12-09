@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, date, timedelta
 
+from services.arabic_text import search_key, search_like
 from flask import Blueprint, g, jsonify, request
 from services.approval_policy import actor
 from sqlalchemy import String, and_, cast, func, or_
@@ -204,15 +205,15 @@ def get_journal_entries():
         query = query.filter(JournalEntry.date <= date_to)
 
     if search:
-        id_query = search.replace('#', '').strip()
+        id_query = search_key(search).replace('#', '').strip()   # «١٢» is entry 12
         base_search_filters = [
-            JournalEntry.entry_number.ilike(f'%{search}%'),
-            JournalEntry.description.ilike(f'%{search}%'),
-            JournalEntry.reference_number.ilike(f'%{search}%'),
-            JournalEntry.reference_type.ilike(f'%{search}%'),
-            JournalEntry.entry_type.ilike(f'%{search}%'),
-            JournalEntry.created_by.ilike(f'%{search}%'),
-            JournalEntry.posted_by.ilike(f'%{search}%'),
+            search_like(JournalEntry.entry_number, search),
+            search_like(JournalEntry.description, search),
+            search_like(JournalEntry.reference_number, search),
+            search_like(JournalEntry.reference_type, search),
+            search_like(JournalEntry.entry_type, search),
+            search_like(JournalEntry.created_by, search),
+            search_like(JournalEntry.posted_by, search),
         ]
 
         if id_query.isdigit():
@@ -221,21 +222,21 @@ def get_journal_entries():
         if search_type == 'id' and id_query.isdigit():
             query = query.filter(cast(JournalEntry.id, String) == id_query)
         elif search_type == 'number':
-            query = query.filter(JournalEntry.entry_number.ilike(f'%{search}%'))
+            query = query.filter(search_like(JournalEntry.entry_number, search))
         elif search_type == 'description':
-            query = query.filter(JournalEntry.description.ilike(f'%{search}%'))
+            query = query.filter(search_like(JournalEntry.description, search))
         elif search_type == 'reference':
             query = query.filter(
                 or_(
-                    JournalEntry.reference_number.ilike(f'%{search}%'),
-                    JournalEntry.reference_type.ilike(f'%{search}%'),
+                    search_like(JournalEntry.reference_number, search),
+                    search_like(JournalEntry.reference_type, search),
                 )
             )
         elif search_type == 'creator':
             query = query.filter(
                 or_(
-                    JournalEntry.created_by.ilike(f'%{search}%'),
-                    JournalEntry.posted_by.ilike(f'%{search}%'),
+                    search_like(JournalEntry.created_by, search),
+                    search_like(JournalEntry.posted_by, search),
                 )
             )
         elif search_type != 'amount' and search_type != 'gold':

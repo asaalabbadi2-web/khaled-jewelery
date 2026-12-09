@@ -18,6 +18,7 @@ app.register_blueprint(posting_bp, url_prefix='/api')
 
 from __future__ import annotations
 
+from services.arabic_text import search_like
 from flask import Blueprint, request, jsonify, g
 from services.approval_policy import refuse_unless_may_approve_voucher, refuse_unless_may_post_entry
 from datetime import datetime, timedelta
@@ -3211,7 +3212,7 @@ def get_audit_logs():
         query = AuditLog.query
         
         if user_name:
-            query = query.filter(AuditLog.user_name.like(f'%{user_name}%'))
+            query = query.filter(search_like(AuditLog.user_name, user_name))
         
         if action:
             query = query.filter_by(action=action)

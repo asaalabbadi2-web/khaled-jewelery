@@ -14,6 +14,7 @@ Endpoints:
 - POST /api/users/<id>/roles - إضافة/إزالة أدوار للمستخدم
 """
 
+from services.arabic_text import search_like
 from flask import Blueprint, request, jsonify, g
 from models import (
     db,
@@ -1945,8 +1946,8 @@ def list_users():
         if search:
             query = query.filter(
                 db.or_(
-                    User.username.ilike(f'%{search}%'),
-                    User.full_name.ilike(f'%{search}%')
+                    search_like(User.username, search),
+                    search_like(User.full_name, search)
                 )
             )
         
@@ -2418,13 +2419,12 @@ def get_app_users():
 
         query = AppUser.query
         if search:
-            term = f"%{search}%"
             query = query.filter(
                 db.or_(
-                    AppUser.username.ilike(term),
-                    AppUser.full_name.ilike(term),
-                    AppUser.email.ilike(term),
-                    AppUser.phone.ilike(term),
+                    search_like(AppUser.username, search),
+                    search_like(AppUser.full_name, search),
+                    search_like(AppUser.email, search),
+                    search_like(AppUser.phone, search),
                 )
             )
 

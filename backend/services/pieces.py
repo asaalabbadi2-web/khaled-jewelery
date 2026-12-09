@@ -1676,9 +1676,8 @@ def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model
         tagged = db.session.query(PieceTag.item_id).filter(PieceTag.value == text.upper(),
                                                            PieceTag.stopped_at.is_(None))
         # a name's letters as a search reads them (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»)
-        from services.arabic_text import search_key, search_key_sql
-        query = query.filter(Item.item_code.ilike(f'%{text}%')
-                             | search_key_sql(Item.name).like(f'%{search_key(text)}%')
+        from services.arabic_text import search_like
+        query = query.filter(search_like(Item.item_code, text) | search_like(Item.name, text)
                              | Item.id.in_(tagged))
     every = query.all()
 

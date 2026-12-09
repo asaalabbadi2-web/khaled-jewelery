@@ -24,3 +24,9 @@ def search_key(text) -> str:
 
 def search_key_sql(column):
     return func.btrim(func.regexp_replace(func.translate(func.lower(column), _FROM, _TO), _DROP, '', 'g'))
+
+
+def search_like(column, text):
+    """[column] holds [text] -- both read as a search reads them: a search box's filter on the server
+    (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»), where an ilike compared letters as typed."""
+    return search_key_sql(column).like(f'%{search_key(text)}%')

@@ -9,6 +9,7 @@ import zipfile
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
+from services.arabic_text import search_key, search_like
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 from sqlalchemy import Integer, String, and_, case, cast, func, not_, or_
 from sqlalchemy.exc import IntegrityError
@@ -478,20 +479,20 @@ def get_invoices():
     if search:
         search = (search or '').strip()
         if search:
-            like = f'%{search}%'
+            # its letters and digits as a search reads them (the owner, 9 Dec 2026)
             clauses = []
 
             if search_type in ('all', 'name'):
                 _ensure_party_outerjoins()
                 clauses.extend([
-                    Customer.name.ilike(like),
-                    Supplier.name.ilike(like),
+                    search_like(Customer.name, search),
+                    search_like(Supplier.name, search),
                 ])
 
             if search_type == 'all':
-                clauses.append(Invoice.invoice_type.ilike(like))
+                clauses.append(search_like(Invoice.invoice_type, search))
 
-            normalized_numeric_search = search.replace(',', '').strip()
+            normalized_numeric_search = search_key(search).replace(',', '').strip()
             try:
                 search_number = float(normalized_numeric_search)
                 if search_type in ('all', 'amount'):
@@ -507,7 +508,7 @@ def get_invoices():
 
             if search_type in ('all', 'number'):
                 try:
-                    search_int = int(search)
+                    search_int = int(search_key(search))
                     clauses.extend([
                         Invoice.id == search_int,
                         Invoice.invoice_type_id == search_int,
@@ -657,8 +658,8 @@ def get_invoices():
             _ensure_party_outerjoins()
             query = query.filter(
                 or_(
-                    Customer.name.ilike(f'%{party}%'),
-                    Supplier.name.ilike(f'%{party}%'),
+                    search_like(Customer.name, party),
+                    search_like(Supplier.name, party),
                 )
             )
 
@@ -9248,17 +9249,16 @@ def get_returnable_invoices():
         query = query.filter(Invoice.supplier_id == supplier_id)
 
     if search:
-        like = f'%{search}%'
         query = (query.outerjoin(Customer, Invoice.customer_id == Customer.id)
                  .outerjoin(Supplier, Invoice.supplier_id == Supplier.id))
-        clauses = [Customer.name.ilike(like), Supplier.name.ilike(like)]
+        clauses = [search_like(Customer.name, search), search_like(Supplier.name, search)]
         # The number as seen: its last run of digits is the type's own count.
         import re as _re
         digits = _re.findall(r'\d+', search)
         if digits:
             clauses.append(Invoice.invoice_type_id == int(digits[-1]))
         try:
-            numeric_val = float(search.replace(',', ''))
+            numeric_val = float(search_key(search).replace(',', ''))
             clauses.append(func.abs(func.coalesce(Invoice.total, 0) - numeric_val) < 0.01)
             clauses.append(func.abs(func.coalesce(Invoice.total_weight, 0) - numeric_val) < 0.001)
         except (ValueError, TypeError):
