@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../api_service.dart';
 import '../utils.dart';
 import '../widgets/app_leave_guard.dart';
+import '../widgets/app_shortcuts.dart';
 
 class AddCustomerScreen extends StatefulWidget {
   final ApiService api;
@@ -583,7 +584,13 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   @override
   Widget build(BuildContext context) => AppLeaveGuard(
     controllers: [nameController, phoneController, emailController, streetController, buildingController, districtController, cityController, postalController, countryController, notesController, idController, birthDateController, idVersionNumberController],
-    child: _buildForm(context),
+    // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): Ctrl+S saves, Esc asks first
+    child: AppDocumentShortcuts(
+      onSave: () {
+        if (!_isLoading) _submitForm();
+      },
+      child: _buildForm(context),
+    ),
   );
 
   Widget _buildForm(BuildContext context) {

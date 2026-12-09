@@ -16,6 +16,7 @@ import '../theme/app_semantic_colors.dart';
 import 'piece_models_screen.dart';
 import 'categories_screen.dart';
 import '../utils/arabic_search.dart';
+import '../widgets/app_shortcuts.dart';
 
 /// The theme's colours (ADR-038): the scheme and the semantic tones.
 ColorScheme _cs(BuildContext context) => Theme.of(context).colorScheme;
@@ -48,6 +49,7 @@ class _ItemsScreenEnhancedState extends State<ItemsScreenEnhanced> {
 
   // Search & Filter
   final TextEditingController _searchController = TextEditingController();
+  final _searchFocus = FocusNode();   // Ctrl+F (UI-6)
   String _selectedKarat = '';
   int? _selectedCategoryId; // 🆕 فلتر حسب التصنيف
   String _sortBy = 'name'; // name, weight, price, date
@@ -101,6 +103,7 @@ class _ItemsScreenEnhancedState extends State<ItemsScreenEnhanced> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -258,8 +261,12 @@ class _ItemsScreenEnhancedState extends State<ItemsScreenEnhanced> {
     }
   }
 
+  // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): Ctrl+F searches, F5 loads again
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AppListShortcuts(searchFocus: _searchFocus, onRefresh: () => _loadItems(), child: _buildScreen(context));
+
+  Widget _buildScreen(BuildContext context) {
     context.watch<SettingsProvider>();
 
     final theme = Theme.of(context);
@@ -475,6 +482,7 @@ class _ItemsScreenEnhancedState extends State<ItemsScreenEnhanced> {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: TextField(
         controller: _searchController,
+        focusNode: _searchFocus,
         decoration: InputDecoration(
           labelText: 'بحث (الاسم، الباركود، الوصف)',
           prefixIcon: const Icon(Icons.search),

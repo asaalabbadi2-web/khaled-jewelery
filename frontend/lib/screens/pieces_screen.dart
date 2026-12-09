@@ -21,6 +21,7 @@ import 'items_screen_enhanced.dart' show showCategoriesManagement;
 import 'piece_models_screen.dart';
 import 'piece_splits_screen.dart';
 import 'size_systems_screen.dart';
+import '../widgets/app_shortcuts.dart';
 
 /// The piece states the server says (services/pieces.PIECE_STATES), in the
 /// screen's words -- it adds none of its own.
@@ -56,6 +57,7 @@ class PiecesScreen extends StatefulWidget {
 
 class _PiecesScreenState extends State<PiecesScreen> {
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();   // Ctrl+F (UI-6)
   Timer? _searchPause;
 
   String _state = 'in_stock';
@@ -109,6 +111,7 @@ class _PiecesScreenState extends State<PiecesScreen> {
     _searchPause?.cancel();
     _request?.cancel();
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -550,8 +553,12 @@ class _PiecesScreenState extends State<PiecesScreen> {
 
   // ── the page ─────────────────────────────────────────────────────────────
 
+  // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): Ctrl+F searches, F5 loads again
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AppListShortcuts(searchFocus: _searchFocus, onRefresh: _load, child: _buildScreen(context));
+
+  Widget _buildScreen(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('القطع'),
@@ -683,6 +690,7 @@ class _PiecesScreenState extends State<PiecesScreen> {
           TextField(
             key: const Key('pieces-search'),
             controller: _search,
+            focusNode: _searchFocus,
             onChanged: _onSearch,
             textInputAction: TextInputAction.search,
             decoration: box(

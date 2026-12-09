@@ -10,6 +10,7 @@ import '../theme/app_tokens.dart';
 import '../utils/photo_resize.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
+import '../widgets/app_shortcuts.dart';
 
 /// The photo sized down on the device (ADR-093 §7): at most [photoSide] px,
 /// a JPEG within what the server takes, and its [thumbnailSide] px thumbnail
@@ -513,8 +514,16 @@ class _PieceModelFormScreenState extends State<PieceModelFormScreen> {
     }
   }
 
+  // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): Ctrl+S saves, Esc goes back
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AppDocumentShortcuts(
+        onSave: () {
+          if (!_saving && _categories != null) _save();
+        },
+        child: _buildScreen(context),
+      );
+
+  Widget _buildScreen(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(_editing ? 'إعداد الموديل' : 'موديل جديد')),
       body: _error != null

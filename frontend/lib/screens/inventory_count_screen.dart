@@ -15,6 +15,7 @@ import '../utils/two_places.dart';
 import '../theme/app_semantic_colors.dart';
 import '../widgets/app_feedback.dart';
 import '../utils/arabic_search.dart';
+import '../widgets/app_shortcuts.dart';
 
 /// The theme's colours (ADR-038): the scheme and the semantic tones.
 ColorScheme _cs(BuildContext context) => Theme.of(context).colorScheme;
@@ -788,8 +789,13 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
     );
   }
 
+  // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): F5 reads the count again, F1
+  // says the keys -- each line saved with its own Enter, its search the add sheet's
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AppListShortcuts(searchFocus: null, onRefresh: _refresh, child: _buildScreen(context));
+
+  Widget _buildScreen(BuildContext context) {
     final s = _session;
     final isOpening = s?.isOpening ?? false;
     final isActive = s?.isActive ?? false;

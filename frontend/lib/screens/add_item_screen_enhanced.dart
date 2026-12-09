@@ -10,6 +10,7 @@ import 'barcode_print_screen.dart';
 import 'quick_add_items_screen.dart';
 import '../theme/app_semantic_colors.dart';
 import '../widgets/app_leave_guard.dart';
+import '../widgets/app_shortcuts.dart';
 
 /// The theme's colours (ADR-038): the scheme and the semantic tones.
 ColorScheme _cs(BuildContext context) => Theme.of(context).colorScheme;
@@ -365,7 +366,13 @@ class _AddItemScreenEnhancedState extends State<AddItemScreenEnhanced> {
     // A new snapshot after each add: the form stays open for the next item.
     key: ValueKey(_guardRound),
     controllers: [_nameController, _barcodeController, _karatController, _weightController, _countController, _wageController, _descriptionController, _stockController],
-    child: _buildForm(context),
+    // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): Ctrl+S saves, Esc asks first
+    child: AppDocumentShortcuts(
+      onSave: () {
+        if (!_isLoading) _saveItem();
+      },
+      child: _buildForm(context),
+    ),
   );
 
   Widget _buildForm(BuildContext context) {

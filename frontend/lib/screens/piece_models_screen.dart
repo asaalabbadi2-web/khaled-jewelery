@@ -10,6 +10,7 @@ import '../widgets/app_state_views.dart';
 import 'model_stock_grid_screen.dart';
 import 'piece_model_form_screen.dart';
 import '../utils/arabic_search.dart';
+import '../widgets/app_shortcuts.dart';
 
 /// «الموديلات» (ADR-093 M1; the owner, 17 Nov 2026): the models the pieces
 /// share -- each with its photo, its supplier's code, its expected wage, the
@@ -27,6 +28,7 @@ class PieceModelsScreen extends StatefulWidget {
 
 class _PieceModelsScreenState extends State<PieceModelsScreen> {
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();   // Ctrl+F (UI-6)
   List<Map<String, dynamic>>? _models;
   // a category chosen: its board -- each model's stock size by size, and «بلا موديل» (M4)
   Map<String, dynamic>? _board;
@@ -54,6 +56,7 @@ class _PieceModelsScreenState extends State<PieceModelsScreen> {
   void dispose() {
     _searchTimer?.cancel();
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -116,8 +119,12 @@ class _PieceModelsScreenState extends State<PieceModelsScreen> {
     if (saved == true) _load();
   }
 
+  // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): Ctrl+F searches, F5 loads again
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AppListShortcuts(searchFocus: _searchFocus, onRefresh: _load, child: _buildScreen(context));
+
+  Widget _buildScreen(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('الموديلات'),
@@ -148,6 +155,7 @@ class _PieceModelsScreenState extends State<PieceModelsScreen> {
                   child: TextField(
                     key: const Key('models-search'),
                     controller: _search,
+                    focusNode: _searchFocus,
                     decoration: const InputDecoration(
                       labelText: 'بحث',
                       hintText: 'اسم الموديل أو رمز المورد',

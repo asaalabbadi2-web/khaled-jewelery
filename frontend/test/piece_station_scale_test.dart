@@ -125,6 +125,29 @@ void main() {
     scale.dispose();
   });
 
+  // the owner, 10 Dec 2026: «في ترميز المخزون نصادف اوزان متباينه لنفس التصنيف فيواجهنا ديالوج التحقق كثيرا» --
+  // 81 asks on the 920 pieces of the 8 Dec copy's batches, 73 of them on a scale's reading. The doubt is a
+  // typing slip's (143.7 for 14.37); a scale does not slip: its reading is not asked, a weight typed is
+  testWidgets('a scale\'s reading far from the line\'s pieces is not asked; the same typed by hand is', (tester) async {
+    final api = _Api();
+    final (link, scale) = await _scale();
+    await _open(tester, api, scale);
+    for (final w in [5.0, 5.2, 16.8]) {
+      await _says(tester, link, 0);
+      await _says(tester, link, w);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byKey(const Key('weight-unusual')), findsNothing, reason: 'three times the average, from the scale');
+    expect([for (final b in api.sent) (b['weight'], b['weight_source'])], [(5.0, 'scale'), (5.2, 'scale'), (16.8, 'scale')]);
+    await _says(tester, link, 0);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '51');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('weight-unusual')), findsOneWidget, reason: 'typed: the slip asked as before');
+    scale.dispose();
+  });
+
   testWidgets('left on the pan, never taken twice; lifted and the next put, taken', (tester) async {
     final api = _Api();
     final (link, scale) = await _scale();

@@ -9,6 +9,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api_service.dart';
 import 'package:frontend/models/app_user_model.dart';
@@ -376,6 +377,33 @@ void main() {
     expect(api.olderAsked, [204], reason: 'before the oldest shown');
     expect(find.byKey(const Key('station-piece-201')), findsOneWidget);
     expect(find.byKey(const Key('station-older')), findsNothing, reason: 'none older left');
+  });
+
+  // the owner, 10 Dec 2026: «اختصارات الكيبورد لا اجدها مع باقي الشاشات» -- the app's keys at the station
+  testWidgets('the app\'s keys: Ctrl+S registers, Ctrl+F the model, Esc back to the lines', (tester) async {
+    Future<void> press(LogicalKeyboardKey key, {bool control = false}) async {
+      if (control) await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      if (control) await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    final api = _Api()
+      ..models = [
+        {'id': 5, 'name': 'بنجرة الشمس', 'supplier_code': 'A', 'thumbnail': null, 'is_active': true, 'sizes': []},
+      ];
+    await _open(tester, api);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+    await press(LogicalKeyboardKey.keyS, control: true);
+    expect(api.sent.single['weight'], 14.37, reason: 'Ctrl+S registers the piece, as Enter does');
+    await press(LogicalKeyboardKey.keyF, control: true);
+    expect(find.byKey(const Key('station-model-search')), findsOneWidget, reason: 'Ctrl+F: the model chosen');
+    await tester.tapAt(const Offset(5, 5));                 // the sheet let go
+    await tester.pumpAndSettle();
+    await press(LogicalKeyboardKey.escape);
+    expect(find.byKey(const Key('station-line-7')), findsOneWidget, reason: 'Esc: back to the lines');
+    await press(LogicalKeyboardKey.keyS, control: true);
+    expect(api.sent, hasLength(1), reason: 'no line open: Ctrl+S registers nothing');
   });
 
   testWidgets('«تثبيت الوزن»: the weight kept for the next piece, Enter codes it again; let go, cleared',

@@ -256,6 +256,23 @@ void main() {
     expect(find.byType(ItemsScreenEnhanced), findsNothing);
   });
 
+  // the owner, 10 Dec 2026: «اختصارات الكيبورد ... الا يجب ان تكون شاملة» -- the list's keys, as the invoices'
+  testWidgets('the app\'s keys: Ctrl+F puts the cursor in the search, F5 asks the list again', (tester) async {
+    final api = _FakeApi();
+    await _mount(tester, PiecesScreen(api: api));
+    expect(tester.widget<TextField>(find.byKey(const Key('pieces-search'))).focusNode!.hasFocus, isFalse);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(find.byKey(const Key('pieces-search')));
+    expect(field.focusNode!.hasFocus, isTrue);
+    final asked = api.asked.length;
+    await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+    await tester.pumpAndSettle();
+    expect(api.asked.length, asked + 1, reason: 'F5: the list read again');
+  });
+
   testWidgets('a computer: the table, each piece its facts, state, place and receiving; the summary is the server\'s',
       (tester) async {
     final api = _FakeApi();

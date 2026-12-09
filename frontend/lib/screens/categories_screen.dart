@@ -10,6 +10,7 @@ import '../widgets/app_table.dart';
 import 'item_sections_screen.dart';
 import 'size_systems_screen.dart';
 import '../utils/arabic_search.dart';
+import '../widgets/app_shortcuts.dart';
 
 /// The categories, a screen of their own (the owner, 24 Nov 2026: «شاشة إدارة
 /// التصنيفات برأيك ألا تحتاج شاشة وليس ديالوج؟»). They were a list in a 500-px
@@ -55,6 +56,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   List<Map<String, dynamic>>? _systems;
 
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();   // Ctrl+F (UI-6)
   int? _karat;
   int? _sectionFilter; // -1: no section
   String? _trackingFilter;
@@ -73,6 +75,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   @override
   void dispose() {
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -215,8 +218,12 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
   // ── the screen ────────────────────────────────────────────────────────
 
+  // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): Ctrl+F searches, F5 loads again
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AppListShortcuts(searchFocus: _searchFocus, onRefresh: _load, child: _buildScreen(context));
+
+  Widget _buildScreen(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= categoriesTableFrom;
     return Scaffold(
@@ -324,6 +331,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     final search = TextField(
       key: const Key('categories-search'),
       controller: _search,
+      focusNode: _searchFocus,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
         hintText: 'بحث باسم التصنيف أو وصفه',

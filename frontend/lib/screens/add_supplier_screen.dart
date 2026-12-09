@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../api_service.dart';
 import '../utils.dart';
 import '../widgets/app_leave_guard.dart';
+import '../widgets/app_shortcuts.dart';
 
 class AddSupplierScreen extends StatefulWidget {
   final ApiService api;
@@ -606,7 +607,13 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
   @override
   Widget build(BuildContext context) => AppLeaveGuard(
     controllers: [_nameController, _phoneController, _emailController, _taxNumberController, _classificationController, _addressLine1Controller, _addressLine2Controller, _cityController, _stateController, _postalCodeController, _countryController],
-    child: _buildForm(context),
+    // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): Ctrl+S saves, Esc asks first
+    child: AppDocumentShortcuts(
+      onSave: () {
+        if (!_isSaving) _submit();
+      },
+      child: _buildForm(context),
+    ),
   );
 
   Widget _buildForm(BuildContext context) {

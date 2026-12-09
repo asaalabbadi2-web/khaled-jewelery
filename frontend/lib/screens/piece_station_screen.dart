@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -32,6 +31,8 @@ import '../widgets/piece_label_actions.dart';
 import 'label_printers_screen.dart';
 import '../widgets/scale_strip.dart';
 import 'piece_model_form_screen.dart' show ModelImage, PhotoPicker, pickModelPhoto, sendModelPhoto;
+import '../widgets/app_shortcuts.dart';
+import 'package:flutter/services.dart';
 
 /// «محطة ترميز القطع» (ADR-087 R3.4): the pieces of a received line, one by
 /// one -- each weighed (typed until the scale is linked, R5), numbered by the
@@ -808,9 +809,10 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     );
   }
 
-  /// A weight far from the line's own pieces -- 143.7 typed for 14.37 -- asked
+  /// A weight typed far from the line's own pieces -- 143.7 typed for 14.37 -- asked
   /// before it is sent (ر1): a piece is never deleted once registered. Only the
-  /// typing is checked here; the server stays the judge of the line's rest.
+  /// typing is checked here -- a scale's reading is not (10 Dec 2026); the server
+  /// stays the judge of the line's rest.
   Future<bool> _weightLooksRight(double weight) async {
     final others = [
       // the scale's figure against the scale's: the pieces' standing weights
@@ -1114,7 +1116,9 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       if (mounted) _weightFocus.requestFocus();
       return;
     }
-    if (_requestKey == null && !await _weightLooksRight(weight)) {
+    // the doubt is a typing slip's (143.7 for 14.37): a scale's reading, untouched, is not asked (the owner,
+    // 10 Dec 2026: 81 asks on 920 pieces of a stock's weights, 73 of them on the scale's) -- edited, it is typed
+    if (_requestKey == null && _scaleField.sent != 'scale' && !await _weightLooksRight(weight)) {
       if (mounted) _weightFocus.requestFocus();
       return;
     }
@@ -1199,7 +1203,21 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _close();
       },
-      child: Directionality(
+      // the app's keys (UI-6; the owner, 10 Dec 2026: «الا يجب ان تكون شاملة»): Ctrl+S registers the piece as
+      // Enter does, Ctrl+F chooses its model, Esc returns to the lines (then leaves), F1 says them
+      child: AppDocumentShortcuts(
+        onSave: () {
+          if (_line != null && !_saving) _register();
+        },
+        extra: {
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true): _modelKey,
+          const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _modelKey,
+        },
+        extraHelp: const [
+          (keys: 'Enter', what: 'تسجيل القطعة (كما Ctrl+S)'),
+          (keys: 'Ctrl+F', what: 'اختيار الموديل أو إضافته'),
+        ],
+        child: Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
@@ -1221,7 +1239,13 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
           ),
         ),
       ),
+      ),
     );
+  }
+
+  /// Ctrl+F: the model's choice, inside a line whose models were read.
+  void _modelKey() {
+    if (_line != null && !_modelsFailed) _chooseModel();
   }
 
   Widget _list(BuildContext context) {
