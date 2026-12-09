@@ -2723,6 +2723,9 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     String searchQuery = initialQuery;
     final searchController = TextEditingController(text: initialQuery);
     String? karatFilter;
+    // by its category, then its model within it (the owner, 9 Dec 2026: «ابدأ»): the list of one kind only
+    int? categoryFilter;
+    String? modelFilter;
     String sortMode = 'weight_desc';
 
     String? normalizeKarat(dynamic value) {
@@ -2750,7 +2753,9 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
         final matches = matchesSearch(item, searchQuery);
         final itemKarat = normalizeKarat(item['karat']);
         final karatMatches = karatFilter == null || karatFilter == itemKarat;
-        return matches && karatMatches;
+        final categoryMatches = categoryFilter == null || _parseInt(item['category_id']) == categoryFilter;
+        final modelMatches = modelFilter == null || '${item['model_name'] ?? ''}' == modelFilter;
+        return matches && karatMatches && categoryMatches && modelMatches;
       }).toList();
 
       int compareByWeight(Map<String, dynamic> a, Map<String, dynamic> b) {
@@ -2790,6 +2795,20 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
           ..removeWhere((element) => element.trim().isEmpty);
     final sortedKarats = availableKarats.toList()
       ..sort((a, b) => int.parse(a).compareTo(int.parse(b)));
+    // the categories the list holds, by name; a category's models, those its items are of
+    final categories = <int, String>{
+      for (final item in _availableItems)
+        if (_parseInt(item['category_id']) != null)
+          _parseInt(item['category_id'])!: '${item['category_name'] ?? 'بلا اسم'}',
+    };
+    final sortedCategories = categories.entries.toList()..sort((a, b) => a.value.compareTo(b.value));
+    List<String> modelsOf(int? categoryId) => ({
+          for (final item in _availableItems)
+            if ((categoryId == null || _parseInt(item['category_id']) == categoryId) &&
+                '${item['model_name'] ?? ''}'.isNotEmpty)
+              '${item['model_name']}',
+        }.toList()
+          ..sort());
 
     await showDialog(
       context: context,
@@ -2829,6 +2848,50 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
                           setDialogState(() => searchQuery = value.trim()),
                     ),
                     const SizedBox(height: 12),
+                    if (sortedCategories.length > 1 || modelsOf(categoryFilter).isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          children: [
+                            if (sortedCategories.length > 1)
+                              Expanded(
+                                child: DropdownButtonFormField<int?>(
+                                  key: const Key('sale-items-category'),
+                                  initialValue: categoryFilter,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(labelText: 'التصنيف', isDense: true),
+                                  items: [
+                                    const DropdownMenuItem<int?>(value: null, child: Text('كل التصنيفات')),
+                                    for (final c in sortedCategories)
+                                      DropdownMenuItem<int?>(value: c.key, child: Text(c.value)),
+                                  ],
+                                  onChanged: (v) => setDialogState(() {
+                                    categoryFilter = v;
+                                    // a model of another category is no filter here
+                                    if (modelFilter != null && !modelsOf(v).contains(modelFilter)) modelFilter = null;
+                                  }),
+                                ),
+                              ),
+                            if (sortedCategories.length > 1 && modelsOf(categoryFilter).isNotEmpty)
+                              const SizedBox(width: 12),
+                            if (modelsOf(categoryFilter).isNotEmpty)
+                              Expanded(
+                                child: DropdownButtonFormField<String?>(
+                                  key: ValueKey('sale-items-model-$categoryFilter'),
+                                  initialValue: modelFilter,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(labelText: 'الموديل', isDense: true),
+                                  items: [
+                                    const DropdownMenuItem<String?>(value: null, child: Text('كل الموديلات')),
+                                    for (final m in modelsOf(categoryFilter))
+                                      DropdownMenuItem<String?>(value: m, child: Text(m)),
+                                  ],
+                                  onChanged: (v) => setDialogState(() => modelFilter = v),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     if (availableKarats.isNotEmpty) ...[
                       Text(
                         'تصفية حسب العيار',

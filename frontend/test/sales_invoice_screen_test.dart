@@ -358,6 +358,48 @@ void main() {
       expect(find.text('2 صنف'), findsWidgets, reason: 'the other one added');
     });
 
+    // the owner, 9 Dec 2026: «ابدأ» -- the list of one kind only: its category, then a model of it
+    testWidgets('«اختر صنف» opened from «قائمة»: by its category, then a model of it', (tester) async {
+      Map<String, dynamic> piece(int id, int category, String categoryName, String model) => {
+            'id': id, 'item_code': 'KJ-0000$id', 'barcode': 'KJ-0000$id', 'name': categoryName, 'karat': 21,
+            'weight': 10.0 + id / 100, 'wage': 15.0, 'is_piece': true, 'wage_known': true,
+            'category_id': category, 'category_name': categoryName, 'model_name': model, 'size_label': null,
+          };
+      final pieces = [
+        piece(61, 1, 'بنجرة ذهب 21', 'بنجرة الشمس'),
+        piece(62, 1, 'بنجرة ذهب 21', 'بنجرة القمر'),
+        piece(63, 2, 'خاتم ذهب 21', 'خاتم الوردة'),
+      ];
+      await open(
+        tester,
+        api: FakeSalesApi(categories: const [{'id': 1, 'name': 'بنجرة ذهب 21', 'karat': 21, 'default_wage': 30}])
+          ..stockItems = pieces,
+        items: pieces,
+      );
+      await tester.tap(find.byTooltip('قائمة'));
+      await tester.pumpAndSettle();
+      for (final id in [61, 62, 63]) {
+        expect(find.byKey(ValueKey('sale-item-choice-$id')), findsOneWidget, reason: 'all, before any filter');
+      }
+      await tester.tap(find.byKey(const Key('sale-items-category')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('خاتم ذهب 21').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sale-item-choice-63')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sale-item-choice-61')), findsNothing, reason: 'another category');
+      await tester.tap(find.byKey(const Key('sale-items-category')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('بنجرة ذهب 21').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sale-items-model-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('خاتم الوردة'), findsNothing, reason: 'only the models of its category');
+      await tester.tap(find.text('بنجرة القمر').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sale-item-choice-62')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sale-item-choice-61')), findsNothing, reason: 'another model');
+    });
+
     // The owner, 1 Dec 2026: a piece read on the sale shows what it looks like -- its model's photo, the
     // seller sees the piece in hand is the one the label names; kept with the draft
     testWidgets('a piece read: its model\'s photo small beside its name, opened whole on a tap; kept in the draft',
