@@ -126,6 +126,12 @@ def get_items():
         model = models.get(getattr(i, 'model_id', None))
         return getattr(model, field) if model is not None else None
 
+    # Its model's name and its size: what tells one «بنجرة ذهب 21» from the 81 others in the sale's
+    # items list (the owner, 9 Dec 2026: «ديالوج قائمة الاصناف») -- the sizes read once, as the models.
+    from models import SizeSystemSize
+    size_ids = {i.size_id for i in items if getattr(i, 'size_id', None)}
+    sizes = {z.id: z for z in SizeSystemSize.query.filter(SizeSystemSize.id.in_(size_ids))} if size_ids else {}
+
     return jsonify([
         {
             'id': i.id,
@@ -143,6 +149,8 @@ def get_items():
             'wage_known': wage_of(i) is not None if is_piece(i) else True,
             'model_thumbnail_id': photo_of(i, 'thumbnail_id'),
             'model_photo_id': photo_of(i, 'photo_id'),
+            'model_name': photo_of(i, 'name'),
+            'size_label': getattr(sizes.get(getattr(i, 'size_id', None)), 'label', None),
             'description': i.description,
             'price': i.price,
             'stock': i.stock

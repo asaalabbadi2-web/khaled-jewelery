@@ -114,3 +114,17 @@ def test_the_routes_carry_it(sized, auth_headers):
     check = client.get(f"/api/pieces/wage-check?line_id={sized['line'].id}&model_id={sized['model'].id}",
                        headers=auth_headers)
     assert check.status_code == 200 and check.get_json()['state'] == WAGE_AWAITING
+
+
+def test_the_sales_items_list_says_each_pieces_model_and_size(sized, auth_headers):
+    """(the owner, 9 Dec 2026: «ديالوج قائمة الاصناف») -- 82 pieces named «بنجرة ذهب 21» told apart in the
+    sale's items list by their model and size, not by their weight alone."""
+    from flask import g
+    from tests.test_wage_treatment_follows_the_setting import flask_app
+    piece = register_piece(sized['line'], weight=21.35, model_id=sized['model'].id, size_id=sized['sizes']['18'].id,
+                           by='t', now=NOW)
+    plain = register_piece(sized['line'], weight=5.0, by='t', now=NOW)
+    g.pop('current_user', None)
+    listed = {i['id']: i for i in flask_app.test_client().get('/api/items', headers=auth_headers).get_json()}
+    assert (listed[piece.id]['model_name'], listed[piece.id]['size_label']) == ('بنجرة الشمس', '18')
+    assert (listed[plain.id]['model_name'], listed[plain.id]['size_label']) == (None, None)

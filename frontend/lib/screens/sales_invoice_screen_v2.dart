@@ -2624,6 +2624,81 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     }
   }
 
+  /// A choice in «اختر صنف» (the owner, 9 Dec 2026: «ديالوج قائمة الاصناف»): what tells one piece from the
+  /// others of its name -- its model's photo, its model and size, its weight and karat, its number once --
+  /// and, said before the tap, a piece already on the invoice or one whose receipt's invoice is not yet
+  /// completed: neither is added, each says why.
+  Widget _itemChoiceTile(BuildContext context, Map<String, dynamic> item, {required VoidCallback onTap}) {
+    final theme = Theme.of(context);
+    final tones = AppSemanticColors.of(context);
+    final id = _parseInt(item['id']);
+    final code = '${item['item_code'] ?? ''}';
+    final barcode = '${item['barcode'] ?? ''}';
+    final isPiece = item['is_piece'] == true;
+    final added = id != null && _items.any((l) => l.id == id);
+    final awaiting = isPiece && item['wage_known'] == false;
+    final why = added
+        ? 'مضافة في الفاتورة'
+        : awaiting
+            ? 'بانتظار فاتورة الاستلام: لا تُباع حتى تُكمَل'
+            : null;
+    final facts = [
+      if ('${item['model_name'] ?? ''}'.isNotEmpty) '${item['model_name']}',
+      if ('${item['size_label'] ?? ''}'.isNotEmpty) 'مقاس ${item['size_label']}',
+      if (code.isNotEmpty) code,
+      if (barcode.isNotEmpty && barcode != code) 'الباركود $barcode',
+    ];
+    final thumbnail = item['model_thumbnail_id'] as int?;
+    final karat = item['karat']?.toString() ?? '-';
+    return Card(
+      key: ValueKey('sale-item-choice-${item['id']}'),
+      elevation: 0,
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: why == null ? 0.4 : 0.15),
+      child: ListTile(
+        enabled: why == null,
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: thumbnail != null
+                ? ModelImage(api: _api, attachmentId: thumbnail, fullId: item['model_photo_id'] as int?, height: 48)
+                : ColoredBox(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                    child: Center(
+                      child: Text(karat,
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+          ),
+        ),
+        title: Text(item['name']?.toString() ?? 'بدون اسم'),
+        subtitle: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (facts.isNotEmpty) Text(facts.join(' · '), style: theme.textTheme.bodySmall),
+            if (why != null)
+              Text(why,
+                  key: ValueKey('sale-item-choice-why-${item['id']}'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: added ? tones.info.fg : tones.warning.fg)),
+          ],
+        ),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text('${cu.formatGrams(_parseDouble(item['weight']))} جم',
+                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+            Text('عيار $karat', style: theme.textTheme.bodySmall),
+          ],
+        ),
+        onTap: why == null ? onTap : null,
+      ),
+    );
+  }
+
   Future<void> _showItemSelectionDialog({String initialQuery = ''}) async {
     if (_availableItems.isEmpty && !_isLoadingItems) {
       await _loadAvailableItems();
@@ -2644,7 +2719,6 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     }
 
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
     String searchQuery = initialQuery;
     final searchController = TextEditingController(text: initialQuery);
@@ -2661,23 +2735,15 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
       return parsed.round().toString();
     }
 
-    bool matchesSearch(Map<String, dynamic> item, String query) {
-      if (query.isEmpty) return true;
-      final normalized = query.toLowerCase();
-      final fields = [
-        item['name'],
-        item['barcode'],
-        item['item_code'],
-        item['category_name'],
-      ];
-      for (final field in fields) {
-        final text = field?.toString().toLowerCase();
-        if (text != null && text.contains(normalized)) {
-          return true;
-        }
-      }
-      return false;
-    }
+    // its letters read as one (the owner, 9 Dec 2026: «ديالوج قائمة الاصناف»); its model and size too
+    bool matchesSearch(Map<String, dynamic> item, String query) => searchMatches(query, [
+          item['name'],
+          item['barcode'],
+          item['item_code'],
+          item['category_name'],
+          item['model_name'],
+          item['size_label'],
+        ]);
 
     List<Map<String, dynamic>> buildFilteredItems() {
       final filtered = _availableItems.where((item) {
@@ -2843,74 +2909,10 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
                               itemCount: filteredItems.length,
                               itemBuilder: (context, index) {
                                 final item = filteredItems[index];
-                                final weight = _parseDouble(item['weight']);
-                                final karatLabel =
-                                    item['karat']?.toString() ?? '-';
-                                final barcode =
-                                    item['barcode']?.toString() ?? '';
-                                final code =
-                                    item['item_code']?.toString() ?? '';
-
-                                return Card(
-                                  elevation: 0,
-                                  color: theme
-                                      .colorScheme
-                                      .surfaceContainerHighest
-                                      .withValues(alpha: 0.4),
-                                  child: ListTile(
-                                    leading: CircleAvatar(
-                                      backgroundColor: colorScheme.primary
-                                          .withValues(alpha: 0.12),
-                                      child: Text(
-                                        karatLabel,
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                              color: colorScheme.primary,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                      ),
-                                    ),
-                                    title: Text(
-                                      item['name']?.toString() ?? 'بدون اسم',
-                                    ),
-                                    subtitle: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        if (code.isNotEmpty)
-                                          Text(
-                                            'الكود: $code',
-                                            style: theme.textTheme.bodySmall,
-                                          ),
-                                        if (barcode.isNotEmpty)
-                                          Text(
-                                            'الباركود: $barcode',
-                                            style: theme.textTheme.bodySmall,
-                                          ),
-                                      ],
-                                    ),
-                                    trailing: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          '${cu.formatGrams(weight)} جم',
-                                          style: theme.textTheme.titleSmall
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                        ),
-                                      ],
-                                    ),
-                                    onTap: () {
-                                      Navigator.pop(context);
-                                      _addItemFromData(item);
-                                    },
-                                  ),
-                                );
+                                return _itemChoiceTile(context, item, onTap: () {
+                                  Navigator.pop(context);
+                                  _addItemFromData(item);
+                                });
                               },
                             ),
                     ),

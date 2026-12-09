@@ -324,6 +324,40 @@ void main() {
       expect(find.byIcon(Icons.lock), findsWidgets);
     });
 
+    // the owner, 9 Dec 2026: «ديالوج قائمة الاصناف» -- 82 pieces named «بنجرة ذهب 21»: told apart by their model
+    // and size; one on the invoice, or one whose receipt's invoice is not completed, said before the tap
+    testWidgets('«اختر صنف»: each piece by its model and size, its letters searched as one, the unsellable said',
+        (tester) async {
+      Map<String, dynamic> bangle(int id, {String? model, String? size, bool known = true}) => {
+            'id': id, 'item_code': 'KJ-0000$id', 'barcode': 'KJ-0000$id', 'name': 'بنجرة ذهب 21', 'karat': 21,
+            'weight': 10.0 + id / 100, 'wage': 15.0, 'is_piece': true, 'wage_known': known, 'category_id': 1,
+            'model_name': model, 'size_label': size,
+          };
+      final pieces = [
+        bangle(51, model: 'بنجرة الشمس', size: '18'),
+        bangle(52, model: 'بنجرة القمر', size: '19'),
+        bangle(53, known: false),
+      ];
+      await open(
+        tester,
+        api: FakeSalesApi(categories: const [{'id': 1, 'name': 'بنجرة ذهب 21', 'karat': 21, 'default_wage': 30}])
+          ..stockItems = pieces,
+        items: pieces,
+      );
+      await scan(tester, 'KJ-000051');
+      await scan(tester, 'بنجره ذهب');                  // ه for ة: the three found, the list offered
+      expect(find.byKey(const ValueKey('sale-item-choice-52')), findsOneWidget);
+      expect(find.text('بنجرة القمر · مقاس 19 · KJ-000052'), findsOneWidget, reason: 'its model and size, its number once');
+      expect(find.text('مضافة في الفاتورة'), findsOneWidget);
+      expect(find.textContaining('بانتظار فاتورة الاستلام'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sale-item-choice-51')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sale-item-choice-52')), findsOneWidget, reason: 'the one added: no tap');
+      await tester.tap(find.byKey(const ValueKey('sale-item-choice-52')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 صنف'), findsWidgets, reason: 'the other one added');
+    });
+
     // The owner, 1 Dec 2026: a piece read on the sale shows what it looks like -- its model's photo, the
     // seller sees the piece in hand is the one the label names; kept with the draft
     testWidgets('a piece read: its model\'s photo small beside its name, opened whole on a tap; kept in the draft',
