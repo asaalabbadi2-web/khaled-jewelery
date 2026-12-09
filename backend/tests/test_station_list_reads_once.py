@@ -6,7 +6,10 @@ grams on its own. The list is now read as a list:
 
 1. opening a batch, or a receipt line, asks the same number of queries for 3 pieces as for 12;
 2. what each piece says is what the one piece's reader says -- its wage, chip, label, model, size,
-   in stock or not -- the same reader, not a second one.
+   in stock or not -- the same reader, not a second one;
+3. (9 Dec 2026: still above 3 seconds on the shop's device, its 823 KB) it opens with its newest 50
+   in full, how many older are left, and each piece's mark -- its model, size and weight, what the
+   station counts and checks; the older ones asked 50 at a time.
 
 Run:
     python -m pytest tests/test_station_list_reads_once.py -v
@@ -89,3 +92,32 @@ def test_each_piece_says_what_its_own_reader_says(app):
     assert listed[1]['label']['status'] == 'completed' and listed[2]['label'] is None
     assert all(v['tag'] for v in listed)
     assert [v['wage'] for v in listed[1:3]] == [round(11 * 5.01, 2), round(12 * 5.02, 2)]
+
+
+def test_it_opens_with_its_newest_50_in_full_and_every_pieces_mark(app, auth_headers):
+    batch, pieces, _ = _batch(53)
+    body = _opened(app, auth_headers, batch)
+    assert [v['id'] for v in body['pieces']] == [p.id for p in pieces[3:]], 'the newest 50, in their order'
+    assert body['more'] == 3
+    assert [m['id'] for m in body['marks']] == [p.id for p in pieces]
+    by_id = {v['id']: v for v in body['pieces']}
+    for mark in body['marks'][3:]:
+        view = by_id[mark['id']]
+        assert (mark['model'], mark['size']) == (view['model'] and {'id': view['model']['id']},
+                                                 view['size'] and {'id': view['size']['id']})
+        assert (mark['weight'], mark['standing_weight']) == (view['weight'], view['standing_weight'])
+
+
+def test_the_older_ones_asked_before_a_piece(app, auth_headers):
+    from flask import g
+    from tests.test_wage_treatment_follows_the_setting import flask_app
+    batch, pieces, _ = _batch(53)
+    g.pop('current_user', None)
+    r = flask_app.test_client().get(f'/api/pieces/codings/{batch.id}/pieces?before={pieces[3].id}',
+                                    headers=auth_headers)
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert [v['id'] for v in r.get_json()['pieces']] == [p.id for p in pieces[:3]]
+    assert r.get_json()['more'] == 0 and 'marks' not in r.get_json()
+    g.pop('current_user', None)
+    assert flask_app.test_client().get(f'/api/pieces/codings/{batch.id}/pieces',
+                                       headers=auth_headers).status_code == 400

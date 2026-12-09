@@ -227,6 +227,17 @@ class _Api extends ApiService {
   @override
   Future<List<Map<String, dynamic>>> piecesPending() async => [_line()];
 
+  /// The line's newest pieces shown, and the older ones left (the owner, 9 Dec 2026).
+  List<Map<String, dynamic>> linePieces = const [];
+  List<Map<String, dynamic>> olderPieces = const [];
+  final olderAsked = <int>[];
+
+  @override
+  Future<Map<String, dynamic>> pieceOlder({int? lineId, int? codingId, required int before}) async {
+    olderAsked.add(before);
+    return {'pieces': olderPieces, 'more': 0};
+  }
+
   /// The line's stones priced by the carat: out of its gold (ت4).
   bool pricedStones = false;
 
@@ -241,7 +252,9 @@ class _Api extends ApiService {
           if (pricedStones) 'stones_kind': 'priced',
           if (restClosable) ...{'pieces': 3, 'pieces_weight': 29.97, 'rest': 0.03, 'rest_closable': true},
         },
-        'pieces': [],
+        'pieces': linePieces,
+        'more': olderPieces.length,
+        'marks': [...olderPieces, ...linePieces],
       };
 
   @override
@@ -321,6 +334,28 @@ void main() {
 
   // the owner, 29 Nov 2026: pieces of one fixed weight -- bars -- coded one after another, the weight
   // typed once: «تثبيت الوزن» keeps it for the next piece, until it is changed or let go
+  // the owner, 9 Dec 2026: «التاخير لازال يتعدا ٣ ثواني» -- a batch of 871 sent whole at each opening; its
+  // newest shown, the older ones asked when wanted
+  testWidgets('the newest pieces shown, the older ones loaded when asked', (tester) async {
+    Map<String, dynamic> piece(int id) =>
+        {'id': id, 'item_code': 'KJ-000$id', 'weight': 10.0, 'standing_weight': 10.0, 'wage_known': false};
+    final api = _Api()
+      ..linePieces = [piece(204), piece(205)]
+      ..olderPieces = [piece(201), piece(202), piece(203)];
+    await _open(tester, api);
+    expect(find.textContaining('قطع السطر (5)'), findsOneWidget, reason: 'every piece counted');
+    expect(find.byKey(const Key('station-piece-205')), findsOneWidget);
+    expect(find.byKey(const Key('station-piece-201')), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('station-older')));
+    await tester.pumpAndSettle();
+    expect(find.text('عرض الأقدم (3)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('station-older')));
+    await tester.pumpAndSettle();
+    expect(api.olderAsked, [204], reason: 'before the oldest shown');
+    expect(find.byKey(const Key('station-piece-201')), findsOneWidget);
+    expect(find.byKey(const Key('station-older')), findsNothing, reason: 'none older left');
+  });
+
   testWidgets('«تثبيت الوزن»: the weight kept for the next piece, Enter codes it again; let go, cleared',
       (tester) async {
     final api = _Api();

@@ -56,7 +56,16 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   Object? _error;
 
   Map<String, dynamic>? _line;
+
+  /// The pieces shown in full -- the newest; [_more] older ones not loaded yet (the owner, 9 Dec 2026: a
+  /// batch of 871 sent whole at each opening, above 3 seconds on the shop's device).
   List<Map<String, dynamic>> _pieces = const [];
+  int _more = 0;
+  bool _loadingOlder = false;
+
+  /// Every piece's mark -- its model's and size's ids and its weights: what the count and the weight's
+  /// check read, the shown or not (services/pieces.station_pieces).
+  List<Map<String, dynamic>> _marks = const [];
   Map<String, dynamic>? _last;
   bool _saving = false;
   String? _requestKey;
@@ -258,10 +267,49 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     }
   }
 
+  /// The line and its pieces as the server sent them: the shown, the older left, every piece's mark.
+  void _take(Map<String, dynamic> body) {
+    _line = body['line'] as Map<String, dynamic>;
+    _pieces = (body['pieces'] as List? ?? []).cast<Map<String, dynamic>>();
+    _more = (body['more'] as num?)?.toInt() ?? 0;
+    _marks = [for (final m in (body['marks'] as List? ?? _pieces)) markOf(Map<String, dynamic>.from(m as Map))];
+  }
+
+  /// A piece's mark: what the count and the weight's check read of it.
+  static Map<String, dynamic> markOf(Map<String, dynamic> p) => {
+        'id': p['id'],
+        'uncoded_at': p['uncoded_at'],
+        'model': p['model'] == null ? null : {'id': (p['model'] as Map)['id']},
+        'size': p['size'] == null ? null : {'id': (p['size'] as Map)['id']},
+        'weight': p['weight'],
+        'standing_weight': p['standing_weight'],
+      };
+
+  Future<void> _loadOlder() async {
+    final line = _line;
+    if (line == null || _pieces.isEmpty || _loadingOlder) return;
+    setState(() => _loadingOlder = true);
+    try {
+      final body = await _api.pieceOlder(
+        lineId: _isBatch(line) ? null : line['line_id'] as int?,
+        codingId: _isBatch(line) ? line['coding_id'] as int? : null,
+        before: _pieces.first['id'] as int,
+      );
+      if (!mounted || _line == null || _sourceKey(_line!) != _sourceKey(line)) return;
+      setState(() {
+        _pieces = [...(body['pieces'] as List? ?? []).cast<Map<String, dynamic>>(), ..._pieces];
+        _more = (body['more'] as num?)?.toInt() ?? 0;
+      });
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e);
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
+  }
+
   void _show(Map<String, dynamic> body) {
     setState(() {
-      _line = body['line'] as Map<String, dynamic>;
-      _pieces = (body['pieces'] as List? ?? []).cast<Map<String, dynamic>>();
+      _take(body);
       _last = null;
       _requestKey = null;
       _weight.clear();
@@ -288,8 +336,12 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
 
   // ── «العدد المسبق» (the owner, 7 Dec 2026) ─────────────────────────────
 
-  LocalDraftStore _planStore(Map<String, dynamic> line) => LocalDraftStore.of(
-      context, 'piece_station_plan:${_isBatch(line) ? 'coding:${line['coding_id']}' : 'line:${line['line_id']}'}');
+  /// A line's or a batch's own key -- its view is replaced at each piece, its key stays.
+  static String _sourceKey(Map<String, dynamic> line) =>
+      _isBatch(line) ? 'coding:${line['coding_id']}' : 'line:${line['line_id']}';
+
+  LocalDraftStore _planStore(Map<String, dynamic> line) =>
+      LocalDraftStore.of(context, 'piece_station_plan:${_sourceKey(line)}');
 
   Future<void> _loadPlan(Map<String, dynamic> line) async {
     final raw = await _planStore(line).read();
@@ -314,7 +366,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   /// This pile -- the model and the size chosen now -- in words.
   String get _pileWords => '$_modelWords${_sizeLabel == null ? '' : ' مقاس $_sizeLabel'}';
 
-  PlanCheck get _planNow => _plan.check(_pieces, _modelId, _sizeId, words: _pileWords);
+  PlanCheck get _planNow => _plan.check(_marks, _modelId, _sizeId, words: _pileWords);
 
   /// What is left of this pile, said beside the choices kept.
   String? get _planWords {
@@ -334,7 +386,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         if (_plan.entries[CodingPlan.keyOf(_modelId, id)] != null)
           id: _plan.entries[CodingPlan.keyOf(_modelId, id)]!.count,
     };
-    final coded = {for (final id in ids) id: CodingPlan.coded(_pieces, _modelId, id)};
+    final coded = {for (final id in ids) id: CodingPlan.coded(_marks, _modelId, id)};
     final chosen = await showDialog<Map<int?, int>>(
       context: context,
       builder: (_) => CodingPlanDialog(modelName: _modelWords, sizes: sizes, counts: counts, coded: coded),
@@ -717,7 +769,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   Future<bool> _weightLooksRight(double weight) async {
     final others = [
       // the scale's figure against the scale's: the pieces' standing weights
-      for (final p in _pieces)
+      for (final p in _marks)
         if (((p['standing_weight'] ?? p['weight']) as num? ?? 0) > 0)
           ((p['standing_weight'] ?? p['weight']) as num).toDouble(),
     ];
@@ -871,6 +923,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         q['id'] == p['id'] ? {...q, 'model': after['model'], 'size': after['size']} : q;
     setState(() {
       _pieces = [for (final q in _pieces) withIt(q)];
+      _marks = [for (final q in _marks) withIt(q)];
       if (_last != null) _last = withIt(_last!);
     });
   }
@@ -908,8 +961,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
           : await _api.pieceLine(line['line_id'] as int);
       if (!mounted) return;
       setState(() {
-        _line = body['line'] as Map<String, dynamic>;
-        _pieces = (body['pieces'] as List? ?? []).cast<Map<String, dynamic>>();
+        _take(body);
         if (_last?['id'] == p['id']) _last = null;
         _weighed = null;
       });
@@ -923,7 +975,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
 
   /// A batch with no weight ended: it takes no piece after; nothing written but its end.
   Future<void> _endBatch(Map<String, dynamic> line) async {
-    final left = _plan.unfinished(_pieces);
+    final left = _plan.unfinished(_marks);
     if (left.isNotEmpty) {
       final end = await showDialog<bool>(
         context: context,
@@ -934,7 +986,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
             title: const Text('العدد المسبق لم يكتمل'),
             // each model -- its sizes' sum -- then each size left
             content: Text([
-              for (final (name, done, count) in _plan.byModel(_pieces))
+              for (final (name, done, count) in _plan.byModel(_marks))
                 if (done < count) '$name: رُمّز $done من $count، بقيت ${count - done}',
               for (final (e, n) in left) '${e.words}: بقيت $n',
             ].join('\n')),
@@ -972,6 +1024,8 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     setState(() {
       _line = null;
       _pieces = const [];
+      _marks = const [];
+      _more = 0;
       _last = null;
     });
     await _loadPending();
@@ -1048,6 +1102,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       setState(() {
         _line = saved['line'] as Map<String, dynamic>;
         _pieces = [..._pieces.where((p) => p['id'] != piece['id']), piece];
+        _marks = [..._marks.where((p) => p['id'] != piece['id']), markOf(piece)];
         _last = piece;
         _requestKey = null;
         _saving = false;
@@ -2011,8 +2066,18 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
               _currentCard(context),
             ],
             const SizedBox(height: 16),
-            Text('قطع السطر (${_pieces.length})', style: theme.textTheme.titleSmall),
+            Text('قطع السطر (${_marks.length})', style: theme.textTheme.titleSmall),
             for (final p in _pieces.reversed) _logRow(context, p),
+            if (_more > 0)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const Key('station-older'),
+                  onPressed: _loadingOlder ? null : _loadOlder,
+                  icon: const Icon(Icons.expand_more),
+                  label: Text('عرض الأقدم ($_more)'),
+                ),
+              ),
           ],
         ),
       ),

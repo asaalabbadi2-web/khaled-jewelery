@@ -5864,10 +5864,17 @@ class ApiService {
     return (body['lines'] as List? ?? []).cast<Map<String, dynamic>>();
   }
 
-  /// A line and its pieces, each with its wage or none while unknown.
-  /// `{line: {...}, pieces: [...]}`.
+  /// A line and its newest pieces, each with its wage or none while unknown;
+  /// `more`, the older ones left; `marks`, every piece's model, size and weight.
+  /// `{line: {...}, pieces: [...], more, marks: [...]}`.
   Future<Map<String, dynamic>> pieceLine(int lineId) =>
       _getMap('/pieces/lines/$lineId', fallback: 'تعذّر تحميل السطر');
+
+  /// A line's or a batch's older pieces, in full, before the piece [before]. `{pieces, more}`.
+  Future<Map<String, dynamic>> pieceOlder({int? lineId, int? codingId, required int before}) => _getMap(
+        lineId != null ? '/pieces/lines/$lineId/pieces?before=$before' : '/pieces/codings/$codingId/pieces?before=$before',
+        fallback: 'تعذّر تحميل القطع الأقدم',
+      );
 
   /// A piece's label (ADR-097): its job saved, then run -- printed, its tag
   /// written, read back and adopted. `request_key`, `kind` (first, reprint),
@@ -5998,7 +6005,7 @@ class ApiService {
         fallback: 'لا قطعة بهذا الرقم',
       );
 
-  /// A batch of existing stock and its pieces (R3.5). `{line, pieces}`.
+  /// A batch of existing stock and its pieces (R3.5), as a line's. `{line, pieces, more, marks}`.
   Future<Map<String, dynamic>> pieceCoding(int codingId) =>
       _getMap('/pieces/codings/$codingId', fallback: 'تعذّر تحميل دفعة الترميز');
 

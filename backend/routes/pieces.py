@@ -2,9 +2,12 @@
 
 GET  /api/pieces/pending          -- posted receipt lines of categories tracked
      by the piece with weight left to code: their pieces counted, the rest.
-GET  /api/pieces/lines/<line_id>  -- a line and its pieces, each with its wage
-     (read from its line, §6) or «بانتظار الفاتورة».
-GET  /api/pieces/codings/<id>     -- a batch of existing stock and its pieces.
+GET  /api/pieces/lines/<line_id>  -- a line and its newest pieces (50), each with its wage
+     (read from its line, §6) or «بانتظار الفاتورة»; «more», the older ones left; «marks», every
+     piece's model, size and weight -- what the station counts and checks (services/pieces.station_pieces).
+GET  /api/pieces/codings/<id>     -- a batch of existing stock and its pieces, the same.
+GET  /api/pieces/lines/<line_id>/pieces?before=<piece id>, /api/pieces/codings/<id>/pieces?before=
+     -- the older pieces, 50 in full, and «more».
 POST /api/pieces                  -- a piece under a line (line_id) or a batch
      (coding_id): weight, stones_weight, model_id, size_id (ADR-093), a
      batch's piece its wage (per gram, or the whole with wage_whole: true),
@@ -70,7 +73,8 @@ from sqlalchemy.exc import IntegrityError
 from auth_decorators import require_permission
 from models import Category, InvoiceItem, Item, SafeBox, StockCoding, db
 from services.pieces import (PieceRefused, coded_lines, coding_view, free_grams, line_pieces, line_view, open_coding,
-                             pending_lines, piece_source, piece_view, piece_views, register_piece, reserved_grams)
+                             pending_lines, piece_source, piece_view, register_piece, reserved_grams,
+                             station_pieces)
 
 pieces_bp = Blueprint('pieces', __name__)
 
@@ -103,7 +107,24 @@ def station_line(line_id: int):
     line = db.session.get(InvoiceItem, line_id)
     if line is None:
         return jsonify({'error': 'not_found', 'message': 'سطر الاستلام غير موجود'}), 404
-    return jsonify({'line': line_view(line), 'pieces': piece_views(line_pieces(line))}), 200
+    return jsonify({'line': line_view(line), **station_pieces(line)}), 200
+
+
+@pieces_bp.route('/pieces/lines/<int:line_id>/pieces', methods=['GET'])
+@require_permission('items.view')
+def station_line_older(line_id: int):
+    """A line's older pieces, in full, before [before] -- the station's log scrolled back."""
+    line = db.session.get(InvoiceItem, line_id)
+    if line is None:
+        return jsonify({'error': 'not_found', 'message': 'سطر الاستلام غير موجود'}), 404
+    return _older(line)
+
+
+def _older(source):
+    before = request.args.get('before', type=int)
+    if before is None:
+        return jsonify({'error': 'invalid', 'message': 'رقم القطعة مطلوب'}), 400
+    return jsonify(station_pieces(source, before=before)), 200
 
 
 @pieces_bp.route('/pieces/invoices/<int:invoice_id>/coded-lines', methods=['GET'])
@@ -120,7 +141,17 @@ def station_coding(coding_id: int):
     batch = db.session.get(StockCoding, coding_id)
     if batch is None:
         return jsonify({'error': 'not_found', 'message': 'دفعة الترميز غير موجودة'}), 404
-    return jsonify({'line': coding_view(batch), 'pieces': piece_views(line_pieces(batch))}), 200
+    return jsonify({'line': coding_view(batch), **station_pieces(batch)}), 200
+
+
+@pieces_bp.route('/pieces/codings/<int:coding_id>/pieces', methods=['GET'])
+@require_permission('items.view')
+def station_coding_older(coding_id: int):
+    """A batch's older pieces, in full, before [before]."""
+    batch = db.session.get(StockCoding, coding_id)
+    if batch is None:
+        return jsonify({'error': 'not_found', 'message': 'دفعة الترميز غير موجودة'}), 404
+    return _older(batch)
 
 
 def _view(source):

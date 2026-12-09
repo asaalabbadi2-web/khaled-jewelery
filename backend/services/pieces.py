@@ -243,10 +243,11 @@ def weigh(source, *, weight, stones_weight=0.0, over_rest_ok: bool = False) -> d
             'net_weight': net, 'rest': rest, 'rest_after': round(rest - grams + over, 3), 'over_rest': over}
 
 
-def piece_weights(piece: Item) -> dict:
+def piece_weights(piece: Item, kind=None) -> dict:
     """A piece's weights read from its grams in the books and its source's
-    stones: its standing weight -- what the scale said -- and its net."""
-    kind = stones_kind(piece_source(piece))
+    stones: its standing weight -- what the scale said -- and its net. Its
+    source's stones kind given, a list's pieces do not each read it."""
+    kind = kind or stones_kind(piece_source(piece))
     grams, stones = float(piece.weight or 0.0), float(piece.stones_weight or 0.0)
     standing = grams + stones if kind == STONES_PRICED else grams
     return {'stones_kind': kind, 'standing_weight': round(standing, 3), 'net_weight': round(standing - stones, 3)}
@@ -874,6 +875,33 @@ def piece_views(pieces) -> list[dict]:
             'created_by': piece.created_by, 'tag': tag.value if tag is not None else None,
             'label': labels[piece.id]})
     return views
+
+
+STATION_SHOWN = 50
+
+
+def piece_mark(piece: Item, kind: str) -> dict:
+    """What the station counts and checks of a piece it does not show: its model's and size's ids, as a
+    view says them, and its weights -- the count by model and size, the weight's check (the owner,
+    9 Dec 2026: a batch of 871 sent whole at each opening)."""
+    return {'id': piece.id, 'uncoded_at': None,
+            'model': {'id': piece.model_id} if getattr(piece, 'model_id', None) else None,
+            'size': {'id': piece.size_id} if getattr(piece, 'size_id', None) else None,
+            'weight': round(float(piece.weight or 0.0), 3),
+            'standing_weight': piece_weights(piece, kind)['standing_weight']}
+
+
+def station_pieces(source, *, before=None, limit: int = STATION_SHOWN) -> dict:
+    """A line's or a batch's pieces as the station opens them: the newest [limit] in full, how many older
+    are left, and -- on opening -- every piece's mark. [before] a piece id: the older ones, in full."""
+    pieces = line_pieces(source)
+    older = [p for p in pieces if before is None or p.id < int(before)]
+    shown = older[-limit:] if limit > 0 else []
+    out = {'pieces': piece_views(shown), 'more': len(older) - len(shown)}
+    if before is None:
+        kind = stones_kind(source)
+        out['marks'] = [piece_mark(p, kind) for p in pieces]
+    return out
 
 
 def label_state(piece: Item):

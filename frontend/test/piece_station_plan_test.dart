@@ -35,9 +35,17 @@ class _Api extends ApiService {
   @override
   Future<List<Map<String, dynamic>>> piecesPending() async => [_batch()];
 
+  /// Pieces coded before, not among those shown -- the server sends only the newest in full, and every
+  /// piece's mark (the owner, 9 Dec 2026).
+  List<Map<String, dynamic>> earlier = const [];
+
   @override
-  Future<Map<String, dynamic>> pieceCoding(int codingId) async =>
-      {'line': _batch(pieces: pieces.length), 'pieces': pieces};
+  Future<Map<String, dynamic>> pieceCoding(int codingId) async => {
+        'line': _batch(pieces: earlier.length + pieces.length),
+        'pieces': pieces,
+        'more': earlier.length,
+        'marks': [...earlier, ...pieces],
+      };
 
   @override
   Future<List<Map<String, dynamic>>> getPieceModels({int? categoryId, String? q, bool includeInactive = false}) async =>
@@ -141,6 +149,24 @@ void main() {
     await _size(tester, 13);
     await _piece(tester);
     expect([for (final b in api.sent) b['size_id']], [12, 12, 13]);
+  });
+
+  // the owner, 9 Dec 2026: a batch opens with its newest pieces in full; its count reads every piece's mark
+  testWidgets('the count reads the pieces coded before, shown or not', (tester) async {
+    final api = _Api()
+      ..earlier = [
+        for (var i = 0; i < 2; i++)
+          {'id': 50 + i, 'uncoded_at': null, 'model': {'id': 5}, 'size': {'id': 12}, 'weight': 12.4,
+           'standing_weight': 12.4},
+      ];
+    await _open(tester, api);
+    await _model(tester, 5);
+    await _count(tester, {12: '2'});
+    await _size(tester, 12);
+    expect(_said(tester), contains('بقي 0 من 2'));
+    await _piece(tester);
+    expect(api.sent, isEmpty, reason: 'the two coded before are counted, though not shown');
+    expect(find.byKey(const Key('plan-refused')), findsOneWidget);
   });
 
   testWidgets('«زِد العدد»: the count was wrong -- raised by one, and the piece coded', (tester) async {
