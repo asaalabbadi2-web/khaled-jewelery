@@ -580,14 +580,15 @@ def print_jobs_open():
 def label_printer_status(printer_id: int):
     """Ready, or what stops it -- in the shop's words; «لا تردّ» when it does not answer. Asked in the
     printer's turn (the owner, 7 Dec 2026): a label printing, it is not asked -- said busy -- or its answer,
-    the label's tag, would come to this talk instead of the label's."""
+    the label's tag, would come to this talk instead of the label's. Said busy at once, the turn not waited
+    for (9 Dec 2026): asked every 15 seconds, waiting held one of the server's two workers."""
     from models import LabelPrinter
     from services import label_printing
     from services.printer_link import UNREACHABLE, PrinterUnreachable, ZebraLink
     printer = db.session.get(LabelPrinter, printer_id)
     if printer is None:
         return jsonify({'error': 'not_found', 'message': 'الطابعة غير موجودة'}), 404
-    with label_printing.printer_turn(printer.id) as mine:
+    with label_printing.printer_turn(printer.id, wait=0) as mine:
         if not mine:
             state = label_printing.PrinterBusy().state
         else:

@@ -582,8 +582,9 @@ def test_the_route_says_the_printer_is_busy(auth_headers):
 # attempts fell on the station's 15-second beat (in three runs, 0.97, 0.95 and 0.82 of one phase; ~0.3 by
 # chance). Every talk with a printer takes its turn, as a label does.
 
-def _held_printer_route(auth_headers, method, path, **kw):
-    """*path* asked of a printer whose turn another holds -- the printer a socket that records what it hears."""
+def _held_printer_route(auth_headers, method, path, lock_wait=0.0, **kw):
+    """*path* asked of a printer whose turn another holds -- the printer a socket that records what it hears.
+    [lock_wait] None: the engine's own wait."""
     from flask import g
     from tests.test_wage_treatment_follows_the_setting import flask_app
     import services.label_printing as engine
@@ -593,7 +594,8 @@ def _held_printer_route(auth_headers, method, path, **kw):
     db.session.flush()
     busy = _Turn(printer.id, wait=0.0)
     assert busy.__enter__() is True                       # a label printing
-    saved, engine.LOCK_WAIT = engine.LOCK_WAIT, 0.0
+    saved = engine.LOCK_WAIT
+    engine.LOCK_WAIT = saved if lock_wait is None else lock_wait
     try:
         g.pop('current_user', None)
         r = getattr(flask_app.test_client(), method)(path.format(id=printer.id), headers=auth_headers, **kw)
@@ -610,6 +612,17 @@ def test_its_state_is_not_asked_while_a_label_prints(auth_headers):
     body = r.get_json()
     assert r.status_code == 200 and body['status']['busy'] is True and body['status']['ready'] is True, \
         'said busy, not stopped: the station keeps coding'
+
+
+def test_its_state_asked_while_a_label_prints_is_said_busy_at_once(auth_headers):
+    """(the owner, 9 Dec 2026: «سؤال حالة الطابعة بلا انتظار») -- the station asks every 15 seconds; waiting
+    out the label's turn (5 seconds) held one of the server's two workers, every other request queued behind
+    it. Not waited: busy at once, the printer still hearing nothing."""
+    import time
+    started = time.monotonic()
+    r, heard = _held_printer_route(auth_headers, 'get', '/api/label-printers/{id}/status', lock_wait=None)
+    assert time.monotonic() - started < 1.0, 'said busy at once, not after the label\'s turn is waited out'
+    assert heard == [] and r.get_json()['status']['busy'] is True
 
 
 @pytest.mark.parametrize('action', ['test-label', 'calibrate'])
