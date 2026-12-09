@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -16,6 +17,7 @@ import '../services/scale/scale_link.dart';
 import '../services/scale/scale_service.dart';
 import '../theme/app_breakpoints.dart';
 import '../theme/app_semantic_colors.dart';
+import '../utils/arabic_search.dart';
 import '../utils/bidi.dart' show ltrIsolate;
 import '../utils/coding_plan.dart';
 import '../utils/local_draft_store.dart';
@@ -29,7 +31,7 @@ import '../widgets/piece_edit_dialog.dart';
 import '../widgets/piece_label_actions.dart';
 import 'label_printers_screen.dart';
 import '../widgets/scale_strip.dart';
-import 'piece_model_form_screen.dart' show ModelImage;
+import 'piece_model_form_screen.dart' show ModelImage, PhotoPicker, pickModelPhoto, sendModelPhoto;
 
 /// «محطة ترميز القطع» (ADR-087 R3.4): the pieces of a received line, one by
 /// one -- each weighed (typed until the scale is linked, R5), numbered by the
@@ -40,8 +42,11 @@ import 'piece_model_form_screen.dart' show ModelImage;
 /// gram or the piece's whole (ADR-096 §4; the owner, 19 Nov 2026). The laws
 /// are the server's: this screen sends and says.
 class PieceStationScreen extends StatefulWidget {
-  const PieceStationScreen({super.key, this.api, this.scale});
+  const PieceStationScreen({super.key, this.api, this.scale, this.pickPhoto = pickModelPhoto});
   final ApiService? api;
+
+  /// A model's photo chosen, when one is added here (tests give bytes).
+  final PhotoPicker pickPhoto;
 
   /// The app's one scale (ADR-106); none given, the app's own, if any.
   final ScaleService? scale;
@@ -470,13 +475,40 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     return named.isNotEmpty ? named : _systemSizes;
   }
 
+  /// A model added here by whoever codes, its category the line's (the owner, 9 Dec 2026: «المرمّز يضيف،
+  /// والصورة اختيارية»): its name, its photo if one is taken. A name the category has is that model --
+  /// chosen, said so. The models' screen keeps the rest: its supplier's code, its wage, its sizes.
+  Future<Map<String, dynamic>?> _addModel(String typed) async {
+    final line = _line;
+    if (line == null) return null;
+    final model = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _AddModelDialog(
+        api: _api,
+        typed: typed,
+        pickPhoto: widget.pickPhoto,
+        lineId: _isBatch(line) ? null : line['line_id'] as int?,
+        codingId: _isBatch(line) ? line['coding_id'] as int? : null,
+      ),
+    );
+    if (model == null || !mounted) return null;
+    setState(() {
+      _models = [..._models.where((m) => m['id'] != model['id']), model]
+        ..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
+    });
+    return model;
+  }
+
   Future<void> _chooseModel() async {
     // searched by its name or the supplier's code (the owner, 30 Nov 2026: «الموديلات … هل تدعم البحث؟»)
     var query = '';
+    // its letters as the shop writes them (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»)
     bool matches(Map<String, dynamic> m) {
-      final q = query.trim().toLowerCase();
-      return q.isEmpty || '${m['name']} ${m['supplier_code'] ?? ''}'.toLowerCase().contains(q);
+      final q = normalizeForSearch(query);
+      return q.isEmpty || normalizeForSearch('${m['name']} ${m['supplier_code'] ?? ''}').contains(q);
     }
+    // a name none has -- its letters read the same -- may be added (the owner: «المرمّز يضيف»)
+    bool named() => _models.any((m) => normalizeForSearch('${m['name']}') == normalizeForSearch(query));
 
     final chosen = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -488,7 +520,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            if (_models.length > 1)
+            if (_models.length > 1 || !_modelsFailed)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: TextField(
@@ -496,7 +528,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                   autofocus: true,
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search),
-                    hintText: 'ابحث باسم الموديل أو رمز المورد',
+                    hintText: 'ابحث باسم الموديل أو رمز المورد، أو اكتب اسم موديل جديد',
                   ),
                   onChanged: (text) => setSheet(() => query = text),
                 ),
@@ -522,8 +554,21 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                 subtitle: Text('${m['supplier_code'] ?? ''}'),
                 onTap: () => Navigator.pop(context, m),
               ),
-            if (!_models.any(matches))
+            if (!_models.any(matches) && query.trim().isEmpty)
+              const ListTile(title: Text('لا موديلات لهذا التصنيف: اكتب اسم موديل جديد')),
+            if (!_models.any(matches) && query.trim().isNotEmpty && _modelsFailed)
               const ListTile(title: Text('لا موديل بهذا البحث')),
+            if (query.trim().isNotEmpty && !named() && !_modelsFailed)
+              ListTile(
+                key: const Key('station-model-add'),
+                leading: const Icon(Icons.add),
+                title: Text('أضف موديل «${query.trim()}»'),
+                subtitle: const Text('إلى تصنيف السطر، والصورة اختيارية'),
+                onTap: () async {
+                  final added = await _addModel(query.trim());
+                  if (added != null && context.mounted) Navigator.pop(context, added);
+                },
+              ),
           ],
         ),
         ),
@@ -1342,9 +1387,14 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                       style: theme.textTheme.bodyMedium,
                     ),
                   ),
-                  if (_models.isNotEmpty)
+                  if (!_modelsFailed)
                     TextButton(
                       key: const Key('station-model-change'),
+                      // one line on the phone: the weight rises (the owner, 22 Nov 2026)
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       onPressed: _chooseModel,
                       child: Text(model == null ? 'اختيار' : 'تغيير'),
                     ),
@@ -1366,9 +1416,9 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
               ),
               title: Text(model == null ? 'بلا موديل' : '${model['name']}'),
               subtitle: Text(
-                failedWords ?? (_models.isEmpty ? 'لا موديلات لهذا التصنيف' : 'الموديل (اختياري)'),
+                failedWords ?? (_models.isEmpty ? 'لا موديلات لهذا التصنيف: أضف من «اختيار»' : 'الموديل (اختياري)'),
               ),
-              trailing: _models.isEmpty
+              trailing: _modelsFailed
                   ? null
                   : OutlinedButton(
                       key: const Key('station-model-change'),
@@ -2290,6 +2340,130 @@ class _FromStockDialogState extends State<_FromStockDialog> {
   }
 }
 
+
+/// «أضف موديل»: its name -- the one typed in the search -- and a photo if one is taken; saved, the model
+/// popped, the category's own when the name was taken (said so).
+class _AddModelDialog extends StatefulWidget {
+  const _AddModelDialog({
+    required this.api,
+    required this.typed,
+    required this.pickPhoto,
+    this.lineId,
+    this.codingId,
+  });
+
+  final ApiService api;
+  final String typed;
+  final PhotoPicker pickPhoto;
+  final int? lineId;
+  final int? codingId;
+
+  @override
+  State<_AddModelDialog> createState() => _AddModelDialogState();
+}
+
+class _AddModelDialogState extends State<_AddModelDialog> {
+  late final _name = TextEditingController(text: widget.typed);
+  ({Uint8List photo, int photoId, int thumbnailId})? _photo;
+  bool _sendingPhoto = false;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _choosePhoto() async {
+    final sent = await sendModelPhoto(context, widget.api, widget.pickPhoto,
+        sending: (on) { if (mounted) setState(() => _sendingPhoto = on); });
+    if (sent != null && mounted) setState(() => _photo = sent);
+  }
+
+  Future<void> _save() async {
+    final name = _name.text.trim();
+    if (name.isEmpty) return;
+    setState(() => _saving = true);
+    try {
+      final body = await widget.api.addStationModel(
+        lineId: widget.lineId,
+        codingId: widget.codingId,
+        name: name,
+        photoId: _photo?.photoId,
+        thumbnailId: _photo?.thumbnailId,
+      );
+      if (!mounted) return;
+      final model = Map<String, dynamic>.from(body['model'] as Map);
+      if (body['added'] == true) {
+        AppFeedback.success(context, 'أُضيف الموديل «${model['name']}»');
+      } else {
+        AppFeedback.success(context, '«${model['name']}» موجود في التصنيف: اخترته');
+      }
+      Navigator.of(context).pop(model);
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e, title: 'لم يُضَف الموديل');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = _photo;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        key: const Key('model-add'),
+        title: const Text('موديل جديد'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('model-add-name'),
+                controller: _name,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'اسم الموديل'),
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _save(),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  if (photo != null)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.memory(photo.photo, width: 56, height: 56, fit: BoxFit.cover),
+                    ),
+                  if (photo != null) const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    key: const Key('model-add-photo'),
+                    onPressed: _sendingPhoto || _saving ? null : _choosePhoto,
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: Text(_sendingPhoto ? 'تُرفع الصورة…' : photo == null ? 'صورة (اختيارية)' : 'تغيير الصورة'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text('رمز المورد والأجرة المتوقعة والمقاسات تُكمَل من شاشة الموديلات.',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('إلغاء')),
+          FilledButton(
+            key: const Key('model-add-save'),
+            onPressed: _saving || _sendingPhoto || _name.text.trim().isEmpty ? null : _save,
+            child: const Text('أضف واختره'),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// «إقفال الباقي»'s question: its reason, the dialog's own field -- popped with it, or nothing.
 class _CloseRestDialog extends StatefulWidget {

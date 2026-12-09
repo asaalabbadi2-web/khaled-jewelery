@@ -19,7 +19,7 @@ from services.attachments import (INVOICE, MAX_BYTES, ROLE_RIGHTS, AttachmentRef
 
 attachments_bp = Blueprint('attachments', __name__)
 
-SEND_RIGHTS = sorted({send for send, _ in ROLE_RIGHTS.values()})
+SEND_RIGHTS = sorted({right for sends, _ in ROLE_RIGHTS.values() for right in sends})
 SEE_RIGHTS = sorted({see for _, see in ROLE_RIGHTS.values()})
 
 
@@ -39,7 +39,7 @@ def attachments_upload():
     role = (request.form.get('role') or '').strip()
     if role not in ROLE_RIGHTS:
         return jsonify({'error': 'attachment_role_invalid', 'message': 'نوع المرفق غير معروف'}), 400
-    if not _may(ROLE_RIGHTS[role][0]):
+    if not any(_may(right) for right in ROLE_RIGHTS[role][0]):
         return jsonify({'error': 'permission_denied', 'message': 'لا صلاحية لرفع هذا النوع من الصور'}), 403
     upload = request.files.get('file')
     if upload is None:

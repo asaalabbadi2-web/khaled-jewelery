@@ -1,0 +1,23 @@
+{
+  "_comment": "A string as a search compares it -- read by frontend/test/arabic_search_test.dart (normalizeForSearch) and backend/tests/test_arabic_search_key.py (services/arabic_text.search_key): the two must agree, or a name found on one side is missed on the other (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»).",
+  "samples": [
+    ["بنجرة الشمس", "بنجره الشمس"],
+    ["بنجره الشمس", "بنجره الشمس"],
+    ["أساور", "اساور"],
+    ["إسوارة", "اسواره"],
+    ["آية", "ايه"],
+    ["ٱلقمر", "القمر"],
+    ["مستشفى", "مستشفي"],
+    ["مؤسسة", "موسسه"],
+    ["لؤلؤ", "لولو"],
+    ["قلائد", "قلايد"],
+    ["خَاتَمٌ", "خاتم"],
+    ["ذهـــب", "ذهب"],
+    ["عيار ٢١", "عيار 21"],
+    ["مقاس ۱۸", "مقاس 18"],
+    ["٢٫٥ جم", "2.5 جم"],
+    ["١٬٢٠٠", "1200"],
+    ["Cartier LOVE", "cartier love"],
+    ["  بنجرة  ", "بنجره"]
+  ]
+}

@@ -8,6 +8,9 @@ GET  /api/pieces/lines/<line_id>  -- a line and its newest pieces (50), each wit
 GET  /api/pieces/codings/<id>     -- a batch of existing stock and its pieces, the same.
 GET  /api/pieces/lines/<line_id>/pieces?before=<piece id>, /api/pieces/codings/<id>/pieces?before=
      -- the older pieces, 50 in full, and «more».
+POST /api/pieces/models           -- a model added at the station by whoever codes (items.create):
+     line_id or coding_id, name, photo_id and thumbnail_id; its category the source's; a name the
+     category has, its letters as a search reads them, is that model (services/piece_models.add_at_station).
 POST /api/pieces                  -- a piece under a line (line_id) or a batch
      (coding_id): weight, stones_weight, model_id, size_id (ADR-093), a
      batch's piece its wage (per gram, or the whole with wage_whole: true),
@@ -364,6 +367,30 @@ def stock_coding_open():
         return jsonify({'error': refused.code, 'message': refused.message}), 400
     db.session.commit()
     return jsonify({'line': coding_view(batch), 'pieces': []}), 201
+
+
+@pieces_bp.route('/pieces/models', methods=['POST'])
+@require_permission('items.create')
+def station_model_add():
+    """A model added at the station by whoever codes: {line_id | coding_id, name, photo_id, thumbnail_id};
+    its category the source's. A name the category has is that model: 200, «added» false."""
+    from services.piece_models import ModelRefused, add_at_station, model_view
+    data = request.get_json(silent=True) or {}
+    try:
+        source = (db.session.get(StockCoding, int(data['coding_id'])) if data.get('coding_id')
+                  else db.session.get(InvoiceItem, int(data['line_id'])) if data.get('line_id') else None)
+    except (TypeError, ValueError):
+        source = None
+    if source is None:
+        return jsonify({'error': 'not_found', 'message': 'السطر أو الدفعة غير موجودة'}), 404
+    try:
+        model, added = add_at_station(source, name=data.get('name'), photo_id=data.get('photo_id'),
+                                      thumbnail_id=data.get('thumbnail_id'), by=_by(), now=datetime.now())
+    except ModelRefused as refused:
+        db.session.rollback()
+        return jsonify({'error': refused.code, 'message': refused.message}), 400
+    db.session.commit()
+    return jsonify({'model': model_view(model), 'added': added}), 201 if added else 200
 
 
 @pieces_bp.route('/pieces/<int:piece_id>/uncode', methods=['POST'])

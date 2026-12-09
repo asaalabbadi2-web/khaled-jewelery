@@ -5870,6 +5870,23 @@ class ApiService {
   Future<Map<String, dynamic>> pieceLine(int lineId) =>
       _getMap('/pieces/lines/$lineId', fallback: 'تعذّر تحميل السطر');
 
+  /// A model added at the station by whoever codes: its name, and its photo if one was sent; its category
+  /// the line's or the batch's. `{model, added}` -- added false: the category's model of that name.
+  Future<Map<String, dynamic>> addStationModel({
+    int? lineId,
+    int? codingId,
+    required String name,
+    int? photoId,
+    int? thumbnailId,
+  }) =>
+      _postJson('/pieces/models', {
+        if (lineId != null) 'line_id': lineId,
+        if (codingId != null) 'coding_id': codingId,
+        'name': name,
+        if (photoId != null) 'photo_id': photoId,
+        if (thumbnailId != null) 'thumbnail_id': thumbnailId,
+      }, fallback: 'تعذّر إضافة الموديل');
+
   /// A line's or a batch's older pieces, in full, before the piece [before]. `{pieces, more}`.
   Future<Map<String, dynamic>> pieceOlder({int? lineId, int? codingId, required int before}) => _getMap(
         lineId != null ? '/pieces/lines/$lineId/pieces?before=$before' : '/pieces/codings/$codingId/pieces?before=$before',

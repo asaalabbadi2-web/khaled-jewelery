@@ -227,6 +227,28 @@ class _Api extends ApiService {
   @override
   Future<List<Map<String, dynamic>>> piecesPending() async => [_line()];
 
+  /// A model added at the station (the owner, 9 Dec 2026: «المرمّز يضيف»): recorded; the server's answer --
+  /// [modelTaken] the category's model of that name.
+  final modelsAdded = <Map<String, dynamic>>[];
+  Map<String, dynamic>? modelTaken;
+
+  @override
+  Future<Map<String, dynamic>> addStationModel({
+    int? lineId,
+    int? codingId,
+    required String name,
+    int? photoId,
+    int? thumbnailId,
+  }) async {
+    modelsAdded.add({'line_id': lineId, 'coding_id': codingId, 'name': name, 'photo_id': photoId});
+    if (modelTaken != null) return {'model': modelTaken, 'added': false};
+    return {
+      'model': {'id': 77, 'name': name, 'supplier_code': null, 'photo_id': photoId, 'thumbnail_id': null,
+                'is_active': true, 'sizes': []},
+      'added': true,
+    };
+  }
+
   /// The line's newest pieces shown, and the older ones left (the owner, 9 Dec 2026).
   List<Map<String, dynamic>> linePieces = const [];
   List<Map<String, dynamic>> olderPieces = const [];
@@ -1295,6 +1317,60 @@ void main() {
     await tester.pumpAndSettle();
     expect((api.printed.last['kind'], api.printed.last['piece_id']), ('reprint', 101));
     expect('${api.printed.last['reason']}', contains('المقاس'));
+  });
+
+  // the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف» -- «المرمّز يضيف، والصورة اختيارية»
+  testWidgets('a model searched however its letters are written; one none has added and chosen', (tester) async {
+    final api = _Api()
+      ..models = [
+        {'id': 5, 'name': 'بنجرة الشمس', 'supplier_code': 'A', 'thumbnail': null, 'is_active': true, 'sizes': []},
+        {'id': 6, 'name': 'بنجرة القمر', 'supplier_code': 'B', 'thumbnail': null, 'is_active': true, 'sizes': []},
+      ];
+    await _open(tester, api);
+    await tester.tap(find.byKey(const Key('station-model-change')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('station-model-search')), 'بنجره الشمس');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('station-model-5')), findsOneWidget, reason: 'ه finds ة');
+    expect(find.byKey(const Key('station-model-6')), findsNothing);
+    expect(find.byKey(const Key('station-model-add')), findsNothing, reason: 'the name the category has');
+    await tester.enterText(find.byKey(const Key('station-model-search')), 'بنجرة النجمة');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-model-add')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('model-add-name'))).controller!.text, 'بنجرة النجمة');
+    await tester.tap(find.byKey(const Key('model-add-save')));
+    await tester.pumpAndSettle();
+    expect(api.modelsAdded.single, {'line_id': 7, 'coding_id': null, 'name': 'بنجرة النجمة', 'photo_id': null},
+        reason: 'its category the line\'s, its photo none');
+    expect(find.textContaining('بنجرة النجمة'), findsWidgets, reason: 'chosen at once');
+    await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+    await tester.tap(find.byKey(const Key('piece-register')));
+    await tester.pumpAndSettle();
+    expect(api.sent.last['model_id'], 77, reason: 'the piece is of it');
+  });
+
+  testWidgets('a name another coder added a moment before is that model, chosen', (tester) async {
+    final api = _Api()
+      ..models = [
+        {'id': 5, 'name': 'بنجرة الشمس', 'supplier_code': 'A', 'thumbnail': null, 'is_active': true, 'sizes': []},
+      ]
+      ..modelTaken = {'id': 9, 'name': 'بنجرة النجمة', 'supplier_code': null, 'photo_id': null,
+                      'thumbnail_id': null, 'is_active': true, 'sizes': []};
+    await _open(tester, api);
+    await tester.tap(find.byKey(const Key('station-model-change')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('station-model-search')), 'بنجره النجمه');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-model-add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('model-add-save')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('موجود في التصنيف'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+    await tester.tap(find.byKey(const Key('piece-register')));
+    await tester.pumpAndSettle();
+    expect(api.sent.last['model_id'], 9);
   });
 
   testWidgets('no edit without «تعديل الأصناف»', (tester) async {

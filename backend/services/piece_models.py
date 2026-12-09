@@ -62,13 +62,21 @@ def _category(category_id) -> Category:
     return category
 
 
-def _name_free(category_id: int, name: str, but=None) -> None:
+def named(category_id: int, name: str, but=None):
+    """The category's model of this name, its letters read as a search reads them -- «بنجره الشمس» is
+    «بنجرة الشمس» (the owner, 9 Dec 2026) -- or None."""
+    from services.arabic_text import search_key, search_key_sql
     q = PieceModel.query.filter(PieceModel.category_id == category_id,
-                                db.func.lower(PieceModel.name) == name.lower())
+                                search_key_sql(PieceModel.name) == search_key(name))
     if but is not None:
         q = q.filter(PieceModel.id != but.id)
-    if q.first():
-        raise ModelRefused('model_name_taken', f'يوجد موديل باسم «{name}» في هذا التصنيف')
+    return q.first()
+
+
+def _name_free(category_id: int, name: str, but=None) -> None:
+    taken = named(category_id, name, but=but)
+    if taken is not None:
+        raise ModelRefused('model_name_taken', f'يوجد موديل باسم «{taken.name}» في هذا التصنيف')
 
 
 def pieces_of(model_ids) -> dict:
@@ -163,8 +171,11 @@ def list_models(*, category_id=None, q=None, include_inactive=False) -> list:
         query = query.filter(PieceModel.is_active.is_(True))
     text = re.sub(r'\s+', ' ', str(q or '')).strip()
     if text:
-        like = f'%{text}%'
-        query = query.filter(db.or_(PieceModel.name.ilike(like), PieceModel.supplier_code.ilike(like)))
+        # its letters as a search reads them (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»)
+        from services.arabic_text import search_key, search_key_sql
+        like = f'%{search_key(text)}%'
+        query = query.filter(db.or_(search_key_sql(PieceModel.name).like(like),
+                                    search_key_sql(PieceModel.supplier_code).like(like)))
     models = query.order_by(PieceModel.name).all()
     counted = pieces_of([m.id for m in models])
     return [model_view(m, pieces=counted.get(m.id, 0)) for m in models]
@@ -188,6 +199,24 @@ def create_model(*, category_id, name, supplier_code=None, expected_wage_per_gra
     _set_sizes(model, size_ids)
     return model
 
+
+
+def add_at_station(source, *, name, photo_id=None, thumbnail_id=None, by: str, now):
+    """A model added at the coding station by whoever codes (the owner, 9 Dec 2026: «المرمّز يضيف،
+    والصورة اختيارية»): its name, and its photo if one is taken; its category its line's or its batch's,
+    never chosen. A name the category has -- its letters as a search reads them -- is that model,
+    chosen, not a second one: (model, added). Its supplier's code, its expected wage, its stones and its
+    sizes are the models' screen's. The caller commits."""
+    category_id = getattr(source, 'category_id', None)
+    if category_id is None:
+        raise ModelRefused('model_category_required', 'السطر بلا تصنيف: لا يُضاف له موديل')
+    taken = named(int(category_id), _name(name))
+    if taken is not None:
+        if not taken.is_active:
+            raise ModelRefused('model_stopped', f'«{taken.name}» موقوف: يُعاد من شاشة الموديلات')
+        return taken, False
+    return create_model(category_id=category_id, name=name, photo_id=photo_id, thumbnail_id=thumbnail_id,
+                        by=by, now=now), True
 
 _UNSET = object()
 

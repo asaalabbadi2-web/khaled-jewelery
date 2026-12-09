@@ -33,12 +33,15 @@ MODEL_PHOTO = 'model_photo'             # a piece model's photo and its thumbnai
 MODEL_THUMBNAIL = 'model_thumbnail'
 INVOICE = 'invoice'
 PIECE_MODEL = 'piece_model'
-# Each kind its right to send it and to see it: a scrap purchase's photos are
-# the invoices', a model's the items'.
+# Each kind the rights to send it -- any of them -- and the right to see it: a
+# scrap purchase's photos are the invoices', a model's the items' -- sent by who
+# edits the models, and by whoever codes a piece, who adds a model at the station
+# (the owner, 9 Dec 2026: «المرمّز يضيف، والصورة اختيارية»); linked only by a
+# model's own route, the station's or the models' screen's.
 ROLE_RIGHTS = {
-    SCRAP_GOLD_PHOTO: ('invoices.create', 'invoices.view'),
-    MODEL_PHOTO: ('items.edit', 'items.view'),
-    MODEL_THUMBNAIL: ('items.edit', 'items.view'),
+    SCRAP_GOLD_PHOTO: (('invoices.create',), 'invoices.view'),
+    MODEL_PHOTO: (('items.edit', 'items.create'), 'items.view'),
+    MODEL_THUMBNAIL: (('items.edit', 'items.create'), 'items.view'),
 }
 _EXT = {'jpeg': 'jpg', 'png': 'png', 'webp': 'webp'}
 _MIME = {'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'}

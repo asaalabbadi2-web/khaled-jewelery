@@ -100,6 +100,11 @@ def test_searched_by_its_number_its_name_or_a_tag_read(three):
     assert _codes(pieces_list(q=epc_of(kept.item_code), state='all', today=TODAY)) == [kept.item_code]
     assert len(pieces_list(q=kept.name[:3], state='all', today=TODAY)['pieces']) == 3
     assert _codes(pieces_list(q='لا اسم كهذا', state='all', today=TODAY)) == []
+    # its name's letters as the shop writes them (the owner, 9 Dec 2026: «بالبحث نعاني من تطابق الحروف»)
+    kept.name = 'بنجرة الشمس المحفورة'
+    db.session.flush()
+    for typed in ('بنجره الشمس', 'المحفوره', 'بنجـرة'):
+        assert _codes(pieces_list(q=typed, state='all', today=TODAY)) == [kept.item_code], typed
 
 
 def test_sorted_and_paged_by_the_server(three):

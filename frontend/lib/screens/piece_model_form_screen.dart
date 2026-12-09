@@ -285,6 +285,44 @@ Future<Uint8List?> pickModelPhoto(BuildContext context) async {
   return picked == null ? null : await picked.readAsBytes();
 }
 
+/// A model's photo chosen, cut to the piece (the owner, 27 Nov 2026), sized down here, and sent with its
+/// thumbnail to the store -- the model's form's and the station's (the owner, 9 Dec 2026: «المرمّز يضيف،
+/// والصورة اختيارية»); the model saved links them. Null when none was chosen, or it was refused (said).
+/// [sending] is told while it is being sent.
+Future<({Uint8List photo, int photoId, int thumbnailId})?> sendModelPhoto(
+  BuildContext context,
+  ApiService api,
+  PhotoPicker pick, {
+  void Function(bool on)? sending,
+}) async {
+  final picked = await pick(context);
+  if (picked == null || !context.mounted) return null;
+  final bytes = await cropToPiece(context, picked);
+  if (bytes == null || !context.mounted) return null;
+  ({Uint8List photo, Uint8List thumbnail})? pair;
+  try {
+    pair = modelPhotoPair(bytes);
+  } on FormatException catch (e) {
+    AppFeedback.error(context, e.message);
+    return null;
+  }
+  if (pair == null) {
+    AppFeedback.error(context, 'الملف ليس صورة');
+    return null;
+  }
+  sending?.call(true);
+  try {
+    final photo = await api.uploadAttachment(pair.photo, role: 'model_photo');
+    final thumbnail = await api.uploadAttachment(pair.thumbnail, role: 'model_thumbnail');
+    return (photo: pair.photo, photoId: photo['id'] as int, thumbnailId: thumbnail['id'] as int);
+  } catch (e) {
+    if (context.mounted) AppFeedback.error(context, e, title: 'لم تُرفع الصورة');
+    return null;
+  } finally {
+    sending?.call(false);
+  }
+}
+
 /// «إعداد الموديل» (ADR-093 M1): its photo, name, category, supplier's code,
 /// expected wage, stones, and the sizes it comes in -- of its category's
 /// size system. A piece's wage is its invoice's: this one is compared at
@@ -390,38 +428,15 @@ class _PieceModelFormScreenState extends State<PieceModelFormScreen> {
   /// A photo chosen: sized down here, then the photo and its thumbnail
   /// sent to the store; the model saved links them.
   Future<void> _choosePhoto() async {
-    final picked = await widget.pickPhoto(context);
-    if (picked == null || !mounted) return;
-    // cut to the piece, or kept whole (the owner, 27 Nov 2026)
-    final bytes = await cropToPiece(context, picked);
-    if (bytes == null || !mounted) return;
-    ({Uint8List photo, Uint8List thumbnail})? pair;
-    try {
-      pair = modelPhotoPair(bytes);
-    } on FormatException catch (e) {
-      AppFeedback.error(context, e.message);
-      return;
-    }
-    if (pair == null) {
-      AppFeedback.error(context, 'الملف ليس صورة');
-      return;
-    }
-    setState(() => _sendingPhoto = true);
-    try {
-      final photo = await widget.api.uploadAttachment(pair.photo, role: 'model_photo');
-      final thumbnail = await widget.api.uploadAttachment(pair.thumbnail, role: 'model_thumbnail');
-      if (!mounted) return;
-      setState(() {
-        _photoBytes = pair!.photo;
-        _photoId = photo['id'] as int;
-        _thumbnailId = thumbnail['id'] as int;
-        _photoChanged = true;
-      });
-    } catch (e) {
-      if (mounted) AppFeedback.error(context, e, title: 'لم تُرفع الصورة');
-    } finally {
-      if (mounted) setState(() => _sendingPhoto = false);
-    }
+    final sent = await sendModelPhoto(context, widget.api, widget.pickPhoto,
+        sending: (on) { if (mounted) setState(() => _sendingPhoto = on); });
+    if (sent == null || !mounted) return;
+    setState(() {
+      _photoBytes = sent.photo;
+      _photoId = sent.photoId;
+      _thumbnailId = sent.thumbnailId;
+      _photoChanged = true;
+    });
   }
 
   Future<void> _save() async {
