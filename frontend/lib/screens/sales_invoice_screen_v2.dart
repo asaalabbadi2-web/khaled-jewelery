@@ -2650,19 +2650,19 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     ];
     final thumbnail = item['model_thumbnail_id'] as int?;
     final karat = item['karat']?.toString() ?? '-';
-    return Card(
+    return ColoredBox(
       key: ValueKey('sale-item-choice-${item['id']}'),
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: why == null ? 0.4 : 0.15),
+      color: why == null ? Colors.transparent : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
       child: ListTile(
         enabled: why == null,
+        contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 4),
         leading: ClipRRect(
           borderRadius: BorderRadius.circular(8),
           child: SizedBox(
-            width: 48,
-            height: 48,
+            width: 56,
+            height: 56,
             child: thumbnail != null
-                ? ModelImage(api: _api, attachmentId: thumbnail, fullId: item['model_photo_id'] as int?, height: 48)
+                ? ModelImage(api: _api, attachmentId: thumbnail, fullId: item['model_photo_id'] as int?, height: 56)
                 : ColoredBox(
                     color: theme.colorScheme.primary.withValues(alpha: 0.12),
                     child: Center(
@@ -2673,7 +2673,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
                   ),
           ),
         ),
-        title: Text(item['name']?.toString() ?? 'بدون اسم'),
+        title: Text(item['name']?.toString() ?? 'بدون اسم', style: theme.textTheme.titleSmall),
         subtitle: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2810,184 +2810,186 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
         }.toList()
           ..sort());
 
+    const sorts = {'weight_desc': 'الوزن: الأعلى أولًا', 'weight_asc': 'الوزن: الأقل أولًا', 'name': 'الاسم أبجديًا'};
+
+    // The list the room to be read (the owner, 9 Dec 2026: «حسن شكل الديالوج»): its own size -- a phone's
+    // whole screen, else at most 760 wide and most of the height -- the search and the filters on one row
+    // above it, what it holds counted.
     await showDialog(
       context: context,
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             final filteredItems = buildFilteredItems();
-            return AlertDialog(
-              title: Text(
-                'اختر صنف',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              content: SizedBox(
-                width: double.maxFinite,
-                height: 460,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: searchController,
-                      decoration: InputDecoration(
-                        labelText: 'بحث بالاسم، الكود أو الباركود',
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: searchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear),
-                                onPressed: () {
-                                  searchController.clear();
-                                  setDialogState(() => searchQuery = '');
-                                },
-                              )
-                            : null,
-                      ),
-                      onChanged: (value) =>
-                          setDialogState(() => searchQuery = value.trim()),
-                    ),
-                    const SizedBox(height: 12),
-                    if (sortedCategories.length > 1 || modelsOf(categoryFilter).isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Row(
-                          children: [
-                            if (sortedCategories.length > 1)
-                              Expanded(
-                                child: DropdownButtonFormField<int?>(
-                                  key: const Key('sale-items-category'),
-                                  initialValue: categoryFilter,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(labelText: 'التصنيف', isDense: true),
-                                  items: [
-                                    const DropdownMenuItem<int?>(value: null, child: Text('كل التصنيفات')),
-                                    for (final c in sortedCategories)
-                                      DropdownMenuItem<int?>(value: c.key, child: Text(c.value)),
-                                  ],
-                                  onChanged: (v) => setDialogState(() {
-                                    categoryFilter = v;
-                                    // a model of another category is no filter here
-                                    if (modelFilter != null && !modelsOf(v).contains(modelFilter)) modelFilter = null;
-                                  }),
-                                ),
-                              ),
-                            if (sortedCategories.length > 1 && modelsOf(categoryFilter).isNotEmpty)
-                              const SizedBox(width: 12),
-                            if (modelsOf(categoryFilter).isNotEmpty)
-                              Expanded(
-                                child: DropdownButtonFormField<String?>(
-                                  key: ValueKey('sale-items-model-$categoryFilter'),
-                                  initialValue: modelFilter,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(labelText: 'الموديل', isDense: true),
-                                  items: [
-                                    const DropdownMenuItem<String?>(value: null, child: Text('كل الموديلات')),
-                                    for (final m in modelsOf(categoryFilter))
-                                      DropdownMenuItem<String?>(value: m, child: Text(m)),
-                                  ],
-                                  onChanged: (v) => setDialogState(() => modelFilter = v),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    if (availableKarats.isNotEmpty) ...[
-                      Text(
-                        'تصفية حسب العيار',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            FilterChip(
-                              label: const Text('الكل'),
-                              selected: karatFilter == null,
-                              onSelected: (_) =>
-                                  setDialogState(() => karatFilter = null),
-                            ),
-                            const SizedBox(width: 8),
-                            ...sortedKarats.map(
-                              (karat) => Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  end: 8,
-                                ),
-                                child: FilterChip(
-                                  label: Text('عيار $karat'),
-                                  selected: karatFilter == karat,
-                                  onSelected: (_) =>
-                                      setDialogState(() => karatFilter = karat),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
+            final screen = MediaQuery.sizeOf(context);
+            final phone = screen.width < 600;
+            final models = modelsOf(categoryFilter);
+
+            Widget dropdown<T>({
+              required Key key,
+              required String label,
+              required T? value,
+              required List<DropdownMenuItem<T?>> items,
+              required ValueChanged<T?> onChanged,
+            }) =>
+                SizedBox(
+                  width: phone ? double.infinity : 200,
+                  child: DropdownButtonFormField<T?>(
+                    key: key,
+                    initialValue: value,
+                    isExpanded: true,
+                    decoration: InputDecoration(labelText: label, isDense: true),
+                    items: items,
+                    onChanged: onChanged,
+                  ),
+                );
+
+            final filters = Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (sortedCategories.length > 1)
+                  dropdown<int>(
+                    key: const Key('sale-items-category'),
+                    label: 'التصنيف',
+                    value: categoryFilter,
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('كل التصنيفات')),
+                      for (final c in sortedCategories) DropdownMenuItem<int?>(value: c.key, child: Text(c.value)),
                     ],
-                    Text(
-                      'ترتيب النتائج',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('وزن أعلى'),
-                          selected: sortMode == 'weight_desc',
-                          onSelected: (_) =>
-                              setDialogState(() => sortMode = 'weight_desc'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('وزن أقل'),
-                          selected: sortMode == 'weight_asc',
-                          onSelected: (_) =>
-                              setDialogState(() => sortMode = 'weight_asc'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('أبجدي'),
-                          selected: sortMode == 'name',
-                          onSelected: (_) =>
-                              setDialogState(() => sortMode = 'name'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: filteredItems.isEmpty
-                          ? Center(
-                              child: Text(
-                                'لا توجد أصناف مطابقة لخيارات البحث الحالية',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            )
-                          : ListView.builder(
-                              itemCount: filteredItems.length,
-                              itemBuilder: (context, index) {
-                                final item = filteredItems[index];
-                                return _itemChoiceTile(context, item, onTap: () {
-                                  Navigator.pop(context);
-                                  _addItemFromData(item);
-                                });
-                              },
-                            ),
-                    ),
+                    onChanged: (v) => setDialogState(() {
+                      categoryFilter = v;
+                      // a model of another category is no filter here
+                      if (modelFilter != null && !modelsOf(v).contains(modelFilter)) modelFilter = null;
+                    }),
+                  ),
+                if (models.isNotEmpty)
+                  dropdown<String>(
+                    key: ValueKey('sale-items-model-$categoryFilter'),
+                    label: 'الموديل',
+                    value: modelFilter,
+                    items: [
+                      const DropdownMenuItem<String?>(value: null, child: Text('كل الموديلات')),
+                      for (final m in models) DropdownMenuItem<String?>(value: m, child: Text(m)),
+                    ],
+                    onChanged: (v) => setDialogState(() => modelFilter = v),
+                  ),
+                if (sortedKarats.length > 1)
+                  SegmentedButton<String?>(
+                    key: const Key('sale-items-karat'),
+                    showSelectedIcon: false,
+                    segments: [
+                      const ButtonSegment<String?>(value: null, label: Text('كل العيارات')),
+                      for (final k in sortedKarats) ButtonSegment<String?>(value: k, label: Text(k)),
+                    ],
+                    selected: {karatFilter},
+                    onSelectionChanged: (v) => setDialogState(() => karatFilter = v.first),
+                  ),
+                PopupMenuButton<String>(
+                  key: const Key('sale-items-sort'),
+                  tooltip: 'الترتيب',
+                  initialValue: sortMode,
+                  onSelected: (v) => setDialogState(() => sortMode = v),
+                  itemBuilder: (_) => [
+                    for (final e in sorts.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
                   ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('إلغاء'),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.sort, size: 20, color: theme.colorScheme.primary),
+                      const SizedBox(width: 4),
+                      Text(sorts[sortMode]!, style: theme.textTheme.bodyMedium),
+                    ],
+                  ),
                 ),
               ],
+            );
+
+            final content = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 8, 4),
+                  child: Row(
+                    children: [
+                      Text('اختر صنف', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                      const SizedBox(width: 12),
+                      Text(
+                        filteredItems.length == _availableItems.length
+                            ? 'في المخزون: ${_availableItems.length}'
+                            : 'المعروض: ${filteredItems.length} من ${_availableItems.length}',
+                        key: const Key('sale-items-count'),
+                        style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'إغلاق',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: TextField(
+                    controller: searchController,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      hintText: 'ابحث بالاسم أو الموديل أو المقاس أو الرقم',
+                      prefixIcon: const Icon(Icons.search),
+                      isDense: true,
+                      suffixIcon: searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear),
+                              onPressed: () {
+                                searchController.clear();
+                                setDialogState(() => searchQuery = '');
+                              },
+                            )
+                          : null,
+                    ),
+                    onChanged: (value) => setDialogState(() => searchQuery = value.trim()),
+                  ),
+                ),
+                Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 8), child: filters),
+                const Divider(height: 1),
+                Expanded(
+                  child: filteredItems.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.search_off, size: 40, color: theme.colorScheme.onSurfaceVariant),
+                              const SizedBox(height: 8),
+                              Text('لا توجد أصناف مطابقة لخيارات البحث الحالية', style: theme.textTheme.bodyMedium),
+                            ],
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          itemCount: filteredItems.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1, indent: 84),
+                          itemBuilder: (context, index) {
+                            final item = filteredItems[index];
+                            return _itemChoiceTile(context, item, onTap: () {
+                              Navigator.pop(context);
+                              _addItemFromData(item);
+                            });
+                          },
+                        ),
+                ),
+              ],
+            );
+
+            if (phone) return Dialog.fullscreen(child: SafeArea(child: content));
+            return Dialog(
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 760, maxHeight: math.max(420.0, screen.height * 0.85)),
+                child: SizedBox(height: math.max(420.0, screen.height * 0.85), child: content),
+              ),
             );
           },
         );

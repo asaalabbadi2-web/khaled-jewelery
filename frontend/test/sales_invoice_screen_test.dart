@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/providers/sales_race_refresh_provider.dart';
@@ -125,6 +126,15 @@ void main() {
         ],
         child: MaterialApp(
           theme: theme ?? LightTheme.theme,
+          // the app's language, as main.dart sets it: Arabic, right to left -- its dialogs too, drawn on the
+          // app's layer, not the screen's (the owner, 9 Dec 2026: «العناصر جهة اليسار وليس اليمين»)
+          locale: const Locale('ar'),
+          supportedLocales: const [Locale('ar'), Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: Builder(
@@ -381,6 +391,7 @@ void main() {
       for (final id in [61, 62, 63]) {
         expect(find.byKey(ValueKey('sale-item-choice-$id')), findsOneWidget, reason: 'all, before any filter');
       }
+      await shotWidths(tester, 'sale_items_dialog');
       await tester.tap(find.byKey(const Key('sale-items-category')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('خاتم ذهب 21').last);
@@ -398,6 +409,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('sale-item-choice-62')), findsOneWidget);
       expect(find.byKey(const ValueKey('sale-item-choice-61')), findsNothing, reason: 'another model');
+      expect(find.text('المعروض: 1 من 3'), findsOneWidget, reason: 'what it holds counted');
+      // the order a menu, not a row of its own: the lightest first
+      await tester.tap(find.byKey(const ValueKey('sale-items-model-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('كل الموديلات').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sale-items-sort')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('الوزن: الأقل أولًا').last);
+      await tester.pumpAndSettle();
+      final top = tester.getTopLeft(find.byKey(const ValueKey('sale-item-choice-61'))).dy;
+      expect(top, lessThan(tester.getTopLeft(find.byKey(const ValueKey('sale-item-choice-62'))).dy),
+          reason: '10.61 above 10.62');
     });
 
     // The owner, 1 Dec 2026: a piece read on the sale shows what it looks like -- its model's photo, the
