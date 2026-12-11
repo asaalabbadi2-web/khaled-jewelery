@@ -450,6 +450,13 @@ void main() {
         link.weighs(grams, stable: stable);
         await tester.pump();
         await tester.pump();
+        if (stable) {
+          // the scale says a stable figure on and on: again a second later -- held (ScaleCapture.hold)
+          await tester.pump(const Duration(seconds: 1));
+          link.weighs(grams);
+          await tester.pump();
+          await tester.pump();
+        }
       }
       await type(tester, 'stones', '0');
       final standing = tester.widget<TextField>(find.byKey(const Key('scrap-entry-standing')));

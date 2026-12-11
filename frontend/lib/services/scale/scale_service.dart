@@ -5,6 +5,8 @@ library;
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
+
 import 'package:flutter/foundation.dart';
 
 import '../../src/scale_link_platform.dart';
@@ -56,6 +58,10 @@ class ScaleService extends ChangeNotifier {
   static const recentKept = 30;
 
   final _answers = StreamController<ScaleAnswer>.broadcast();
+
+  // the figure standing stable now, and since when (ScaleWeight.heldFor)
+  double? _heldGrams;
+  DateTime _heldSince = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Every answer, as it comes: each screen takes its own pieces from it.
   Stream<ScaleAnswer> get answers => _answers.stream;
@@ -112,7 +118,13 @@ class ScaleService extends ChangeNotifier {
       if (_state == ScaleState.silent) _set(ScaleState.connected, _model ?? 'الميزان متصل');
       switch (answer) {
         case ScaleWeight():
-          _weight = answer;
+          // how long this same figure has stood stable: the scale's own «stable» comes at the slightest pause
+          final now = clock.now();
+          if (!answer.stable || _heldGrams != answer.grams) {
+            _heldGrams = answer.stable ? answer.grams : null;
+            _heldSince = now;
+          }
+          _weight = answer.holding(answer.stable ? now.difference(_heldSince) : Duration.zero);
           _refusal = null;
         case ScaleRefusal():
           _refusal = answer;
@@ -129,7 +141,7 @@ class ScaleService extends ChangeNotifier {
         _awaiting?.complete();
         _awaiting = null;
       }
-      if (!_answers.isClosed) _answers.add(answer);
+      if (!_answers.isClosed) _answers.add(answer is ScaleWeight ? _weight! : answer);
       if (!_disposed) notifyListeners();
     }
   }

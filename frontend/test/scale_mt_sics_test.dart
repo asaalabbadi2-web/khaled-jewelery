@@ -79,7 +79,9 @@ void main() {
   });
 
   group('a piece captured', () {
-    ScaleWeight w(double g, {bool stable = true}) => ScaleWeight(g, stable: stable);
+    // stable and held a second, as the scale says a piece lying still (ScaleService measures the hold)
+    ScaleWeight w(double g, {bool stable = true, Duration? held}) =>
+        ScaleWeight(g, stable: stable, heldFor: held ?? (stable ? ScaleCapture.hold : Duration.zero));
 
     test('not before the pan was seen empty: a piece already on it is not taken', () {
       final c = ScaleCapture();
@@ -111,6 +113,24 @@ void main() {
       c.feed(w(-0.01));
       expect(c.armed, isTrue);
       expect(c.feed(w(1.54)), 1.54);
+    });
+
+    // the owner, 11 Dec 2026: «طباعة اوزان بوزن اقل من ملي جرام رغم ان الوزن يتعدا الجرامات»
+    test('a trace between two pieces -- 0.01, 0.08 -- is the pan empty, never a piece', () {
+      final c = ScaleCapture();
+      c.feed(w(0.00));
+      expect(c.feed(w(0.01)), isNull);
+      expect(c.feed(w(0.08)), isNull);
+      expect(c.armed, isTrue, reason: 'still waiting for the piece');
+      expect(c.feed(w(2.17)), 2.17);
+    });
+
+    test('stable at once is not enough: the same figure a second before it is taken', () {
+      final c = ScaleCapture();
+      c.feed(w(0.00));
+      expect(c.feed(w(0.48, held: Duration.zero)), isNull, reason: 'the scale said stable, still settling');
+      expect(c.feed(w(0.56, held: const Duration(milliseconds: 400))), isNull);
+      expect(c.feed(w(0.56, held: const Duration(seconds: 1))), 0.56);
     });
 
     test('released on demand: the station asks again after the field was cleared by hand', () {

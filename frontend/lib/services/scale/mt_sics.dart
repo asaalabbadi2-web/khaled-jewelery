@@ -11,14 +11,22 @@ sealed class ScaleAnswer {
   const ScaleAnswer();
 }
 
-/// A weight: stable (`S S`) or still moving (`S D`).
+/// A weight: stable (`S S`) or still moving (`S D`) -- and, stable, how long the
+/// scale has said this same figure (ScaleService): the scale calls a weight stable
+/// at the slightest pause (the owner, 11 Dec 2026: «الميزان يستقر ويتحرك بابسط حركه»).
 class ScaleWeight extends ScaleAnswer {
-  const ScaleWeight(this.grams, {required this.stable});
+  const ScaleWeight(this.grams, {required this.stable, this.heldFor = Duration.zero});
   final double grams;
   final bool stable;
+  final Duration heldFor;
+
+  /// Stable, and the same figure for [ScaleCapture.hold]: a weight to take.
+  bool get held => stable && heldFor >= ScaleCapture.hold;
+
+  ScaleWeight holding(Duration d) => ScaleWeight(grams, stable: stable, heldFor: d);
 
   @override
-  String toString() => 'ScaleWeight($grams, stable: $stable)';
+  String toString() => 'ScaleWeight($grams, stable: $stable, held: ${heldFor.inMilliseconds} ms)';
 }
 
 enum ScaleRefusalKind { busy, overload, underload, unit, error }
@@ -130,9 +138,16 @@ class ScaleLines {
 /// -- a piece left on it from before is not taken -- and a drift of a piece
 /// still on the pan is not a new one.
 class ScaleCapture {
-  /// Below this the pan is empty: a hair below zero after a piece is lifted
-  /// is empty too. The scale's own 0.01 g -- the device's law, not a setting.
-  static const empty = 0.01;
+  /// Below this the pan is empty, and no piece's weight is taken from it: the
+  /// shop's scale read 0.01 and 0.08 g stable between two pieces and they were
+  /// coded as pieces (KJ-001446, KJ-001454, KJ-001721 on 10 Dec 2026); the
+  /// lightest piece coded is 0.43 g. A piece lighter than this is typed.
+  static const empty = 0.10;
+
+  /// How long a stable figure must stay the same before it is taken -- not the
+  /// first instant the scale calls it stable: 0.48 was taken for a 0.56 g piece
+  /// still settling (the owner, 11 Dec 2026: «ثانية مناسبة»).
+  static const hold = Duration(seconds: 1);
 
   bool _armed = false;
   bool get armed => _armed;
@@ -143,7 +158,7 @@ class ScaleCapture {
       _armed = true;
       return null;
     }
-    if (!_armed || !w.stable) return null;
+    if (!_armed || !w.held) return null;
     _armed = false;
     return w.grams;
   }

@@ -68,7 +68,7 @@ class ScaleField {
   /// A stable weight on the pan now, to take by hand (a piece already there).
   double? get takeable {
     final w = scale?.weight;
-    return w != null && w.stable && w.grams >= ScaleCapture.empty ? w.grams : null;
+    return w != null && w.held && w.grams >= ScaleCapture.empty ? w.grams : null;
   }
 
   void dispose() {

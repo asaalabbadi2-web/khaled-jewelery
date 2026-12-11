@@ -63,6 +63,13 @@ Future<void> _says(WidgetTester tester, FakeScaleLink link, double grams, {bool 
   link.weighs(grams, stable: stable);
   await tester.pump();
   await tester.pump();
+  // stable, the scale says it on and on (SIR): again a second later -- held (ScaleCapture.hold)
+  if (stable) {
+    await tester.pump(const Duration(seconds: 1));
+    link.weighs(grams);
+    await tester.pump();
+    await tester.pump();
+  }
 }
 
 Future<void> _run(WidgetTester tester, ScaleService? scale, Future<void> Function() body) async {

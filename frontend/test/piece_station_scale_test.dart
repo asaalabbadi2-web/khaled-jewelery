@@ -90,6 +90,13 @@ Future<void> _says(WidgetTester tester, FakeScaleLink link, double grams, {bool 
   link.weighs(grams, stable: stable);
   await tester.pump();
   await tester.pump();
+  // stable, the scale says it on and on (SIR): again a second later -- held (ScaleCapture.hold)
+  if (stable) {
+    await tester.pump(const Duration(seconds: 1));
+    link.weighs(grams);
+    await tester.pump();
+    await tester.pump();
+  }
 }
 
 Future<(FakeScaleLink, ScaleService)> _scale() async {
@@ -145,6 +152,36 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('weight-unusual')), findsOneWidget, reason: 'typed: the slip asked as before');
+    scale.dispose();
+  });
+
+  // the owner, 11 Dec 2026: «الميزان يستقر ويتحرك بابسط حركه لذا واجهنا في ترميز امس طباعة اوزان بوزن اقل من
+  // ملي جرام» -- KJ-001721 coded at 0.01 g between two pieces, KJ-001609 at 0.48 for a piece settling at 0.56
+  testWidgets('a trace between pieces is never a piece; a weight is taken once it held a second', (tester) async {
+    final api = _Api();
+    final (link, scale) = await _scale();
+    await _open(tester, api, scale);
+    Future<void> raw(double g, {Duration after = const Duration(milliseconds: 200)}) async {
+      await tester.pump(after);
+      link.weighs(g);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await raw(0);
+    for (var i = 0; i < 8; i++) {
+      await raw(0.01);                                   // a breath on the pan, said stable on and on
+    }
+    expect(_weight(tester), '', reason: 'under 0.10 g: the pan empty, not a piece');
+    await raw(0.48);                                     // the piece put down, the scale calls it stable at once
+    expect(_weight(tester), '', reason: 'not held yet');
+    expect(find.textContaining('يثبت'), findsOneWidget, reason: 'said: settling');
+    await raw(0.56);
+    for (var i = 0; i < 5; i++) {
+      await raw(0.56);
+    }
+    expect(_weight(tester), '0.56', reason: 'the figure it settled on, held a second');
+    expect(find.textContaining('مستقر'), findsOneWidget);
     scale.dispose();
   });
 

@@ -41,7 +41,7 @@ class ScaleStrip extends StatelessWidget {
         final tones = AppSemanticColors.of(context);
         final weight = scale.weight;
         final refusal = scale.refusal;
-        final takeable = canTake && weight != null && weight.stable && weight.grams >= ScaleCapture.empty;
+        final takeable = canTake && weight != null && weight.held && weight.grams >= ScaleCapture.empty;
         final said = <Widget>[
           Icon(
             scale.connected ? Icons.scale : Icons.link_off,
@@ -58,9 +58,10 @@ class ScaleStrip extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             Text(
-              'جم · ${weight.stable ? 'مستقر' : 'يتحرك'}',
+              // stable the scale says at once; held, a second the same (ScaleCapture.hold)
+              'جم · ${weight.held ? 'مستقر' : weight.stable ? 'يثبت…' : 'يتحرك'}',
               maxLines: 1,
-              style: theme.textTheme.bodySmall?.copyWith(color: weight.stable ? tones.ready.fg : tones.warning.fg),
+              style: theme.textTheme.bodySmall?.copyWith(color: weight.held ? tones.ready.fg : tones.warning.fg),
             ),
             const Spacer(),
           ] else

@@ -69,6 +69,30 @@ void main() {
     scale.dispose();
   });
 
+  // the owner, 11 Dec 2026: «الميزان يستقر ويتحرك بابسط حركه» -- how long the same stable figure has stood
+  testWidgets('a stable figure\'s hold: counted while it stays, again from naught when it moves or changes',
+      (tester) async {
+    final link = FakeScaleLink();
+    final scale = ScaleService(link: link);
+    await scale.autoConnect(settings);
+    Future<Duration> says(double g, {bool stable = true, Duration after = Duration.zero}) async {
+      await tester.pump(after);
+      link.weighs(g, stable: stable);
+      await tester.pump();
+      return scale.weight!.heldFor;
+    }
+
+    expect(await says(0.56), Duration.zero);
+    expect(await says(0.56, after: const Duration(milliseconds: 600)), const Duration(milliseconds: 600));
+    expect(scale.weight!.held, isFalse);
+    expect(await says(0.56, after: const Duration(milliseconds: 400)), const Duration(seconds: 1));
+    expect(scale.weight!.held, isTrue);
+    expect(await says(0.57, after: const Duration(milliseconds: 200)), Duration.zero, reason: 'another figure');
+    expect(await says(0.57, stable: false, after: const Duration(milliseconds: 900)), Duration.zero);
+    expect(await says(0.57, after: const Duration(milliseconds: 100)), Duration.zero, reason: 'moved: again from naught');
+    scale.dispose();
+  });
+
   testWidgets('a tare and a zero stop the sending: the weights asked again after the answer', (tester) async {
     final link = FakeScaleLink()
       ..replies[MtSics.tare] = 'T S       1.20 g\r\n'
