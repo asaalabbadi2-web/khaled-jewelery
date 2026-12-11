@@ -43,21 +43,36 @@ String _plain(double v) {
 }
 
 class _RightLine {
-  _RightLine({required this.karat, required double weight, required double price})
-    : weight = TextEditingController(text: weight > 0 ? _plain(weight) : ''),
-      price = TextEditingController(text: price > 0 ? _plain(price) : '');
+  _RightLine({
+    required this.karat,
+    required double weight,
+    required double price,
+    double supplierWeight = 0,
+    double wage = 0,
+  })  : weight = TextEditingController(text: weight > 0 ? _plain(weight) : ''),
+        price = TextEditingController(text: price > 0 ? _plain(price) : ''),
+        supplierWeight = TextEditingController(text: supplierWeight > 0 ? _plain(supplierWeight) : ''),
+        wage = TextEditingController(text: wage > 0 ? _plain(wage) : '');
 
   int karat;
   int? categoryId;
   final TextEditingController weight;
   final TextEditingController price;
 
+  /// A supplier's receipt's line (ADR-087 R1.5): his paper's weight, and the wage a gram.
+  final TextEditingController supplierWeight;
+  final TextEditingController wage;
+
   double get weightValue => double.tryParse(weight.text.trim()) ?? 0.0;
   double get priceValue => double.tryParse(price.text.trim()) ?? 0.0;
+  double get supplierWeightValue => double.tryParse(supplierWeight.text.trim()) ?? 0.0;
+  double? get wageValue => double.tryParse(wage.text.trim());
 
   void dispose() {
     weight.dispose();
     price.dispose();
+    supplierWeight.dispose();
+    wage.dispose();
   }
 }
 
@@ -77,6 +92,10 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
   int? _safeId;
   final _reason = TextEditingController();
 
+  /// A supplier's weight differing from the weight received beyond the tolerance: its reason, the owner's or
+  /// the manager's approval (receiving.approve_difference; ADR-087 §4).
+  final _differenceReason = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +108,7 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
       l.dispose();
     }
     _reason.dispose();
+    _differenceReason.dispose();
     super.dispose();
   }
 
@@ -149,6 +169,8 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
               karat: _num(line['karat']).round(),
               weight: _num(line['weight']),
               price: _priceOf(line),
+              supplierWeight: _num(line['supplier_weight'] ?? line['weight']),
+              wage: _num(line['wage']),
             )
             ..categoryId = (line['category_id'] as num?)?.toInt(),
         );
@@ -165,6 +187,8 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
     if (_right.isEmpty || _right.any((l) => l.weightValue <= 0)) {
       return 'وزن كل سطر صحيح أكبر من صفر';
     }
+    if (_isReceipt && _right.any((l) => l.supplierWeightValue <= 0)) return 'وزن المورد أكبر من صفر';
+    if (_isReceipt && _right.any((l) => (l.wageValue ?? -1) < 0)) return 'أجرة الجرام صفر أو أكثر';
     if (_right.any((l) => l.priceValue < 0)) return 'السعر صفر أو أكثر';
     if (_safeId == null) return 'اختر خزينة الذهب التي فيها ذهب السطر الآن';
     if (_reason.text.trim().isEmpty) return 'سبب التصحيح مطلوب';
@@ -177,14 +201,39 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
     'reason': _reason.text.trim(),
     'lines': [
       for (final l in _right)
-        {
-          'karat': l.karat,
-          'weight': l.weightValue,
-          'price': l.priceValue,
-          'category_id': ?l.categoryId,
-        },
+        _isReceipt
+            ? {
+                'karat': l.karat,
+                'weight': l.weightValue,
+                'supplier_weight': l.supplierWeightValue,
+                'wage_per_gram': l.wageValue,
+                'category_id': ?l.categoryId,
+              }
+            : {
+                'karat': l.karat,
+                'weight': l.weightValue,
+                'price': l.priceValue,
+                'category_id': ?l.categoryId,
+              },
     ],
+    if (_isReceipt && _differenceReason.text.trim().isNotEmpty)
+      'difference_approval': {'reason': _differenceReason.text.trim()},
   };
+
+  /// A supplier's purchase received (ADR-087 R1.5 steps B and C): its line corrected by the weight received,
+  /// his paper's weight and the wage a gram -- not by a price; its karat and its one line kept.
+  bool get _isReceipt =>
+      (_invoice?['invoice_type'] ?? '').toString() == 'شراء' &&
+      const ['received', 'invoiced'].contains(_invoice?['receiving_stage']);
+
+  /// A receipt's wages' difference: the right line's grams at its wage against the line's (the server's own
+  /// sum; its VAT, when the invoice's wages carry one, in the entry).
+  double get _wageDelta => _line == null || _right.isEmpty
+      ? 0.0
+      : _right.first.weightValue * (_right.first.wageValue ?? 0) - _num(_line!['weight']) * _num(_line!['wage']);
+
+  bool get _receiptDiffers =>
+      _isReceipt && _right.isNotEmpty && (_right.first.weightValue - _right.first.supplierWeightValue).abs() > 0.0005;
 
   Future<void> _submit() async {
     final missing = _missing;
@@ -247,13 +296,16 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _row('السبب', _reason.text.trim()),
-              _row(
-                'فرق المال',
-                delta.abs() < 0.005
-                    ? 'لا شيء'
-                    : '${ltrIsolate(formatAmount(delta))} $currency '
-                          '${delta > 0 ? '(يُستحق للعميل)' : '(يُستحق على العميل)'}',
-              ),
+              if (_isReceipt)
+                _row('فرق الأجور', _wageWords(currency))
+              else
+                _row(
+                  'فرق المال',
+                  delta.abs() < 0.005
+                      ? 'لا شيء'
+                      : '${ltrIsolate(formatAmount(delta))} $currency '
+                            '${delta > 0 ? '(يُستحق للعميل)' : '(يُستحق على العميل)'}',
+                ),
               const Divider(),
               Text('القيد', style: Theme.of(ctx).textTheme.titleSmall),
               for (final raw in (preview['lines'] as List? ?? const []))
@@ -282,6 +334,12 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
         ],
       ),
     );
+  }
+
+  String _wageWords(String currency) {
+    final d = _wageDelta;
+    if (d.abs() < 0.005) return 'لا شيء';
+    return '${ltrIsolate(formatAmount(d.abs()))} $currency ${d > 0 ? '(تزيد للمورد)' : '(تنقص من المورد)'}';
   }
 
   Widget _row(String label, String value) => Padding(
@@ -322,8 +380,11 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
         ),
         const SizedBox(height: AppSpace.xs),
         Text(
-          'يُصحَّح السطر في مكانه، ويُرحَّل الفرق قيدًا واحدًا بتاريخ اليوم. '
-          'الربح المصروف لا يتغير، وفرقه في نقاط هذه الفترة.',
+          _isReceipt
+              ? 'يُصحَّح السطر في مكانه، ويُرحَّل الفرق قيدًا واحدًا بتاريخ اليوم: المخزون بالوزن المستلم، '
+                  'وذهب المورد بورقته، والأجرة تتبع الوزن.'
+              : 'يُصحَّح السطر في مكانه، ويُرحَّل الفرق قيدًا واحدًا بتاريخ اليوم. '
+                  'الربح المصروف لا يتغير، وفرقه في نقاط هذه الفترة.',
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: AppSpace.lg),
@@ -335,28 +396,48 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
             onChanged: (_) => _choose(line),
             title: Text('${line['name'] ?? ''}'),
             subtitle: Text(
-              '${_num(line['karat']).round()}k · ${_grams(_num(line['weight']))} · '
-              '${ltrIsolate(formatAmount(_priceOf(line)))} $currency',
+              _isReceipt
+                  ? '${_num(line['karat']).round()}k · المستلم ${_grams(_num(line['weight']))} · '
+                      'وزن المورد ${_grams(_num(line['supplier_weight'] ?? line['weight']))} · '
+                      'الأجرة ${ltrIsolate(formatAmount(_num(line['wage'])))} $currency للجرام'
+                  : '${_num(line['karat']).round()}k · ${_grams(_num(line['weight']))} · '
+                      '${ltrIsolate(formatAmount(_priceOf(line)))} $currency',
             ),
           ),
         if (_line != null) ...[
           const SizedBox(height: AppSpace.lg),
           Text('الصحيح', style: theme.textTheme.titleSmall),
-          for (final (i, l) in _right.indexed) _rightRow(i, l),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: () => setState(
-                () => _right.add(_RightLine(karat: _right.last.karat, weight: 0, price: 0)),
+          if (_isReceipt) ...[
+            _receiptRow(_right.first),
+            _row('فرق الأجور', _wageWords(currency)),
+            if (_receiptDiffers) ...[
+              const SizedBox(height: AppSpace.sm),
+              TextField(
+                key: const Key('correction-difference-reason'),
+                controller: _differenceReason,
+                decoration: const InputDecoration(
+                  labelText: 'سبب الفرق بين المستلم وورقة المورد',
+                  helperText: 'فوق الحدّ يعتمده المالك أو المدير',
+                ),
               ),
-              icon: const Icon(Icons.call_split),
-              label: const Text('إضافة سطر (جزء من السطر بعيار آخر)'),
+            ],
+          ] else ...[
+            for (final (i, l) in _right.indexed) _rightRow(i, l),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => setState(
+                  () => _right.add(_RightLine(karat: _right.last.karat, weight: 0, price: 0)),
+                ),
+                icon: const Icon(Icons.call_split),
+                label: const Text('إضافة سطر (جزء من السطر بعيار آخر)'),
+              ),
             ),
-          ),
-          _row(
-            'فرق المال',
-            '${ltrIsolate(formatAmount(_cashDelta))} $currency',
-          ),
+            _row(
+              'فرق المال',
+              '${ltrIsolate(formatAmount(_cashDelta))} $currency',
+            ),
+          ],
           const SizedBox(height: AppSpace.lg),
           DropdownButtonFormField<int>(
             initialValue: _safeId,
@@ -399,6 +480,33 @@ class _InvoiceCorrectionScreenState extends State<InvoiceCorrectionScreen> {
   }
 
   bool get _isSale => (_invoice?['invoice_type'] ?? '').toString() == 'بيع';
+
+  /// A receipt's line: its karat said, not changed (the supplier's gold is a karat's); the weight received,
+  /// his paper's, the wage a gram.
+  Widget _receiptRow(_RightLine l) {
+    Widget field(Key key, TextEditingController c, String label) => Expanded(
+          child: TextField(
+            key: key,
+            controller: c,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: label),
+            onChanged: (_) => setState(() {}),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+      child: Row(
+        children: [
+          SizedBox(width: 64, child: Text('عيار ${l.karat}')),
+          field(const Key('correction-received-weight'), l.weight, 'الوزن المستلم (جم)'),
+          const SizedBox(width: AppSpace.sm),
+          field(const Key('correction-supplier-weight'), l.supplierWeight, 'وزن ورقة المورد (جم)'),
+          const SizedBox(width: AppSpace.sm),
+          field(const Key('correction-wage'), l.wage, 'الأجرة للجرام'),
+        ],
+      ),
+    );
+  }
 
   /// The categories a right line of [karat] may take: a sale's pieces, a
   /// purchase's scrap.

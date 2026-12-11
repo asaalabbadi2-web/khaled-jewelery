@@ -2706,10 +2706,13 @@ class _InvoicesListScreenState extends State<InvoicesListScreen>
         // «تصحيح فاتورة» (ADR-056): a posted sale's or customer purchase's
         // line put right by its difference -- one document, not a return and
         // a re-entry.
+        // and a supplier's purchase received (ADR-087 R1.5; the owner, 11 Dec 2026)
         if (isPosted &&
-            const ['شراء من عميل', 'بيع'].contains(
-              (invoice['invoice_type'] ?? '').toString(),
-            ) &&
+            (const ['شراء من عميل', 'بيع'].contains(
+                  (invoice['invoice_type'] ?? '').toString(),
+                ) ||
+                ((invoice['invoice_type'] ?? '').toString() == 'شراء' &&
+                    const ['received', 'invoiced'].contains(invoice['receiving_stage']))) &&
             Provider.of<AuthProvider>(
               context,
               listen: false,

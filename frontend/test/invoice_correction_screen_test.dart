@@ -254,4 +254,69 @@ void main() {
       {'karat': 18, 'weight': 5.0, 'price': 3500.0, 'category_id': 38},
     ]);
   });
+
+  testWidgets('a supplier\'s receipt: its line by the weight received, his paper and the wage -- 20.93 to 30.93',
+      (tester) async {
+    final sent = await run(tester, invoice: _receipt, () async {
+      await tester.tap(find.text('بنجرة ذهب 21'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('إضافة سطر'), findsNothing, reason: 'a receipt\'s line is not split here');
+      expect(find.widgetWithText(TextField, 'السعر'), findsNothing, reason: 'its gold is the supplier\'s, not a price');
+      await tester.enterText(find.byKey(const Key('correction-received-weight')), '30.93');
+      await tester.enterText(find.byKey(const Key('correction-supplier-weight')), '30.93');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('127.50'), findsWidgets, reason: 'its wages follow its weight: 10 g at 12.75');
+      expect(find.textContaining('تزيد للمورد'), findsWidgets);
+      expect(find.byKey(const Key('correction-difference-reason')), findsNothing, reason: 'his paper agrees');
+      await tester.enterText(find.widgetWithText(TextField, 'سبب التصحيح'), 'خطأ إدخال وزن 10 جم');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('معاينة القيد ثم التصحيح'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'تأكيد التصحيح'));
+      await tester.pumpAndSettle();
+    });
+    const body = {
+      'line_id': 5864,
+      'safe_box_id': 46,
+      'reason': 'خطأ إدخال وزن 10 جم',
+      'lines': [
+        {'karat': 21, 'weight': 30.93, 'supplier_weight': 30.93, 'wage_per_gram': 12.75, 'category_id': 28},
+      ],
+    };
+    expect(sent.previewed, [body]);
+    expect(sent.posted, [body]);
+  });
+
+  testWidgets('a receipt whose paper differs from what came: its reason asked, sent for the approval', (tester) async {
+    final sent = await run(tester, invoice: _receipt, () async {
+      await tester.tap(find.text('بنجرة ذهب 21'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('correction-received-weight')), '30.93');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('correction-difference-reason')), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('correction-difference-reason')), 'ورقة المورد 20.93');
+      await tester.enterText(find.widgetWithText(TextField, 'سبب التصحيح'), 'الوزن المستلم');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('معاينة القيد ثم التصحيح'));
+      await tester.pumpAndSettle();
+    });
+    expect(sent.previewed.single['difference_approval'], {'reason': 'ورقة المورد 20.93'});
+    expect((sent.previewed.single['lines'] as List).single['supplier_weight'], 20.93);
+  });
 }
+
+// the owner, 11 Dec 2026: «هناك خطأ في استلام من مورد ... الخطأ بمقدار ١٠ جرام في السطر المتبقي» -- «ابدأ
+// ببناء إصدار الواجهة» -- «الوزن الصحيح للسطر المتبقي هو ٣٠.٩٣ جم». Receipt 243 (invoice 4195), its line
+// 5864 entered 20.93 g: corrected by the weight received, the supplier's paper and the wage a gram.
+const _receipt = {
+  'id': 77,
+  'invoice_type': 'شراء',
+  'receiving_stage': 'invoiced',
+  'total': 53632.85,
+  'items': [
+    {'id': 5864, 'name': 'بنجرة ذهب 21', 'karat': 21, 'weight': 20.93, 'supplier_weight': 20.93, 'wage': 12.75,
+     'category_id': 28},
+    {'id': 5865, 'name': 'بنجرة ذهب 21 ب', 'karat': 21, 'weight': 106.47, 'supplier_weight': 106.47, 'wage': 12.75,
+     'category_id': 28},
+  ],
+};

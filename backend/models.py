@@ -1634,6 +1634,8 @@ class Invoice(db.Model):
             'is_posted': self.is_posted,  # 🆕 حالة الترحيل
             'posted_at': self.posted_at.isoformat() if self.posted_at else None,  # 🆕
             'posted_by': self.posted_by,  # 🆕
+            # a supplier's purchase received (ADR-087): «تصحيح» is offered on it (the owner, 11 Dec 2026)
+            'receiving_stage': self.receiving_stage,
             'total_weight': effective_total_weight,
             'total_weight_main_karat': effective_total_weight_mk,
             'total_tax': self.total_tax,
@@ -1941,6 +1943,8 @@ class InvoiceItem(db.Model):
             'stones_value': self.stones_value,
             'direct_purchase_price_per_gram': self.direct_purchase_price_per_gram,
             'weight_source': self.weight_source,
+            # his paper's weight, a receipt's line (ADR-087 §4): its correction asks it
+            'supplier_weight': self.supplier_weight,
             'wage': self.wage,
             'net': self.net,
             'tax': self.tax,

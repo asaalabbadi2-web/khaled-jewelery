@@ -96,3 +96,17 @@ def test_invoiced_its_cash_is_step_c_and_a_whole_purchase_is_not_corrected_here(
     with pytest.raises(CorrectionRefused) as refused:
         _correct(whole, InvoiceItem.query.filter_by(invoice_id=whole.id).one(), showroom, weight=19.5)
     assert refused.value.code == 'correction_not_built_for_type'
+
+
+def test_the_screen_reads_a_receipt_as_one_it_corrects(auth_headers, world, roles, showroom):
+    """(the owner, 11 Dec 2026: «ابدأ ببناء إصدار الواجهة») -- «تصحيح» is offered on a supplier's purchase
+    received, and its screen asks the weight received, the supplier's paper and the wage a gram: the invoice
+    says its receiving stage, each line its supplier's weight and its wage."""
+    invoice, item = _received(auth_headers, world, 20.0)
+    item.supplier_weight = 20.5
+    db.session.flush()
+    said = invoice.to_dict()
+    assert said['receiving_stage'] == invoice.receiving_stage and said['receiving_stage'] in ('received', 'invoiced')
+    line = next(l for l in said['items'] if l['id'] == item.id)
+    assert (line['weight'], line['supplier_weight']) == (20.0, 20.5)
+    assert 'wage' in line
