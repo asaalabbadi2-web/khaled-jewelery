@@ -185,6 +185,72 @@ void main() {
     scale.dispose();
   });
 
+  // the owner, 11 Dec 2026: «اليس عمليا وضع خيار الطباعه التلقائية بعد الاستقرار ؟» -- «ابدأ، وثانية مناسبة»
+  group('«تسجيل تلقائي عند الثبات»', () {
+    Future<(FakeScaleLink, ScaleService, _Api)> openAuto(WidgetTester tester, {bool on = true}) async {
+      final api = _Api();
+      final (link, scale) = await _scale();
+      await _open(tester, api, scale);
+      if (on) {
+        await tester.tap(find.byKey(const Key('station-auto')));
+        await tester.pump();
+      }
+      await _says(tester, link, 0);
+      return (link, scale, api);
+    }
+
+    testWidgets('off at first: the weight taken, nothing registered until Enter', (tester) async {
+      final (link, scale, api) = await openAuto(tester, on: false);
+      await _says(tester, link, 12.34);
+      await tester.pump(const Duration(seconds: 3));
+      expect(api.sent, isEmpty);
+      expect(_weight(tester), '12.34');
+      scale.dispose();
+    });
+
+    testWidgets('on: the piece held, said «يُسجَّل…», registered a second later from the scale', (tester) async {
+      final (link, scale, api) = await openAuto(tester);
+      await _says(tester, link, 12.34);
+      expect(find.byKey(const Key('station-auto-pending')), findsOneWidget);
+      expect(api.sent, isEmpty, reason: 'its second to stop it');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect((api.sent.single['weight'], api.sent.single['weight_source']), (12.34, 'scale'));
+      scale.dispose();
+    });
+
+    testWidgets('lifted within the second: not registered', (tester) async {
+      final (link, scale, api) = await openAuto(tester);
+      await _says(tester, link, 12.34);
+      link.weighs(0);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(api.sent, isEmpty);
+      expect(find.byKey(const Key('station-auto-pending')), findsNothing);
+      scale.dispose();
+    });
+
+    testWidgets('Esc within the second: not registered, and the line stays open', (tester) async {
+      final (link, scale, api) = await openAuto(tester);
+      await _says(tester, link, 12.34);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(seconds: 2));
+      expect(api.sent, isEmpty);
+      expect(find.byKey(const Key('piece-weight')), findsOneWidget, reason: 'Esc stopped it, did not leave');
+      scale.dispose();
+    });
+
+    testWidgets('stones open: something left to type, not registered by itself', (tester) async {
+      final (link, scale, api) = await openAuto(tester);
+      await tester.tap(find.byKey(const Key('piece-stones-add')));
+      await tester.pump();
+      await _says(tester, link, 12.34);
+      await tester.pump(const Duration(seconds: 2));
+      expect(api.sent, isEmpty);
+      scale.dispose();
+    });
+  });
+
   testWidgets('left on the pan, never taken twice; lifted and the next put, taken', (tester) async {
     final api = _Api();
     final (link, scale) = await _scale();

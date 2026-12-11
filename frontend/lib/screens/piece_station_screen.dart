@@ -184,6 +184,66 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   /// Where the field's weight came from, as the screen says it.
   String? get _weightSource => _scaleField.source;
 
+  // ── «تسجيل تلقائي عند الثبات» (the owner, 11 Dec 2026: «اليس عمليا وضع خيار الطباعه التلقائية بعد
+  // الاستقرار ؟» -- «ابدأ، وثانية مناسبة») ─────────────────────────────────────────────────────────────
+  // Each coder's, on their device, off at first. A weight taken from the scale -- held a second -- is
+  // registered by itself one second later, unless the piece is lifted, the weight changed or typed, Esc
+  // pressed; and only when nothing is left to type: no stones open, a batch's wage written.
+  static const autoWait = Duration(seconds: 1);
+  bool _auto = false;
+  Timer? _autoTimer;
+
+  LocalDraftStore get _autoStore => LocalDraftStore.of(context, 'piece_station_auto');
+
+  Future<void> _loadAuto() async {
+    final on = await _autoStore.read() == 'on';
+    if (mounted && on != _auto) setState(() => _auto = on);
+  }
+
+  Future<void> _setAuto(bool on) async {
+    setState(() => _auto = on);
+    if (!on) _cancelAuto();
+    on ? await _autoStore.write('on') : await _autoStore.remove();
+  }
+
+  bool get _autoPending => _autoTimer?.isActive ?? false;
+
+  void _cancelAuto() {
+    if (_autoTimer == null) return;
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    if (mounted) setState(() {});
+  }
+
+  /// Nothing left to type for this piece: its weight the scale's, no stones open, a batch's wage written.
+  bool _autoMay(Map<String, dynamic> line) =>
+      _auto &&
+      _scaleField.sent == 'scale' &&
+      !_stonesOpen &&
+      !_saving &&
+      (!_wageByPiece(line) || (readTypedNumber(_wage.text) ?? -1) >= 0);
+
+  void _armAuto() {
+    final line = _line;
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    if (line == null || !_autoMay(line)) return;
+    final grams = readTypedNumber(_weight.text);
+    _autoTimer = Timer(autoWait, () {
+      _autoTimer = null;
+      if (!mounted || _line == null || _sourceKey(_line!) != _sourceKey(line)) return;
+      // the piece still on the pan, the same figure, the field still the scale's
+      final now = _scale?.weight;
+      final still = now != null && now.stable && grams != null && (now.grams - grams).abs() < 0.005;
+      if (!still || readTypedNumber(_weight.text) != grams || !_autoMay(_line!)) {
+        setState(() {});
+        return;
+      }
+      _register();
+    });
+    setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
@@ -199,6 +259,16 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       ..accepts = (() => _line != null && !_saving && mounted)
       ..start();
     _scale?.autoConnect(ScalePortSettings.fromSettings(_settings));
+    // the pending registration ends when the piece leaves the pan or another figure comes
+    _scale?.addListener(_scaleMoved);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAuto());
+  }
+
+  void _scaleMoved() {
+    if (!_autoPending) return;
+    final w = _scale?.weight;
+    final grams = readTypedNumber(_weight.text);
+    if (w == null || !w.stable || grams == null || (w.grams - grams).abs() >= 0.005) _cancelAuto();
   }
 
   void _scaleTook() {
@@ -206,10 +276,13 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     setState(() {});
     _askWeigh();
     _weightFocus.requestFocus();
+    _armAuto();
   }
 
   @override
   void dispose() {
+    _autoTimer?.cancel();
+    _scale?.removeListener(_scaleMoved);
     _scaleField.dispose();
     _printerTimer?.cancel();
     _weighTimer?.cancel();
@@ -1210,12 +1283,16 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
           if (_line != null && !_saving) _register();
         },
         extra: {
+          // a registration pending: Esc stops it; else back, as every screen's Esc
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              _autoPending ? _cancelAuto() : Navigator.maybePop(context),
           const SingleActivator(LogicalKeyboardKey.keyF, control: true): _modelKey,
           const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _modelKey,
         },
         extraHelp: const [
           (keys: 'Enter', what: 'تسجيل القطعة (كما Ctrl+S)'),
           (keys: 'Ctrl+F', what: 'اختيار الموديل أو إضافته'),
+          (keys: 'Esc', what: 'إيقاف التسجيل التلقائي المنتظر'),
         ],
         child: Directionality(
         textDirection: TextDirection.rtl,
@@ -1240,6 +1317,28 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
         ),
       ),
       ),
+    );
+  }
+
+  /// «تسجيل تلقائي عند الثبات»: the coder's switch, and the registration pending -- said, Esc to stop.
+  Widget _autoRow(BuildContext context) {
+    final theme = Theme.of(context);
+    final tones = AppSemanticColors.of(context);
+    return Row(
+      children: [
+        Switch(key: const Key('station-auto'), value: _auto, onChanged: _saving ? null : _setAuto),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            _autoPending ? 'يُسجَّل… (Esc أو ارفع القطعة للإيقاف)' : 'تسجيل تلقائي عند الثبات',
+            key: Key(_autoPending ? 'station-auto-pending' : 'station-auto-label'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: _autoPending ? tones.warning.fg : null,
+              fontWeight: _autoPending ? FontWeight.w700 : null,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1526,6 +1625,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       ),
       onChanged: (text) {
         // typed by hand -- or a scale's figure edited: the hand's
+        _cancelAuto();
         setState(() => _scaleField.typed(text));
         _askWeigh();
       },
@@ -2107,6 +2207,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                   canTake: !_saving,
                   onTake: _scaleField.take,
                 ),
+              if (_scale != null) _autoRow(context),
               // the wage's kind right above the entry its wage field is in
               if (_wageByPiece(line)) _wageKind(),
               _current(context),
