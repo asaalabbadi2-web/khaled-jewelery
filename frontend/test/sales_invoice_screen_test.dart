@@ -424,6 +424,18 @@ void main() {
           reason: '10.61 above 10.62');
     });
 
+    // the owner, 10 Dec 2026: «اضفت صوره لموديل ولكن قطعه في الفواتير لم تظهر بصورة الموديل» -- the home
+    // screen hands the list it read when the app opened; the server's list read now is what the piece is
+    testWidgets('a piece as the server says it now, not as the list handed from the app\'s opening', (tester) async {
+      final handed = {...coded, 'wage_known': false, 'wage': null};            // read before the photo, the invoice
+      final now = {...coded, 'model_thumbnail_id': 5, 'model_photo_id': 6, 'model_name': 'بنجرة الشمس'};
+      await open(tester, api: FakeSalesApi()..stockItems = [now], items: [handed]);
+      await scan(tester, 'KJ-000005');
+      expect(find.textContaining('لم تُستكمل فاتورة استلامها'), findsNothing, reason: 'its invoice completed since');
+      final photo = tester.widget<ModelImage>(find.byKey(const Key('sale-line-photo-41')).first);
+      expect((photo.attachmentId, photo.fullId), (5, 6), reason: 'its model\'s photo added since');
+    });
+
     // The owner, 1 Dec 2026: a piece read on the sale shows what it looks like -- its model's photo, the
     // seller sees the piece in hand is the one the label names; kept with the draft
     testWidgets('a piece read: its model\'s photo small beside its name, opened whole on a tap; kept in the draft',

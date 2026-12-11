@@ -1899,16 +1899,21 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
   // ==================== Item Actions ====================
   /// What may be sold: the server's in-stock list; of the list handed, the
   /// catalogue's items stay, and a piece the server does not hold now goes.
+  /// An item in both is the server's as it is now -- the list handed is the
+  /// home screen's, read when the app opened: a model's photo added since, or
+  /// a receipt's invoice completed since (the piece's wage), was not in it
+  /// (the owner, 10 Dec 2026: «قطعه في الفواتير لم تظهر بصورة الموديل»).
   static List<Map<String, dynamic>> _inStock(
     List<Map<String, dynamic>> handed,
     List<Map<String, dynamic>> held,
   ) {
-    final heldIds = {for (final i in held) i['id']};
+    final now = {for (final i in held) i['id']: i};
+    final handedIds = {for (final h in handed) h['id']};
     return [
       for (final i in handed)
-        if (i['is_piece'] != true || heldIds.contains(i['id'])) i,
+        if (now.containsKey(i['id'])) now[i['id']]! else if (i['is_piece'] != true) i,
       for (final i in held)
-        if (!handed.any((h) => h['id'] == i['id'])) i,
+        if (!handedIds.contains(i['id'])) i,
     ];
   }
 
