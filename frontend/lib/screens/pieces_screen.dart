@@ -86,6 +86,8 @@ class _PiecesScreenState extends State<PiecesScreen> {
   static const _perPage = 25;
 
   Map<String, dynamic>? _data;
+  // whether _data answered a filter: its summary then says what it matched (the owner, 13 Dec 2026)
+  bool _dataFiltered = false;
   Object? _error;
   bool _loading = false;
   ApiCancelToken? _request;
@@ -159,10 +161,22 @@ class _PiecesScreenState extends State<PiecesScreen> {
   String _sizeOf(Map<String, dynamic> p) => (p['size'] as Map?)?['label']?.toString() ?? '—';
 
   /// Reads the page asked: a new reading ends the last at once.
+  /// A filter or a search asked: anything but the shop's pieces in stock.
+  bool get _filtered =>
+      _search.text.trim().isNotEmpty ||
+      _state != 'in_stock' ||
+      _categoryId != null ||
+      _karat != null ||
+      _safeBoxId != null ||
+      _model != null ||
+      _size != null ||
+      _untagged;
+
   Future<void> _load() async {
     _request?.cancel();
     final request = ApiCancelToken();
     _request = request;
+    final filtered = _filtered;
     setState(() => _loading = true);
     try {
       final data = await widget.api.getPieces(
@@ -183,6 +197,7 @@ class _PiecesScreenState extends State<PiecesScreen> {
       if (mounted && identical(request, _request)) {
         setState(() {
           _data = data;
+          _dataFiltered = filtered;
           _error = null;
         });
       }
@@ -606,7 +621,7 @@ class _PiecesScreenState extends State<PiecesScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(AppSpace.lg),
                     children: [
-                      if (_loading) const LinearProgressIndicator(minHeight: 2),
+                      AppReloadBar(loading: _loading, height: 2),
                       _summary(),
                       const SizedBox(height: AppSpace.md),
                       _filters(wide, box.maxWidth - 2 * AppSpace.lg),
@@ -623,11 +638,18 @@ class _PiecesScreenState extends State<PiecesScreen> {
     );
   }
 
+  /// The shop's summary; once a filter is asked, its first and last blocks say
+  /// what it matched -- every page of it -- the shop's under them (the owner,
+  /// 13 Dec 2026: «اليس من الافضل عند فلترة القطع ان يتغير الوزن والعدد وغيرها
+  /// ديناميكيا»). «بيعت هذا الشهر» stays the shop's: it is no filter's.
   Widget _summary() {
     final summary = Map<String, dynamic>.from((_data?['summary'] as Map?) ?? const {});
+    final matched = _dataFiltered ? (_data?['matched'] as Map?) : null;
     final theme = Theme.of(context);
     final tones = AppSemanticColors.of(context);
-    Widget block(String key, String label, String value, {String? unit, String? more, bool warn = false}) => Container(
+    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    Widget block(String key, String label, String value,
+            {String? unit, String? more, bool warn = false, String? under}) => Container(
       key: Key('pieces-summary-$key'),
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.md),
       decoration: BoxDecoration(
@@ -635,42 +657,62 @@ class _PiecesScreenState extends State<PiecesScreen> {
         border: Border.all(color: theme.colorScheme.outlineVariant),
         borderRadius: BorderRadius.circular(AppRadius.control),
       ),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.end,
-        spacing: AppSpace.sm,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: theme.textTheme.bodyMedium?.copyWith(color: warn ? tones.warning.fg : null)),
-          _ltr(
-            value,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: warn ? tones.warning.fg : null,
-            ),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: AppSpace.sm,
+            children: [
+              Text(label, style: theme.textTheme.bodyMedium?.copyWith(color: warn ? tones.warning.fg : null)),
+              _ltr(
+                value,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: warn ? tones.warning.fg : null,
+                ),
+              ),
+              if (unit != null) Text(unit, style: theme.textTheme.bodyMedium),
+              if (more != null)
+                _ltr(more, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              if (more != null) Text('جم', style: theme.textTheme.bodyMedium),
+            ],
           ),
-          if (unit != null) Text(unit, style: theme.textTheme.bodyMedium),
-          if (more != null) _ltr(more, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-          if (more != null) Text('جم', style: theme.textTheme.bodyMedium),
+          if (under != null) Text(under, key: Key('pieces-summary-$key-shop'), style: muted),
         ],
       ),
     );
+    num n(Map? from, String key) => (from?[key] as num?) ?? 0;
+    final shopCount = _count.format(n(summary, 'in_stock_count'));
+    final shopWeight = _weight(summary['in_stock_weight']);
+    final shopUntagged = n(summary, 'in_stock_untagged');
     return Wrap(
       spacing: AppSpace.md,
       runSpacing: AppSpace.sm,
       children: [
-        block(
-          'in-stock',
-          'في المخزون',
-          _count.format((summary['in_stock_count'] as num?) ?? 0),
-          unit: 'قطعة ·',
-          more: _weight(summary['in_stock_weight']),
-        ),
-        block('sold', 'بيعت هذا الشهر', _count.format((summary['sold_this_month'] as num?) ?? 0)),
-        block(
-          'untagged',
-          'بلا رقاقة',
-          _count.format((summary['in_stock_untagged'] as num?) ?? 0),
-          warn: ((summary['in_stock_untagged'] as num?) ?? 0) > 0,
-        ),
+        if (matched != null)
+          block(
+            'matched',
+            'المطابق',
+            _count.format(n(matched, 'count')),
+            unit: 'قطعة ·',
+            more: _weight(matched['weight']),
+            under: 'من $shopCount قطعة · $shopWeight جم في المخزون',
+          )
+        else
+          block('in-stock', 'في المخزون', shopCount, unit: 'قطعة ·', more: shopWeight),
+        block('sold', 'بيعت هذا الشهر', _count.format(n(summary, 'sold_this_month'))),
+        if (matched != null)
+          block(
+            'untagged',
+            'بلا رقاقة',
+            _count.format(n(matched, 'untagged')),
+            warn: n(matched, 'untagged') > 0,
+            under: 'من ${_count.format(shopUntagged)} في المخزون',
+          )
+        else
+          block('untagged', 'بلا رقاقة', _count.format(shopUntagged), warn: shopUntagged > 0),
       ],
     );
   }

@@ -454,7 +454,7 @@ class _SafeBoxesScreenState extends State<SafeBoxesScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             children: [
-              if (_loading) const LinearProgressIndicator(),
+              AppReloadBar(loading: _loading),
               _summary(c.maxWidth),
               const SizedBox(height: 12),
               _searchField(),

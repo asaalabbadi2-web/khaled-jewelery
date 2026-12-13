@@ -14,6 +14,7 @@ import '../models/permissions_model.dart' show PermissionCodes;
 import '../providers/auth_provider.dart';
 import '../providers/sales_race_refresh_provider.dart';
 import 'add_customer_screen.dart';
+import '../widgets/app_state_views.dart';
 import '../widgets/card_header_row.dart';
 import '../widgets/invoice_bar_actions.dart';
 import '../widgets/invoice_price_strip.dart';
@@ -5068,8 +5069,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
                     if (showBarterGoldDepositSafeDropdown) ...[
                       if (!hideBarterGoldDepositSafe)
                         const SizedBox(height: 10),
-                      if (_isLoadingBarterGoldDepositSafeBoxes)
-                        const LinearProgressIndicator(minHeight: 3),
+                      AppReloadBar(loading: _isLoadingBarterGoldDepositSafeBoxes, height: 3),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<int>(
                         value: _selectedBarterGoldDepositSafeBoxId,

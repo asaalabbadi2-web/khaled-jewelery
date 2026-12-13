@@ -4,6 +4,7 @@
 // description the only things edited. The items' list while receiving is
 // off; the pieces' once it works -- one door.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -62,6 +63,10 @@ class _FakeApi extends ApiService {
 
   final List<Map<String, dynamic>>? pieces;
   final bool fail;
+  /// While set, a reading waits for it -- the list as it loads (its bar shown).
+  Completer<void>? hold;
+  /// The pieces the filter matched, as the server counts them (none: the server said nothing).
+  Map<String, dynamic>? matched;
   final asked = <Map<String, Object?>>[];
   final edits = <Map<String, dynamic>>[];
   final uncoded = <(int, String)>[];
@@ -90,6 +95,7 @@ class _FakeApi extends ApiService {
   }) async {
     asked.add({'q': q, 'category': categoryId, 'karat': karat, 'place': safeBoxId, 'state': state, 'sort': sort,
                'asc': ascending, 'page': page, 'model': modelId, 'size': sizeId, 'untagged': untagged});
+    if (hold != null) await hold!.future;
     if (fail) throw ApiException.text('الخادم لا يجيب');
     final list = pieces ??
         [
@@ -104,6 +110,7 @@ class _FakeApi extends ApiService {
       'page': page,
       'per_page': perPage,
       'summary': {'in_stock_count': list.isEmpty ? 0 : 186, 'in_stock_weight': 2412.6, 'in_stock_untagged': 12, 'sold_this_month': 41},
+      'matched': matched ?? {'count': 186, 'weight': 2412.6, 'untagged': 12},
     };
   }
 
@@ -273,6 +280,34 @@ void main() {
     expect(api.asked.length, asked + 1, reason: 'F5: the list read again');
   });
 
+  // the owner, 13 Dec 2026: «بحث القطع ياخذ الحروف حرف حرف ويفقد التركيز من الحقل» -- the bar shown while
+  // loading moved every row below it one place down, so the search field was built anew, without its focus
+  testWidgets('typing in the search keeps its cursor while the list loads and after', (tester) async {
+    final api = _FakeApi();
+    await _mount(tester, PiecesScreen(api: api));
+    final search = find.byKey(const Key('pieces-search'));
+    await tester.tap(search);
+    await tester.pump();
+    FocusNode node() => tester.widget<TextField>(search).focusNode!;
+    expect(node().hasFocus, isTrue);
+    api.hold = Completer<void>();
+    tester.testTextInput.enterText('ب');
+    await tester.pump(const Duration(milliseconds: 400));   // the pause over: the list asked, still loading
+    expect(find.byType(LinearProgressIndicator), findsOneWidget, reason: 'it loads');
+    expect(node().hasFocus, isTrue, reason: 'loading: the cursor still in the field');
+    api.hold!.complete();
+    api.hold = null;
+    await tester.pump();
+    await tester.pump();
+    expect(node().hasFocus, isTrue, reason: 'loaded: the cursor still in the field');
+    tester.testTextInput.enterText('بن');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(tester.widget<TextField>(search).controller!.text, 'بن');
+    expect(api.asked.last, containsPair('q', 'بن'));
+    expect(node().hasFocus, isTrue);
+  });
+
   testWidgets('a computer: the table, each piece its facts, state, place and receiving; the summary is the server\'s',
       (tester) async {
     final api = _FakeApi();
@@ -296,6 +331,36 @@ void main() {
     expect(find.descendant(of: find.byKey(const Key('pieces-summary-untagged')), matching: find.text('12')),
         findsOneWidget);
     expect(find.text('الوزن المسجّل'), findsNothing, reason: 'the catalogue weights summed were not stock');
+  });
+
+  // the owner, 13 Dec 2026: «اليس من الافضل عند فلترة القطع ان يتغير الوزن والعدد وغيرها ديناميكيا»
+  testWidgets('a filter asked: the summary says what it matched, the shop\'s under it; none: the shop\'s',
+      (tester) async {
+    final api = _FakeApi()..matched = {'count': 37, 'weight': 412.5, 'untagged': 3};
+    await _mount(tester, PiecesScreen(api: api));
+    Finder inBlock(String key, String text) =>
+        find.descendant(of: find.byKey(Key('pieces-summary-$key')), matching: find.text(text));
+    expect(find.byKey(const Key('pieces-summary-matched')), findsNothing, reason: 'no filter: the shop\'s');
+    expect(inBlock('in-stock', '2,412.60'), findsOneWidget);
+    expect(inBlock('untagged', '12'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('pieces-search')), 'بنجرة');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.byKey(const Key('pieces-summary-in-stock')), findsNothing);
+    expect(inBlock('matched', '37'), findsOneWidget);
+    expect(inBlock('matched', '412.50'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('pieces-summary-matched-shop'))).data,
+        'من 186 قطعة · 2,412.60 جم في المخزون');
+    expect(inBlock('untagged', '3'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('pieces-summary-untagged-shop'))).data, 'من 12 في المخزون');
+    expect(inBlock('sold', '41'), findsOneWidget, reason: 'sold this month: the shop\'s, no filter\'s');
+
+    await tester.enterText(find.byKey(const Key('pieces-search')), '');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.byKey(const Key('pieces-summary-matched')), findsNothing, reason: 'the filter gone: the shop\'s');
+    expect(inBlock('in-stock', '2,412.60'), findsOneWidget);
   });
 
   testWidgets('sorting and filtering ask the server, from the first page', (tester) async {

@@ -373,7 +373,7 @@ class _ClearingMonitorScreenState extends State<ClearingMonitorScreen> {
                 child: ListView(
                   padding: const EdgeInsets.all(theme.AppSpace.lg),
                   children: [
-                    if (_loading) const LinearProgressIndicator(),
+                    AppReloadBar(loading: _loading),
                     if (_failedBoxes.isNotEmpty)
                       _notice(
                         key: const Key('clearing-boxes-failed'),
@@ -435,7 +435,7 @@ class _ClearingMonitorScreenState extends State<ClearingMonitorScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_loading) const LinearProgressIndicator(),
+          AppReloadBar(loading: _loading),
           if (_failedBoxes.isNotEmpty)
             _notice(
               key: const Key('clearing-boxes-failed'),

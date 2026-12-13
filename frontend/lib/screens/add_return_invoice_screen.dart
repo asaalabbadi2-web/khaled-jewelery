@@ -9,6 +9,7 @@ import '../api_service.dart';
 import '../widgets/currency_manager_dialog.dart';
 import '../widgets/widgets.dart'; // Import shared widgets
 import '../widgets/app_feedback.dart';
+import '../widgets/app_state_views.dart';
 import '../widgets/pay_box.dart';
 import '../widgets/piece_label_actions.dart';
 import '../widgets/return_label_field.dart';
@@ -1476,8 +1477,7 @@ class _AddReturnInvoiceScreenState extends State<AddReturnInvoiceScreen> {
                   _buildInfoRow('العميل', '${original['customer_name']}'),
                 _buildInfoRow('التاريخ', displayDate(original['date'], empty: 'غير متوفر')),
                 const Divider(),
-                if (_isLoadingInvoiceDetails)
-                  const LinearProgressIndicator(minHeight: 2),
+                AppReloadBar(loading: _isLoadingInvoiceDetails, height: 2),
                 for (final row in _returnItems)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),

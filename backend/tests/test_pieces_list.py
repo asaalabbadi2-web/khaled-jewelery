@@ -121,6 +121,17 @@ def test_the_summary_is_the_shops_whatever_the_filter(three):
                        'sold_this_month': 1}
 
 
+# the owner, 13 Dec 2026: «اليس من الافضل عند فلترة القطع ان يتغير الوزن والعدد وغيرها ديناميكيا» -- the
+# pieces the filter matched, every page of them, counted and weighed beside the shop's
+def test_the_pieces_the_filter_matched_counted_and_weighed_on_every_page(three):
+    every = pieces_list(state='all', per_page=1, today=TODAY)
+    assert every['matched'] == {'count': 3, 'weight': 15.75, 'untagged': 2}, 'every page, not the one shown'
+    assert pieces_list(today=TODAY)['matched'] == {'count': 1, 'weight': 6.5, 'untagged': 0}
+    assert pieces_list(state='sold', today=TODAY)['matched'] == {'count': 1, 'weight': 5.25, 'untagged': 1}
+    assert pieces_list(q='لا اسم كهذا', today=TODAY)['matched'] == {'count': 0, 'weight': 0.0, 'untagged': 0}
+    assert pieces_list(state='all', untagged=True, today=TODAY)['matched']['count'] == 2
+
+
 def test_a_catalogue_item_is_not_a_piece(three):
     db.session.add(Item(item_code='I-999001', name='صنف كتالوج', karat='21', weight=10.0, price=0.0))
     db.session.flush()

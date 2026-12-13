@@ -4,6 +4,7 @@ import '../providers/settings_provider.dart';
 
 import '../api_service.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/app_state_views.dart';
 
 class SystemResetScreen extends StatefulWidget {
   const SystemResetScreen({super.key});
@@ -572,7 +573,7 @@ class _SystemResetScreenState extends State<SystemResetScreen> {
               ),
               const SizedBox(height: 8),
             ],
-            if (_isCostingAction) const LinearProgressIndicator(),
+            AppReloadBar(loading: _isCostingAction),
             if (_isCostingAction) const SizedBox(height: 12),
             Row(
               children: [

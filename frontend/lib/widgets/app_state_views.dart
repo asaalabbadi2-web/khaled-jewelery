@@ -188,3 +188,22 @@ class AppEmptyView extends StatelessWidget {
     );
   }
 }
+
+/// A list loading again over what it shows: a thin bar whose place is always
+/// kept, filled while [loading]. Never `if (loading) LinearProgressIndicator`:
+/// a row that comes and goes at a list's head moves every row under it one
+/// place, and a list matches its rows by their place -- the search field under
+/// it was built anew, its keyboard lost after the first letter (the owner,
+/// 13 Dec 2026: «بحث القطع ياخذ الحروف حرف حرف ويفقد التركيز من الحقل»).
+class AppReloadBar extends StatelessWidget {
+  const AppReloadBar({super.key, required this.loading, this.height = 4});
+
+  final bool loading;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    child: loading ? LinearProgressIndicator(minHeight: height) : null,
+  );
+}

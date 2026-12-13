@@ -1687,8 +1687,9 @@ def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model
                 untagged=False) -> dict:
     """The pieces -- searched by number, name or a tag read; filtered by
     category, karat, place and state ('all' for every state); sorted and
-    paged -- each with its place, state and receipt; and the shop's summary,
-    whatever the filter. *untagged*: only those without an adopted tag -- the
+    paged -- each with its place, state and receipt; the shop's summary,
+    whatever the filter; and what the filter matched, every page of it:
+    its count, its grams and those without a tag. *untagged*: only those without an adopted tag -- the
     labels waiting (ADR-097 ط4). *today*: the caller's clock (ADR-015)."""
     if state not in PIECE_STATES + ('all',):
         raise PiecesFilterInvalid(f'حالة غير معروفة: {state}')
@@ -1782,4 +1783,11 @@ def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model
         'in_stock_untagged': len(in_stock - tagged_now),
         'sold_this_month': sum(1 for when, kind in exits.values() if kind == 'sold' and when and when >= month),
     }
-    return {'pieces': rows, 'total': len(chosen), 'page': page, 'per_page': per_page, 'summary': summary}
+    # the pieces the filter matched, every page of them, beside the shop's (the owner, 13 Dec 2026)
+    matched = {
+        'count': len(chosen),
+        'weight': round(sum(weights[p.id] for p in chosen), 3),
+        'untagged': sum(1 for p in chosen if p.id not in tagged_now),
+    }
+    return {'pieces': rows, 'total': len(chosen), 'page': page, 'per_page': per_page, 'summary': summary,
+            'matched': matched}

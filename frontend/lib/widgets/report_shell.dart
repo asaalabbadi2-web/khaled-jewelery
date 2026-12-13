@@ -367,7 +367,7 @@ class _ReportShellState extends State<ReportShell> {
           AppSpace.xl,
         ),
         children: [
-          if (_loading) const LinearProgressIndicator(),
+          AppReloadBar(loading: _loading),
           if (report.checks.isNotEmpty) ...[
             Wrap(
               spacing: AppSpace.sm,

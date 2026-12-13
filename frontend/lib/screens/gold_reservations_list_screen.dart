@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/bidi.dart';
 import '../utils/currency_utils.dart';
 import '../widgets/app_feedback.dart';
+import '../widgets/app_state_views.dart';
 
 /// شاشة سجل حجوزات الذهب للمكاتب
 class GoldReservationsListScreen extends StatefulWidget {
@@ -699,7 +700,7 @@ class _GoldReservationsListScreenState
         ),
         body: Column(
           children: [
-            if (_isLoading) const LinearProgressIndicator(minHeight: 2),
+            AppReloadBar(loading: _isLoading, height: 2),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: () => _fetchReservations(page: 1),

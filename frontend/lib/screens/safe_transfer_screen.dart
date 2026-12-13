@@ -842,7 +842,7 @@ class _SafeTransferScreenState extends State<SafeTransferScreen> {
                   key: _formKey,
                   child: Column(
                     children: [
-                      if (_isLoadingSafes) const LinearProgressIndicator(),
+                      AppReloadBar(loading: _isLoadingSafes),
                       Expanded(
                         child: SingleChildScrollView(
                           padding: const EdgeInsets.all(AppSpace.lg),
