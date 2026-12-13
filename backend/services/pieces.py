@@ -1162,6 +1162,40 @@ def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
     return piece
 
 
+UNCODE_MOST = 200
+
+
+def uncode_pieces(piece_ids, *, reason, by: str, now) -> list:
+    """Several pieces of one line or batch, their coding undone for one reason -- all, or none: each as
+    uncode_piece says it, one refused and none undone, it named (the owner, 13 Dec 2026: 31 undone one by one,
+    17 in a row, the same reason typed each time). The caller commits, or rolls back on the refusal."""
+    reason = str(reason or '').strip()
+    if not reason:
+        raise PieceRefused('uncode_reason_required', 'اكتب سبب إلغاء الترميز')
+    try:
+        ids = sorted({int(i) for i in (piece_ids or [])})
+    except (TypeError, ValueError):
+        ids = []
+    if not ids:
+        raise PieceRefused('uncode_pieces_required', 'اختر القطع التي يُلغى ترميزها')
+    if len(ids) > UNCODE_MOST:
+        raise PieceRefused('uncode_pieces_too_many', f'{UNCODE_MOST} قطعة على الأكثر في المرة الواحدة')
+    pieces = Item.query.filter(Item.id.in_(ids)).order_by(Item.id).all()
+    if len(pieces) != len(ids):
+        raise PieceRefused('piece_unknown', 'قطعة مختارة غير موجودة')
+    if len({(p.coding_id, p.receipt_item_id) for p in pieces}) != 1:
+        raise PieceRefused('uncode_pieces_one_source', 'القطع المختارة من سطر أو دفعة واحدة')
+    # all or none, here itself: a refusal takes back what was undone before it
+    savepoint = db.session.begin_nested()
+    try:
+        done = [uncode_piece(p, reason=reason, by=by, now=now) for p in pieces]
+    except PieceRefused:
+        savepoint.rollback()
+        raise
+    savepoint.commit()
+    return done
+
+
 def uncode_batch(batch: StockCoding, *, reason, by: str, now) -> list:
     """A batch undone (the owner, 28 Nov 2026): each of its pieces still held uncoded (uncode_piece),
     the batch ended. A piece sold stays its sale's. Returns the pieces undone."""

@@ -389,6 +389,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   void _show(Map<String, dynamic> body) {
     setState(() {
       _take(body);
+      _chosen = null;
       _last = null;
       _requestKey = null;
       _weight.clear();
@@ -1054,6 +1055,110 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       p['uncoded_at'] == null &&
       Provider.of<AuthProvider?>(context, listen: false)?.hasPermission(PermissionCodes.itemsUncode) == true;
 
+  // ── «إلغاء ترميز المحدَّد» (the owner, 13 Dec 2026: «هل تنصح بتحديد اكثر من قطعه والغاء ترميزها لذات
+  // السبب؟» -- «ابدأ»: 31 undone one by one that day, 17 in a row) ─────────────────────────────────────────
+  /// The pieces chosen to undo together; null while not choosing.
+  Set<int>? _chosen;
+
+  void _choosing(bool on) => setState(() => _chosen = on ? <int>{} : null);
+
+  void _toggle(Map<String, dynamic> p) {
+    final chosen = _chosen;
+    if (chosen == null || !_canUncode(p)) return;
+    final id = p['id'] as int;
+    setState(() => chosen.contains(id) ? chosen.remove(id) : chosen.add(id));
+  }
+
+  /// Every piece shown between the first and the last chosen -- a run coded in the wrong batch, chosen by
+  /// its two ends.
+  void _chooseBetween() {
+    final chosen = _chosen;
+    if (chosen == null || chosen.length < 2) return;
+    final low = chosen.reduce(min), high = chosen.reduce(max);
+    setState(() {
+      for (final p in _pieces) {
+        final id = p['id'] as int;
+        if (id >= low && id <= high && _canUncode(p)) chosen.add(id);
+      }
+    });
+  }
+
+  Future<void> _uncodeChosen() async {
+    final chosen = _chosen;
+    final line = _line;
+    if (chosen == null || chosen.isEmpty || line == null) return;
+    final pieces = [for (final p in _pieces) if (chosen.contains(p['id'])) p];
+    final grams = pieces.fold<double>(0, (sum, p) => sum + ((p['weight'] as num?)?.toDouble() ?? 0));
+    final why = await showDialog<String>(
+      context: context,
+      builder: (_) => _CloseRestDialog(
+        title: 'إلغاء ترميز ${pieces.length} قطعة؟',
+        body: 'مجموع وزنها ${_g(grams)} جم يعود إلى باقي السطر لتُسجَّل من جديد، وتُلغى رقائقها، '
+            'وتبقى أرقامها في السجلّ ولا تُستعمل ثانية. انزع بطاقاتها وأتلفها.\n'
+            'تُلغى كلها أو لا يُلغى شيء: إن رُفضت قطعة قيل أيّها ولماذا.',
+        reason: '',
+        action: 'ألغِ ترميزها',
+      ),
+    );
+    final reason = why?.trim() ?? '';
+    if (reason.isEmpty || !mounted) return;
+    try {
+      await _api.uncodePieces(chosen.toList()..sort(), reason);
+      final body = _isBatch(line)
+          ? await _api.pieceCoding(line['coding_id'] as int)
+          : await _api.pieceLine(line['line_id'] as int);
+      if (!mounted) return;
+      setState(() {
+        _take(body);
+        if (chosen.contains(_last?['id'])) _last = null;
+        _weighed = null;
+        _chosen = null;
+      });
+      AppFeedback.success(context, 'أُلغي ترميز ${pieces.length} قطعة: انزع بطاقاتها وأتلفها، ثم سجّلها من جديد');
+      _weightFocus.requestFocus();
+      _refreshQueue();
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e, title: 'لم يُلغَ شيء');
+    }
+  }
+
+  /// The log's head: its count, and -- for whoever may undo -- the choosing of several pieces.
+  Widget _logHead(BuildContext context) {
+    final theme = Theme.of(context);
+    final chosen = _chosen;
+    final may = Provider.of<AuthProvider?>(context, listen: false)?.hasPermission(PermissionCodes.itemsUncode) == true;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text('قطع السطر (${_marks.length})', style: theme.textTheme.titleSmall),
+        if (may && chosen == null && _pieces.any(_canUncode))
+          TextButton.icon(
+            key: const Key('station-choose'),
+            onPressed: () => _choosing(true),
+            icon: const Icon(Icons.checklist),
+            label: const Text('تحديد للإلغاء'),
+          ),
+        if (chosen != null) ...[
+          Text('المحدَّد: ${chosen.length}', key: const Key('station-chosen-count')),
+          TextButton(
+            key: const Key('station-choose-between'),
+            onPressed: chosen.length < 2 ? null : _chooseBetween,
+            child: const Text('حدّد ما بينهما'),
+          ),
+          FilledButton.icon(
+            key: const Key('station-uncode-chosen'),
+            onPressed: chosen.isEmpty ? null : _uncodeChosen,
+            icon: const Icon(Icons.undo),
+            label: Text('ألغِ ترميز المحدَّد (${chosen.length})'),
+          ),
+          TextButton(key: const Key('station-choose-cancel'), onPressed: () => _choosing(false), child: const Text('إلغاء التحديد')),
+        ],
+      ],
+    );
+  }
+
   /// Its coding undone with its reason -- never its weight edited, never deleted: its number lifted off
   /// the line, its weight the line's rest again, its chip stopped; then registered anew.
   Future<void> _uncodePiece(Map<String, dynamic> p) async {
@@ -1143,6 +1248,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
   Future<void> _close() async {
     setState(() {
       _line = null;
+      _chosen = null;
       _pieces = const [];
       _marks = const [];
       _more = 0;
@@ -2037,11 +2143,23 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     final cell = PieceLabelCell(piece: p, busy: _printing.contains(p['id']), actions: _labels);
     final title = Text('${p['item_code']}', textDirection: TextDirection.ltr, textAlign: TextAlign.right);
     final subtitle = Text('${_facts(p)} · ${_wageWords(p)}');
-    void open() => _details(p);
+    // choosing: a tap chooses; a piece that cannot be undone shows no box
+    final chosen = _chosen;
+    final box = chosen == null
+        ? null
+        : _canUncode(p)
+            ? Checkbox(
+                key: Key('station-choose-${p['id']}'),
+                value: chosen.contains(p['id']),
+                onChanged: (_) => _toggle(p),
+              )
+            : const SizedBox(width: 48);
+    void open() => chosen == null ? _details(p) : _toggle(p);
     if (!AppBreakpoints.isPhone(context)) {
       return ListTile(
         key: Key('station-piece-${p['id']}'),
         dense: true,
+        leading: box,
         title: title,
         subtitle: subtitle,
         trailing: cell,
@@ -2052,7 +2170,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
       key: Key('station-piece-${p['id']}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListTile(dense: true, title: title, subtitle: subtitle, onTap: open),
+        ListTile(dense: true, leading: box, title: title, subtitle: subtitle, onTap: open),
         Padding(
           padding: const EdgeInsetsDirectional.only(start: 16, end: 16, bottom: 8),
           child: Align(alignment: AlignmentDirectional.centerEnd, child: cell),
@@ -2241,7 +2359,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
               _currentCard(context),
             ],
             const SizedBox(height: 16),
-            Text('قطع السطر (${_marks.length})', style: theme.textTheme.titleSmall),
+            _logHead(context),
             for (final p in _pieces.reversed) _logRow(context, p),
             if (_more > 0)
               Align(

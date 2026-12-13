@@ -144,3 +144,57 @@ def test_the_routes_are_the_managers(app, auth_headers):
     r = client.post(f'/api/stock-codings/{batch.id}/uncode', headers=auth_headers, json={'reason': 'لم يكتمل'})
     assert r.status_code == 200, r.get_data(as_text=True)
     assert r.get_json()['undone'] == 1 and r.get_json()['line']['ended_at']
+
+
+# the owner, 13 Dec 2026: «واجهنا اليوم خطأ في الترميز فاضطررنا لالغاء ترميز عدة قطع ،هل تنصح بتحديد اكثر من قطعه
+# والغاء ترميزها لذات السبب؟» -- «ابدأ»: 31 undone one by one that day, 17 of them KJ-002429..002445 in a row, one
+# every 8 seconds, the same reason typed each time. Several of one line or batch, one reason: all, or none.
+def test_several_pieces_of_one_batch_undone_for_one_reason():
+    from services.pieces import uncode_pieces
+    showroom, bangles, batch, pieces = _batch_with(1.9, 1.16, 4.35, 9.0)
+    held = category_held(showroom, 21, bangles.id)
+    done = uncode_pieces([p.id for p in pieces[:3]], reason='رُمّزت في دفعة الدبل', by='manager', now=NOW)
+    assert [p.id for p in done] == [p.id for p in pieces[:3]]
+    assert all(p.uncode_reason == 'رُمّزت في دفعة الدبل' for p in done)
+    assert pieces[3].uncoded_at is None, 'the one not chosen stays'
+    assert category_held(showroom, 21, bangles.id) == held, 'their grams their category\'s, no entry'
+    assert all(active_tag(p) is None for p in done), 'their chips stopped'
+
+
+def test_one_refused_none_undone_and_the_refused_one_named():
+    from services.pieces import uncode_pieces
+    showroom, _, _, [a, b] = _batch_with(12.4, 9.0)
+    _sold(showroom, b)
+    with pytest.raises(PieceRefused) as refused:
+        uncode_pieces([a.id, b.id], reason='خطأ', by='manager', now=NOW)
+    assert refused.value.code == 'piece_not_in_stock' and b.item_code in refused.value.message
+    db.session.expire_all()
+    assert db.session.get(Item, a.id).uncoded_at is None, 'all or none'
+
+
+def test_one_line_or_batch_a_reason_and_pieces():
+    from services.pieces import uncode_pieces
+    _, _, _, [a] = _batch_with(5.0)
+    _, _, _, [b] = _batch_with(6.0)
+    for ids, reason, code in (([a.id, b.id], 'خطأ', 'uncode_pieces_one_source'), ([a.id], ' ', 'uncode_reason_required'),
+                              ([], 'خطأ', 'uncode_pieces_required')):
+        with pytest.raises(PieceRefused) as refused:
+            uncode_pieces(ids, reason=reason, by='manager', now=NOW)
+        assert refused.value.code == code
+
+
+def test_the_route_is_the_uncode_permission(app, auth_headers):
+    from flask import g
+    from tests.test_count_return import _headers_for
+    from tests.test_wage_treatment_follows_the_setting import flask_app
+    client = flask_app.test_client()
+    _, _, batch, [a, b] = _batch_with(1.9, 1.16)
+    g.pop('current_user', None)
+    assert client.post('/api/pieces/uncode', headers=_headers_for('items.create'),
+                       json={'piece_ids': [a.id, b.id], 'reason': 'x'}).status_code == 403
+    g.pop('current_user', None)
+    r = client.post('/api/pieces/uncode', headers=auth_headers, json={'piece_ids': [a.id, b.id], 'reason': 'خطأ'})
+    assert r.status_code == 200, r.get_data(as_text=True)
+    body = r.get_json()
+    assert {p['id'] for p in body['pieces']} == {a.id, b.id} and all(p['uncoded_at'] for p in body['pieces'])
+    assert body['line']['coding_id'] == batch.id

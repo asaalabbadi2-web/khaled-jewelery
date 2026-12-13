@@ -8,6 +8,8 @@ GET  /api/pieces/lines/<line_id>  -- a line and its newest pieces (50), each wit
 GET  /api/pieces/codings/<id>     -- a batch of existing stock and its pieces, the same.
 GET  /api/pieces/lines/<line_id>/pieces?before=<piece id>, /api/pieces/codings/<id>/pieces?before=
      -- the older pieces, 50 in full, and «more».
+POST /api/pieces/uncode           -- several pieces of one line or batch undone for one reason
+     (items.uncode): piece_ids, reason; all or none (services/pieces.uncode_pieces).
 POST /api/pieces/models           -- a model added at the station by whoever codes (items.create):
      line_id or coding_id, name, photo_id and thumbnail_id; its category the source's; a name the
      category has, its letters as a search reads them, is that model (services/piece_models.add_at_station).
@@ -76,8 +78,8 @@ from sqlalchemy.exc import IntegrityError
 from auth_decorators import require_permission
 from models import Category, InvoiceItem, Item, SafeBox, StockCoding, db
 from services.pieces import (PieceRefused, coded_lines, coding_view, free_grams, line_pieces, line_view, open_coding,
-                             pending_lines, piece_source, piece_view, register_piece, reserved_grams,
-                             station_pieces)
+                             pending_lines, piece_source, piece_view, piece_views, register_piece,
+                             reserved_grams, station_pieces)
 
 pieces_bp = Blueprint('pieces', __name__)
 
@@ -410,6 +412,22 @@ def piece_uncode(piece_id: int):
         return jsonify({'error': refused.code, 'message': refused.message}), 400
     db.session.commit()
     return jsonify({'piece': piece_view(piece)}), 200
+
+
+@pieces_bp.route('/pieces/uncode', methods=['POST'])
+@require_permission('items.uncode')
+def pieces_uncode():
+    """Several pieces of one line or batch undone for one reason (the owner, 13 Dec 2026): {piece_ids, reason};
+    all, or none -- the refused one said."""
+    from services.pieces import uncode_pieces
+    data = request.get_json(silent=True) or {}
+    try:
+        pieces = uncode_pieces(data.get('piece_ids'), reason=data.get('reason'), by=_by(), now=datetime.now())
+    except PieceRefused as refused:
+        db.session.rollback()
+        return jsonify({'error': refused.code, 'message': refused.message}), 400
+    db.session.commit()
+    return jsonify({'pieces': piece_views(pieces), 'line': _view(piece_source(pieces[0]))}), 200
 
 
 @pieces_bp.route('/stock-codings/<int:coding_id>/uncode', methods=['POST'])

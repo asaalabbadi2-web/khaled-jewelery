@@ -121,6 +121,16 @@ class _Api extends ApiService {
   /// A piece's coding undone (the owner, 30 Nov 2026): recorded; the line read again without it.
   final uncoded = <(int, String)>[];
 
+  /// Several undone together (13 Dec 2026): their ids and the one reason, as sent.
+  final uncodedTogether = <(List<int>, String)>[];
+
+  @override
+  Future<Map<String, dynamic>> uncodePieces(List<int> pieceIds, String reason) async {
+    uncodedTogether.add((pieceIds, reason));
+    linePieces = [for (final p in linePieces) if (!pieceIds.contains(p['id'])) p];
+    return {'pieces': [for (final id in pieceIds) {'id': id, 'uncoded_at': '2026-12-13T10:16:00'}]};
+  }
+
   @override
   Future<Map<String, dynamic>> uncodePiece(int pieceId, String reason) async {
     uncoded.add((pieceId, reason));
@@ -1265,6 +1275,41 @@ void main() {
     await tester.tap(find.byKey(const Key('station-line-7')));
     await tester.pumpAndSettle();
   }
+
+  // the owner, 13 Dec 2026: «هل تنصح بتحديد اكثر من قطعه والغاء ترميزها لذات السبب؟» -- «ابدأ»: 17 in a row
+  // undone one by one that day. Chosen by their two ends, «حدّد ما بينهما», one reason, one request.
+  testWidgets('several pieces chosen -- a run by its ends -- undone for one reason, at once', (tester) async {
+    Map<String, dynamic> piece(int id) => {'id': id, 'item_code': 'KJ-00$id', 'weight': 1.0 + id / 1000,
+                                           'wage_known': false, 'in_stock': true};
+    final api = _Api()..linePieces = [for (var id = 2429; id <= 2436; id++) piece(id)];
+    await openAs(tester, api, const ['items.view', 'items.create', 'items.uncode']);
+    await tester.tap(find.byKey(const Key('station-choose')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-choose-2430')));
+    await tester.tap(find.byKey(const Key('station-choose-2434')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('station-choose-between')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('station-chosen-count'))).data, 'المحدَّد: 5');
+    await tester.tap(find.byKey(const Key('station-uncode-chosen')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('إلغاء ترميز 5 قطعة'), findsOneWidget);
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'رُمّزت في دفعة الدبل');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ألغِ ترميزها'));
+    await tester.pumpAndSettle();
+    expect(api.uncodedTogether.single.$1, [2430, 2431, 2432, 2433, 2434]);
+    expect(api.uncodedTogether.single.$2, 'رُمّزت في دفعة الدبل');
+    expect(api.uncoded, isEmpty, reason: 'one request, not five');
+    expect(find.byKey(const Key('station-chosen-count')), findsNothing, reason: 'choosing ended');
+  });
+
+  testWidgets('no choosing without «إلغاء ترميز قطعة»', (tester) async {
+    final api = _Api()..linePieces = [{'id': 2429, 'item_code': 'KJ-002429', 'weight': 1.9, 'in_stock': true}];
+    await openAs(tester, api, const ['items.view', 'items.create']);
+    expect(find.byKey(const Key('station-choose')), findsNothing);
+  });
 
   testWidgets('a piece registered by mistake: its coding undone here, its weight the line\'s rest again',
       (tester) async {

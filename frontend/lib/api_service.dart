@@ -6055,6 +6055,10 @@ class ApiService {
   Future<Map<String, dynamic>> uncodePiece(int pieceId, String reason) =>
       _postJson('/pieces/$pieceId/uncode', {'reason': reason}, fallback: 'تعذّر إلغاء الترميز');
 
+  /// Several pieces of one line or batch undone for one reason -- all or none (13 Dec 2026). `{pieces, line}`.
+  Future<Map<String, dynamic>> uncodePieces(List<int> pieceIds, String reason) =>
+      _postJson('/pieces/uncode', {'piece_ids': pieceIds, 'reason': reason}, fallback: 'تعذّر إلغاء الترميز');
+
   /// A batch undone: each of its pieces still held, its coding undone; the batch ended: `{undone, line}`.
   Future<Map<String, dynamic>> uncodeStockCoding(int codingId, String reason) =>
       _postJson('/stock-codings/$codingId/uncode', {'reason': reason}, fallback: 'تعذّر إلغاء الدفعة');
