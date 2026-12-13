@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import re
 
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 
 from models import (Category, Invoice, InvoiceItem, Item, JournalEntry, JournalEntryLine, PIECE_NUMBER,
                     PieceSplitPart, PieceTag, PrintAttempt, PrintJob, SafeBox, StockCoding, StockLineAllocation, db)
@@ -99,11 +99,22 @@ def line_rest(line) -> float:
     return round(float(line.weight or 0.0) - pieces_weight(line) - returned_loose(line) - closed_rest(line), 3)
 
 
+def receipt_entry_ids(invoice_id: int) -> list:
+    """A receipt's own entries: its invoice's, and its corrections' (ADR-087 R1.5 steps B and C) -- the
+    correction lays its line's gold on the category under its own reference, and its pieces take it there
+    (the owner, 13 Dec 2026: receipt 243 corrected 20.93 -> 30.93, then «ذهب السطر غير موزَّع على تصنيفه»)."""
+    from models import InvoiceCorrection
+    corrections = [c.id for c in InvoiceCorrection.query.filter_by(invoice_id=int(invoice_id))]
+    return [e.id for e in JournalEntry.query.filter(
+        JournalEntry.is_deleted.is_(False),
+        or_(and_(JournalEntry.reference_type == 'invoice', JournalEntry.reference_id == int(invoice_id)),
+            and_(JournalEntry.reference_type == 'invoice_correction', JournalEntry.reference_id.in_(corrections or [-1]))))]
+
+
 def _receipt_stock_allocations(line: InvoiceItem, karat: int):
     """The receipt's category allocations of this line's karat with no piece
     yet -- the grams a piece takes its share from."""
-    entries = [e.id for e in JournalEntry.query.filter_by(reference_type='invoice', reference_id=line.invoice_id,
-                                                          is_deleted=False)]
+    entries = receipt_entry_ids(line.invoice_id)
     lines = [l.id for l in JournalEntryLine.query.filter(JournalEntryLine.journal_entry_id.in_(entries or [-1]),
                                                          JournalEntryLine.is_deleted.is_(False))]
     return (StockLineAllocation.query.filter(StockLineAllocation.journal_entry_line_id.in_(lines or [-1]),
@@ -121,7 +132,10 @@ def _free_allocations(safe_box: SafeBox, karat: int, category_id: int):
     wage is its invoice's, not the batch's."""
     from sqlalchemy import or_, select
     from accounting.balances import counted_line_filters
+    from models import InvoiceCorrection
     receipts = select(Invoice.id).where(Invoice.receiving_stage.in_(RECEIVED_STAGES))
+    # a receipt's correction lays its gold under its own reference: the receipt's still (13 Dec 2026)
+    receipt_corrections = select(InvoiceCorrection.id).where(InvoiceCorrection.invoice_id.in_(receipts))
     return (StockLineAllocation.query
             .join(JournalEntryLine, JournalEntryLine.id == StockLineAllocation.journal_entry_line_id)
             .join(JournalEntry, JournalEntry.id == JournalEntryLine.journal_entry_id)
@@ -130,6 +144,8 @@ def _free_allocations(safe_box: SafeBox, karat: int, category_id: int):
                     # NULL-safe: an entry with no reference (the opening's) is outside them
                     or_(JournalEntry.reference_type.is_(None), JournalEntry.reference_type != 'invoice',
                         JournalEntry.reference_id.is_(None), JournalEntry.reference_id.notin_(receipts)),
+                    or_(JournalEntry.reference_type.is_(None), JournalEntry.reference_type != 'invoice_correction',
+                        JournalEntry.reference_id.is_(None), JournalEntry.reference_id.notin_(receipt_corrections)),
                     *counted_line_filters()))
 
 
@@ -1122,8 +1138,7 @@ def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
                                f'باقي سطر القطعة {piece.item_code} أُقفل أو زِيد جردًا بقيد: قطعه نهائية، '
                                'ويصحّحها الجرد')
         # its grams go back to the line's own allocations, where the next piece takes them from
-        receipt = {e.id for e in JournalEntry.query.filter_by(reference_type='invoice', reference_id=line.invoice_id,
-                                                               is_deleted=False)}
+        receipt = set(receipt_entry_ids(line.invoice_id))
         moved = (StockLineAllocation.query.join(JournalEntryLine,
                                                 JournalEntryLine.id == StockLineAllocation.journal_entry_line_id)
                  .filter(StockLineAllocation.item_id == piece.id,

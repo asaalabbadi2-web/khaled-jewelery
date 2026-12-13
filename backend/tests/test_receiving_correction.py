@@ -110,3 +110,28 @@ def test_the_screen_reads_a_receipt_as_one_it_corrects(auth_headers, world, role
     line = next(l for l in said['items'] if l['id'] == item.id)
     assert (line['weight'], line['supplier_weight']) == (20.0, 20.5)
     assert 'wage' in line
+
+
+# the owner, 13 Dec 2026 -- receipt 243 corrected 20.93 -> 30.93, then «في الترميز حصلت مشكله»: «ذهب السطر غير
+# موزَّع على تصنيفه في خزينة مخزون». The correction laid its gold on the category (-20.93, +30.93), but a receipt
+# line's pieces looked for their grams in the invoice's own entries only: 2.64 g usable of a rest of 12.64. A
+# receipt's grams are its invoice's entries and its corrections': its pieces take them, a piece of them is undone
+# from them, and a stock batch does not take them as free.
+def test_a_corrected_receipts_pieces_take_the_correction_s_grams_and_no_batch_does(auth_headers, world, roles,
+                                                                                   showroom):
+    from tests.test_piece_registration import bangles_by_the_piece  # noqa: F401
+    from services.pieces import free_grams, line_rest, register_piece, uncode_piece
+    invoice, item = _received(auth_headers, world, 20.0)
+    category = db.session.get(__import__('models').Category, item.category_id)
+    category.tracking = 'piece'
+    db.session.flush()
+    first = register_piece(item, weight=18.0, by='t', now=NOW)
+    free_before = free_grams(showroom, 21, category.id)
+    _correct(invoice, item, showroom, weight=30.0)
+    item = db.session.get(InvoiceItem, item.id)
+    assert line_rest(item) == 12.0
+    assert free_grams(showroom, 21, category.id) == free_before, 'the receipt\'s grams, not a batch\'s to take'
+    piece = register_piece(item, weight=6.25, by='t', now=NOW)        # beyond the 2 g left before the correction
+    assert round(line_rest(item), 3) == 5.75
+    uncode_piece(piece, reason='تجربة', by='manager', now=NOW)        # its grams the correction's: not «moved»
+    assert round(line_rest(item), 3) == 12.0 and first.uncoded_at is None
