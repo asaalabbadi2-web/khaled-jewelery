@@ -68,7 +68,8 @@ def piece_scan_start():
     except ScanRefused as refused:
         return _refused(refused)
     db.session.commit()
-    return jsonify({'scan': scan_view(scan)}), 201
+    resumed = getattr(scan, 'resumed', False)
+    return jsonify({'scan': scan_view(scan), 'resumed': resumed}), 200 if resumed else 201
 
 
 @piece_scans_bp.route('/piece-scans/<int:scan_id>/reads', methods=['POST'])
@@ -144,8 +145,11 @@ def piece_scan_get(scan_id: int):
 def piece_scans_get():
     # the log by its location and period (the owner, 22 Nov 2026); the period by this clock
     try:
+        # the left ones only when asked: «إظهار المتروكة» (13 Dec 2026)
+        shown = (request.args.get('include_abandoned') or '').strip().lower() in ('1', 'true', 'yes')
         return jsonify({'scans': scans_list(safe_box_id=request.args.get('safe_box_id', type=int),
                                             period=request.args.get('period') or None,
-                                            now=datetime.now())}), 200  # clock-guard: boundary
+                                            now=datetime.now(),  # clock-guard: boundary
+                                            include_abandoned=shown)}), 200
     except ScanRefused as refused:
         return jsonify({'error': refused.code, 'message': refused.message}), 400

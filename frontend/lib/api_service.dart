@@ -5976,8 +5976,13 @@ class ApiService {
       _postJson('/piece-scans/$scanId/abandon', const {}, fallback: 'تعذّر ترك الجرد');
 
   /// The scans, the newest first, with their counts: `{scans}` (inventory.view).
-  Future<Map<String, dynamic>> pieceScans({int? safeBoxId, String? period}) {
-    final query = [if (safeBoxId != null) 'safe_box_id=$safeBoxId', if (period != null) 'period=$period'];
+  /// [includeAbandoned]: the scans left too -- hidden unless asked (13 Dec 2026).
+  Future<Map<String, dynamic>> pieceScans({int? safeBoxId, String? period, bool includeAbandoned = false}) {
+    final query = [
+      if (safeBoxId != null) 'safe_box_id=$safeBoxId',
+      if (period != null) 'period=$period',
+      if (includeAbandoned) 'include_abandoned=1',
+    ];
     return _getMap('/piece-scans${query.isEmpty ? '' : '?${query.join('&')}'}', fallback: 'تعذّر تحميل سجلّ الجرد');
   }
 

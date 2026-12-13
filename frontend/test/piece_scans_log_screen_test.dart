@@ -26,9 +26,12 @@ class _Api extends ApiService {
   final opened = <int>[];
   final asked = <({int? safeBoxId, String? period})>[];
 
+  final abandonedAsked = <bool>[];
+
   @override
-  Future<Map<String, dynamic>> pieceScans({int? safeBoxId, String? period}) async {
+  Future<Map<String, dynamic>> pieceScans({int? safeBoxId, String? period, bool includeAbandoned = false}) async {
     asked.add((safeBoxId: safeBoxId, period: period));
+    abandonedAsked.add(includeAbandoned);
     return {'scans': scans};
   }
 
@@ -150,5 +153,15 @@ void main() {
   testWidgets('no scan yet: where a scan is made', (tester) async {
     await _open(tester, _Api([]));
     expect(find.text('لا جرد بالمسح بعد'), findsOneWidget);
+  });
+
+  // the owner, 13 Dec 2026: «هل هناك خيار لحذف جلسه معلقة؟» -- «نعم أخفها»: kept, hidden unless asked
+  testWidgets('the scans left hidden at first, shown when asked', (tester) async {
+    final api = _Api([_scan(3)]);
+    await _open(tester, api);
+    expect(api.abandonedAsked.last, isFalse, reason: 'hidden at first');
+    await tester.tap(find.byKey(const Key('scans-show-abandoned')));
+    await tester.pumpAndSettle();
+    expect(api.abandonedAsked.last, isTrue);
   });
 }

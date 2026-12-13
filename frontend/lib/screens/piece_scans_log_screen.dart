@@ -32,6 +32,7 @@ class _PieceScansLogScreenState extends State<PieceScansLogScreen> {
   int? _safeBoxId;
   String? _period;
   bool _onlyMissing = false;
+  bool _showAbandoned = false;
 
   static const periods = {null: 'الكل', 'today': 'اليوم', 'week': 'آخر 7 أيام', 'month': 'هذا الشهر'};
 
@@ -54,7 +55,7 @@ class _PieceScansLogScreenState extends State<PieceScansLogScreen> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final body = await _api.pieceScans(safeBoxId: _safeBoxId, period: _period);
+      final body = await _api.pieceScans(safeBoxId: _safeBoxId, period: _period, includeAbandoned: _showAbandoned);
       if (mounted) setState(() => _scans = (body['scans'] as List? ?? []).cast<Map<String, dynamic>>());
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -103,6 +104,16 @@ class _PieceScansLogScreenState extends State<PieceScansLogScreen> {
               _load();
             },
           ),
+        // the scans left: kept, hidden unless asked (the owner, 13 Dec 2026: «نعم أخفها»)
+        FilterChip(
+          key: const Key('scans-show-abandoned'),
+          label: Text('إظهار المتروكة', style: theme.textTheme.bodyMedium),
+          selected: _showAbandoned,
+          onSelected: (v) {
+            setState(() => _showAbandoned = v);
+            _load();
+          },
+        ),
         FilterChip(
           key: const Key('scans-only-missing'),
           avatar: Icon(Icons.report_outlined, size: 18, color: AppSemanticColors.of(context).warning.fg),

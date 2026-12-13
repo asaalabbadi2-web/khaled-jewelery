@@ -111,6 +111,15 @@ def start_scan(*, safe_box_id, kind, by: str, now, section_id=None, category_id=
         safe = None
     if safe is None or safe not in scan_locations():
         raise ScanRefused('scan_location_invalid', 'الجرد بالمسح لموقع مخزون من مواقع المحل، لا لوديعة مكتب')
+    # the same place, kind and scope started again: the scan open on them, gone on with -- not one more
+    # beside it (the owner, 13 Dec 2026: twenty open, most of them every piece read and never finished)
+    open_one = (PieceScan.query.filter_by(safe_box_id=safe.id, kind=kind, status='open',
+                                          section_id=getattr(section, 'id', None),
+                                          category_id=getattr(category, 'id', None))
+                .order_by(PieceScan.id.desc()).first())
+    if open_one is not None:
+        open_one.resumed = True
+        return open_one
     places = _places_now()
     scan = PieceScan(safe_box_id=safe.id, kind=kind, status='open', started_by=by, started_at=now, presses=0,
                      section_id=getattr(section, 'id', None), category_id=getattr(category, 'id', None), places={})
@@ -549,14 +558,17 @@ def _scope_words(scan: PieceScan) -> str:
 PERIODS = ('today', 'week', 'month')
 
 
-def scans_list(*, limit=100, status=None, safe_box_id=None, period=None, now=None) -> list:
+def scans_list(*, limit=100, status=None, safe_box_id=None, period=None, now=None, include_abandoned=True) -> list:
     """The scans, the newest first, with their counts -- or those of a status,
     a location, a period by the clock given (the owner, 22 Nov 2026: a log of
-    daily counts): today, the last 7 days, this month."""
+    daily counts): today, the last 7 days, this month. The left ones only when
+    asked (the owner, 13 Dec 2026: «نعم أخفها») -- kept, their reads the evidence."""
     from datetime import timedelta
     query = PieceScan.query
     if status is not None:
         query = query.filter(PieceScan.status == status)
+    if not include_abandoned:
+        query = query.filter(PieceScan.status != 'abandoned')
     if safe_box_id is not None:
         query = query.filter(PieceScan.safe_box_id == int(safe_box_id))
     if period:

@@ -131,10 +131,21 @@ class _Api extends ApiService {
   @override
   Future<Map<String, dynamic>> openPieceScans() async => {'scans': open};
 
+  /// The server going on with the scan open on the same place, kind and scope (13 Dec 2026).
+  bool resumes = false;
+  final abandoned = <int>[];
+
   @override
   Future<Map<String, dynamic>> startPieceScan(Map<String, dynamic> body) async {
     started.add(body);
-    return {'scan': _view()};
+    return {'scan': _view(), if (resumes) 'resumed': true};
+  }
+
+  @override
+  Future<Map<String, dynamic>> abandonPieceScan(int scanId) async {
+    abandoned.add(scanId);
+    open = [for (final o in open) if (o['id'] != scanId) o];
+    return {'scan': {'id': scanId, 'status': 'abandoned'}};
   }
 
   @override
@@ -739,5 +750,77 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 400));
     expect(panel().hasFocus, isTrue, reason: 'the dialog gone: the panel hears the reader again');
+  });
+
+  // the owner, 13 Dec 2026: «الجرد بالمسح ... لماذا تتراكم الجلسات» -- twenty open, most every piece read and
+  // never finished: asked to finish once every piece is read, asked when leaving, left from the list too
+  testWidgets('every piece read: asked to finish, and finished from the question', (tester) async {
+    final api = _Api();
+    await _open(tester, api);
+    await _startSection(tester);
+    api
+      ..complete = true
+      ..allFound = true;
+    await _read(tester, '$_a\n');
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('scan-all-found')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('scan-all-found-finish')));
+    await tester.pumpAndSettle();
+    expect(api.finishes.single, isEmpty, reason: 'finished whole, not early');
+  });
+
+  testWidgets('leaving an open scan asks: kept open, the screen left', (tester) async {
+    final api = _Api();
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: LightTheme.theme,
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => PieceScanScreen(api: api, elapsed: () => _ms, sendEvery: const Duration(milliseconds: 100)),
+            )),
+            child: const Text('home'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('home'));
+    await tester.pumpAndSettle();
+    await _startSection(tester);
+    await _read(tester, '$_a\n');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('scan-leave')), findsOneWidget, reason: 'not left open unsaid');
+    await tester.tap(find.byKey(const Key('scan-leave-keep')));
+    await tester.pumpAndSettle();
+    expect(find.text('home'), findsOneWidget, reason: 'kept open, the screen left');
+    expect(api.abandoned, isEmpty);
+    expect(api.finishes, isEmpty);
+  });
+
+  testWidgets('an open scan left from the list', (tester) async {
+    final api = _Api()
+      ..open = [
+        {'id': 38, 'safe_name': 'الذهب المعروض', 'kind_words': 'تحقّق', 'scope_words': 'بنجرة ذهب 21',
+         'started_by_name': 'صالح', 'found': 871, 'expected': 871},
+      ];
+    await _open(tester, api);
+    await tester.tap(find.byKey(const Key('scan-open-leave-38')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('scan-open-leave-sure')));
+    await tester.pumpAndSettle();
+    expect(api.abandoned, [38]);
+    expect(find.byKey(const Key('scan-open-38')), findsNothing);
+  });
+
+  testWidgets('started again on the same scope: the open one gone on with, said so', (tester) async {
+    final api = _Api()..resumes = true;
+    await _open(tester, api);
+    await _startSection(tester);
+    expect(find.textContaining('تتابعه بدل جرد جديد'), findsOneWidget);
   });
 }

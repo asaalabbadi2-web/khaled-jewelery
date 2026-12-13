@@ -121,7 +121,8 @@ def test_complete_is_three_quiet_presses_or_three_seconds_held(shop):
     assert refused.value.code == 'scan_not_complete'
     _read(scan, _tag(shop['a']), _tag(shop['b']), press=5)
     assert scan_view(scan)['completeness']['complete'] is True
-    held = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW)
+    # each its own scan: the same place and scope started again would go on with the one open (13 Dec 2026)
+    held = start_scan(safe_box_id=shop['showroom'].id, kind='closing', by='t', now=NOW)
     _read(held, _tag(shop['a']), press=1, ms=100)
     _read(held, press=1, ms=2900, button=True)
     assert scan_view(held)['completeness']['complete'] is False
@@ -130,7 +131,7 @@ def test_complete_is_three_quiet_presses_or_three_seconds_held(shop):
     Settings.query.first().scan_quiet_presses = 9                          # policy, not a number in the code
     db.session.flush()
     assert scan_view(scan)['completeness']['complete'] is False, 'three short presses a second apart: no held time'
-    waited = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW)
+    waited = start_scan(safe_box_id=shop['showroom'].id, kind='opening', by='t', now=NOW)
     _read(waited, _tag(shop['a']), press=1, ms=100)
     _read(waited, _tag(shop['a']), press=2, ms=5000)                      # a pause of five seconds, one press
     assert scan_view(waited)['completeness']['complete'] is False, 'a pause between presses is no reading'
@@ -526,7 +527,8 @@ def test_a_batchs_queries_do_not_grow_with_the_pieces_read():
         mount_tag(piece, by='t', now=NOW)
     few = start_scan(safe_box_id=showroom.id, kind='check', by='t', now=NOW)
     _read(few, *[_tag(p) for p in pieces[:5]], press=1)
-    many = start_scan(safe_box_id=showroom.id, kind='check', by='t', now=NOW + timedelta(seconds=1))
+    # its own scan: the same place and scope again would be the one open (13 Dec 2026)
+    many = start_scan(safe_box_id=showroom.id, kind='closing', by='t', now=NOW + timedelta(seconds=1))
     _read(many, *[_tag(p) for p in pieces], press=1)
     (_, q_few), (_, q_many) = _queries(lambda: scan_view(few)), _queries(lambda: scan_view(many))
     assert q_many <= q_few + 2, f'5 reads {q_few} queries, 30 reads {q_many}: not a query or two a read'
@@ -650,3 +652,61 @@ def test_a_finished_scans_piece_elsewhere_says_where_the_books_hold_it_now(shop)
     assert reads[_tag(shop['far'])]['place_now'] == {'id': shop['branch'].id, 'name': shop['branch'].name}
     assert reads[_tag(shop['far'])]['item_code'] == shop['far'].item_code
     assert 'place_now' not in reads[_tag(shop['a'])], 'found: nothing to correct'
+
+
+# the owner, 13 Dec 2026: «الجرد بالمسح ... لماذا تتراكم الجلسات» -- twenty open on 13 Dec, most of them every
+# piece read and never finished: «ابدأ الجرد» opened a new one beside the open one each time (five on «بنجرة
+# ذهب 21»). The same place, kind and scope started again is the scan open on them, gone on with.
+def test_started_again_on_the_same_place_kind_and_scope_is_the_open_one(app, auth_headers, shop):
+    from flask import g
+    from tests.test_wage_treatment_follows_the_setting import flask_app
+    first = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW)
+    _read(first, _tag(shop['a']), press=1)
+    again = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW)
+    assert again.id == first.id and getattr(again, 'resumed', False) is True
+    other_kind = start_scan(safe_box_id=shop['showroom'].id, kind='closing', by='t', now=NOW)
+    other_place = start_scan(safe_box_id=shop['branch'].id, kind='check', by='t', now=NOW)
+    assert len({first.id, other_kind.id, other_place.id}) == 3, 'another kind, another place: their own'
+    g.pop('current_user', None)
+    r = flask_app.test_client().post('/api/piece-scans', headers=auth_headers,
+                                     json={'safe_box_id': shop['showroom'].id, 'kind': 'check'})
+    assert r.status_code == 200 and r.get_json()['resumed'] is True and r.get_json()['scan']['id'] == first.id
+    finish_scan(first.id, by='t', now=NOW, early=True, reason='تجربة')
+    fresh = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW)
+    assert fresh.id != first.id, 'finished: the next is a new one'
+
+
+def test_the_old_open_scans_left_up_to_one_named_the_newer_kept(shop):
+    """(the owner, 13 Dec 2026: «موافق على ترك القديمة») -- left as «ترك الجرد» leaves one: nothing judged,
+    their reads kept; a dry run writes nothing."""
+    from services.repair.old_open_scans import leave_open_scans
+    old = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW)
+    _read(old, _tag(shop['a']), press=1)
+    older = start_scan(safe_box_id=shop['branch'].id, kind='check', by='t', now=NOW)
+    newer = start_scan(safe_box_id=shop['showroom'].id, kind='closing', by='t', now=NOW)
+    plan = leave_open_scans(up_to_id=older.id, by='t', now=NOW, dry_run=True)
+    assert [s['id'] for s in plan['left']] == [old.id, older.id] and newer.id in plan['still_open']
+    assert old.status == 'open', 'a dry run writes nothing'
+    leave_open_scans(up_to_id=older.id, by='saleh', now=NOW, dry_run=False)
+    assert (old.status, older.status, newer.status) == ('abandoned', 'abandoned', 'open')
+    assert old.finished_by == 'saleh' and PieceScanRead.query.filter_by(scan_id=old.id).count() == 1
+
+
+def test_the_log_hides_the_left_scans_unless_asked(shop, auth_headers):
+    """(the owner, 13 Dec 2026: «هل هناك خيار لحذف جلسه معلقة؟» -- «نعم أخفها»): a scan left is kept, its reads
+    the evidence; the log shows it only when asked -- «إظهار المتروكة»."""
+    from flask import g
+    from services.piece_scan import abandon_scan
+    from tests.test_wage_treatment_follows_the_setting import flask_app
+    kept = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW)
+    left = start_scan(safe_box_id=shop['branch'].id, kind='check', by='t', now=NOW)
+    abandon_scan(left.id, by='t', now=NOW)
+
+    def ids(query=''):
+        g.pop('current_user', None)
+        r = flask_app.test_client().get(f'/api/piece-scans{query}', headers=auth_headers)
+        assert r.status_code == 200, r.get_data(as_text=True)
+        return {s['id'] for s in r.get_json()['scans']}
+
+    assert kept.id in ids() and left.id not in ids(), 'left: hidden'
+    assert {kept.id, left.id} <= ids('?include_abandoned=1')

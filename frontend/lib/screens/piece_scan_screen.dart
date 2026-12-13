@@ -95,6 +95,40 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
   final Set<Object?> _heard = {};
   bool _allFoundHeard = false;
 
+  /// «أنهِ الجرد؟» asked once this scan's every piece was read.
+  bool _finishOffered = false;
+  Timer? _offerTimer;
+
+  Future<void> _offerFinish() async {
+    final scan = _scan;
+    if (!mounted || scan == null || scan['status'] != 'open' || _finishing) return;
+    final finish = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          key: const Key('scan-all-found'),
+          title: const Text('وُجدت كل القطع'),
+          content: Text(isolateLatin('${scan['found'] ?? ''} من ${scan['expected'] ?? ''}: أنهِ الجرد الآن؟')),
+          actions: [
+            TextButton(
+              key: const Key('scan-all-found-later'),
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('تابع المسح'),
+            ),
+            FilledButton(
+              key: const Key('scan-all-found-finish'),
+              autofocus: true,
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('أنهِ الجرد'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (finish == true && mounted) await _finish();
+  }
+
   /// Whether «quiet, pieces still unread» has been said for the quiet now -- said again only after
   /// a new read and another quiet.
   bool _stalledHeard = false;
@@ -116,7 +150,15 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
     if (alerted) ScanFeedback.refused();
     final allFound = (scan['completeness'] as Map?)?['all_found'] == true;
     void after(void Function() say) => alerted ? Timer(_afterAlert, say) : say();
-    if (allFound && !_allFoundHeard) after(ScanFeedback.complete);
+    if (allFound && !_allFoundHeard) {
+      after(ScanFeedback.complete);
+      // every piece read: asked to finish, once (the owner, 13 Dec 2026: scans left open, every piece read)
+      if (!_finishOffered) {
+        _finishOffered = true;
+        _offerTimer?.cancel();
+        _offerTimer = Timer(_afterAlert, _offerFinish);
+      }
+    }
     _allFoundHeard = allFound;
     // quiet with pieces still unread: once as it becomes so
     final stalled = _stalledIn(scan);
@@ -162,6 +204,7 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
   void dispose() {
     _sendTimer?.cancel();
     _capture?.dispose();
+    _offerTimer?.cancel();
     _focus.dispose();
     super.dispose();
   }
@@ -208,11 +251,43 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
         if (_scopeKind == 'section') 'section_id': _sectionId,
         if (_scopeKind == 'category') 'category_id': _categoryId,
       });
-      if (mounted) _enter(body['scan'] as Map<String, dynamic>);
+      if (!mounted) return;
+      // the same place, kind and scope had one open: the server goes on with it (13 Dec 2026)
+      if (body['resumed'] == true) AppFeedback.info(context, 'جرد مفتوح على النطاق نفسه: تتابعه بدل جرد جديد');
+      _enter(body['scan'] as Map<String, dynamic>);
     } catch (e) {
       if (mounted) AppFeedback.error(context, e);
     } finally {
       if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  /// An open scan left from the list -- as «ترك الجرد» inside it: nothing judged, its reads kept.
+  Future<void> _leaveOpen(Map<String, dynamic> o) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('ترك جرد ${o['scope_words'] ?? ''}؟'),
+          content: const Text('لا يُحكم على شيء، ويبقى في السجلّ «متروكًا».'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('رجوع')),
+            FilledButton(
+              key: const Key('scan-open-leave-sure'),
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('اترك الجرد'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (sure != true || !mounted) return;
+    try {
+      await _api.abandonPieceScan(o['id'] as int);
+      if (mounted) await _loadStart();
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e);
     }
   }
 
@@ -236,6 +311,7 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
     )
       ..start()
       ..hearBroadcast(context, use: ReaderUse.count); // the reader app: its broadcasts, this screen shown -- a count
+    _finishOffered = false;
     _heard
       ..clear()
       ..addAll([for (final r in (scan['reads'] as List? ?? const []).whereType<Map<String, dynamic>>()) if (_isAlert(r)) r['id']]);
@@ -384,8 +460,68 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
     _loadStart();
   }
 
+  bool get _openNow => _scan != null && _scan!['status'] == 'open';
+
+  /// Leaving an open scan: finished, kept open to come back to, or left -- asked, not left open unsaid
+  /// (the owner, 13 Dec 2026: twenty open).
+  Future<void> _leaveAsked() async {
+    final scan = _scan;
+    if (scan == null) return;
+    final complete = (scan['completeness'] as Map?)?['complete'] == true;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialog) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          key: const Key('scan-leave'),
+          title: const Text('الجرد ما زال مفتوحًا'),
+          content: Text(isolateLatin('موجودة ${scan['found'] ?? ''} من ${scan['expected'] ?? ''}. ماذا تفعل به؟')),
+          actions: [
+            TextButton(
+              key: const Key('scan-leave-abandon'),
+              onPressed: () => Navigator.of(dialog).pop('abandon'),
+              child: const Text('ترك الجرد'),
+            ),
+            TextButton(
+              key: const Key('scan-leave-keep'),
+              onPressed: () => Navigator.of(dialog).pop('keep'),
+              child: const Text('اتركه مفتوحًا'),
+            ),
+            FilledButton(
+              key: const Key('scan-leave-finish'),
+              autofocus: true,
+              onPressed: () => Navigator.of(dialog).pop('finish'),
+              child: Text(complete ? 'أنهِ الجرد' : 'أنهِه قبل اكتماله'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'finish':
+        await _finish(early: !complete);
+      case 'abandon':
+        await _abandon();
+      case 'keep':
+        _sendTimer?.cancel();
+        setState(() => _leaving = true);
+        Navigator.of(context).pop();
+    }
+  }
+
+  bool _leaving = false;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_openNow || _leaving,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _leaveAsked();
+        },
+        child: _buildScreen(context),
+      );
+
+  Widget _buildScreen(BuildContext context) {
     final scan = _scan;
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -434,7 +570,17 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
             title: Text('جلسة مفتوحة: ${o['safe_name']} — ${o['kind_words']} — ${o['scope_words']}'),
             subtitle: Text(isolateLatin(
                 'بدأها ${o['started_by_name'] ?? o['started_by'] ?? ''} · موجودة ${o['found']} من ${o['expected']}')),
-            trailing: TextButton(onPressed: () => _resume(o['id'] as int), child: const Text('متابعة')),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  key: Key('scan-open-leave-${o['id']}'),
+                  onPressed: () => _leaveOpen(o),
+                  child: const Text('ترك'),
+                ),
+                TextButton(onPressed: () => _resume(o['id'] as int), child: const Text('متابعة')),
+              ],
+            ),
           ),
         ),
       Text('الموقع', style: theme.textTheme.titleSmall),
