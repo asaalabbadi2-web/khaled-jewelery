@@ -78,6 +78,8 @@ class MainActivity : FlutterActivity() {
         )
         // ADR-112 م4ب: the reader app updated from the shop's server -- its fingerprints and the installer
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kj/app/update").setMethodCallHandler(AppUpdater(this))
+        // the count's tones, as the browser made them (the owner, 13 Dec 2026: «التطبيق لا يصدر اصوات في الجرد»)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kj/scan/tone").setMethodCallHandler(ScanTones(this))
         // ب3: Dart starts the reading for the screen shown, at its power, once the button is pressed
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kj/reader/sdk-control").setMethodCallHandler { call, result ->
             when (call.method) {

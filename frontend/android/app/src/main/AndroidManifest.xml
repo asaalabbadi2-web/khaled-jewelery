@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- ADR-112 م4ب: the app opens Android's installer on a release downloaded from the shop's server. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- The count's tones buzz with their notes (ScanTones.kt; the owner, 13 Dec 2026). -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- أذونات الكاميرا للباركود وصور الملف الشخصي -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
