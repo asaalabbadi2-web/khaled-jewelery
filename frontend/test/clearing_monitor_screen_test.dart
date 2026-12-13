@@ -126,6 +126,15 @@ void main() {
                       'amount': 330.0,
                       'date': '2026-10-05T15:52:33',
                     },
+                    {
+                      'tx_id': 3530,
+                      'invoice_payment_id': 3530,
+                      'invoice_number': 'RETSELL-2026-024',
+                      'customer_name': 'خالد العتيبي',
+                      'amount': -1000.0,
+                      'date': '2026-10-05T17:48:01',
+                      'refund': true,
+                    },
                   ]
                 : [],
           });
@@ -311,6 +320,36 @@ void main() {
           );
           expect(settlement.initialInvoicePaymentIds, [3526]);
           expect(settlement.initialClearingSafeBoxId, 32);
+        },
+      );
+    });
+
+    // the owner, 13 Dec 2026: return 4248's 1,000 refunded by Mada was listed as
+    // 1,000 to collect -- «ظهرت في تسوية المقاصة مكرره ٣ مرات»
+    testWidgets('a return refunded by card is said so, below zero, and taken from the chosen', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        size: wide,
+        steps: () async {
+          final row = find.byKey(const Key('clearing-pay-3530'));
+          expect(row, findsOneWidget);
+          expect(
+            find.descendant(of: row, matching: find.text('RETSELL-2026-024 · ردّ مرتجع')),
+            findsOneWidget,
+          );
+          await tester.tap(find.byKey(const Key('clearing-pay-3520')));
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<SarAwareText>(
+                  find.byKey(const Key('clearing-selection-summary')),
+                )
+                .text,
+            contains('2,050.00'),
+          );
         },
       );
     });

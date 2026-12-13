@@ -161,11 +161,33 @@ class AllocationService:
         remaining_gross = round(float(gross_amount), 2)
         lines: list[AllocationLine] = []
 
+        # A sale's return refunded through the processor is money out: the
+        # deposit carries it whole, below zero, before the payments -- so the
+        # gross the bank brings is the payments less it (13 Dec 2026).
+        from services.payment_method_policy import money_out_payment_ids
+        refunds = money_out_payment_ids([ip.id for ip in ip_rows])
+        signed = {ip.id: round(float(ip.amount or 0), 2) * (-1 if ip.id in refunds else 1) for ip in ip_rows}
+        for ip in ip_rows:
+            if ip.id not in refunds:
+                continue
+            ip_remaining = round(signed[ip.id] - prev_settled.get(ip.id, 0.0), 2)
+            if ip_remaining >= -0.005:
+                continue
+            lines.append(AllocationLine(
+                invoice_payment_id=ip.id,
+                amount_to_allocate=ip_remaining,
+                commission=round(float(fee_amount) * ip_remaining / _gross, 2),
+                commission_vat=round(float(fee_vat) * ip_remaining / _gross, 2),
+            ))
+            remaining_gross = round(remaining_gross - ip_remaining, 2)
+
         for ip in ip_rows:
             if remaining_gross <= 0.005:
                 # gross_amount exhausted — remaining IPs stay pending for next cycle
                 break
-            ip_amt = round(float(ip.amount or 0), 2)
+            if ip.id in refunds:
+                continue
+            ip_amt = signed[ip.id]
             already_settled = prev_settled.get(ip.id, 0.0)
             ip_remaining = round(ip_amt - already_settled, 2)
             if ip_remaining <= 0.005:

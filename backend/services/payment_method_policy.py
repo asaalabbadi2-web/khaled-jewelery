@@ -13,6 +13,25 @@ from __future__ import annotations
 
 CLEARING = 'clearing'
 CLEARING_INVOICE_TYPES = ('بيع', 'مرتجع بيع')
+# Of those, the one that gives the money back through the processor: its payment
+# is money out of the clearing box, against its day's deposit (13 Dec 2026).
+MONEY_OUT_INVOICE_TYPES = ('مرتجع بيع',)
+
+
+def money_out_payment_ids(ip_ids) -> set:
+    """The payments of *ip_ids* that are money out -- a sale's return
+    refunded through the processor. A clearing box reads each of them below
+    zero: the bank takes it from its day's deposit. The owner, 13 Dec 2026:
+    return 4248's 1,000 refunded by Mada was listed as 1,000 to collect --
+    «ظهرت في تسوية المقاصة مكرره ٣ مرات»."""
+    ids = [int(i) for i in (ip_ids or [])]
+    if not ids:
+        return set()
+    from models import Invoice, InvoicePayment, db
+    rows = (db.session.query(InvoicePayment.id)
+            .join(Invoice, Invoice.id == InvoicePayment.invoice_id)
+            .filter(InvoicePayment.id.in_(ids), Invoice.invoice_type.in_(MONEY_OUT_INVOICE_TYPES)))
+    return {i for (i,) in rows}
 
 
 def clearing_pays_out(safe_box, invoice_types) -> list:

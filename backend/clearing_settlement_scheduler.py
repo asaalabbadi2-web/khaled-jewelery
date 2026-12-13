@@ -72,17 +72,24 @@ def method_open_payments(pm) -> list:
     """(invoice_payment_id, sale day, open amount) for *pm*'s settleable payments
     -- through settleable_payments_query, the one rule -- less what approved
     settlement lines already settled. The scheduler settles from it and the
-    overdue alarm alarms from it: one reading."""
+    overdue alarm alarms from it: one reading. A sale's return refunded through
+    the processor is open below zero (payment_method_policy.money_out_payment_ids):
+    the bank takes it from its day's deposit (13 Dec 2026)."""
     if not pm.default_safe_box_id:
         return []
     ips = (settleable_payments_query(pm.default_safe_box_id)
            .filter(InvoicePayment.payment_method_id == pm.id)
            .all())
+    from services.payment_method_policy import money_out_payment_ids
+    refunds = money_out_payment_ids([ip.id for ip in ips])
     settled = get_settled_amounts([ip.id for ip in ips])
     out = []
     for ip in ips:
-        rest = round(float(ip.amount or 0.0) - settled.get(ip.id, 0.0), 2)
-        if rest > 0.005 and ip.created_at is not None:
+        sign = -1 if ip.id in refunds else 1
+        rest = round(sign * float(ip.amount or 0.0) - settled.get(ip.id, 0.0), 2)
+        # only a refund is open below zero: a payment settled past its amount
+        # (Tamara's 711, settled 4,500 for 4,050 in March) is simply not open
+        if sign * rest > 0.005 and ip.created_at is not None:
             out.append((ip.id, ip.created_at.date(), rest))
     return out
 

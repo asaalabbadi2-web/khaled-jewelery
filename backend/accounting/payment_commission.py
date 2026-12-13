@@ -203,6 +203,16 @@ def payment_commission(pm, amount: float, installments=None, rate: Optional[floa
     }
 
 
+def _refunded_part(pm, amount: Decimal, rate: float) -> Decimal:
+    """What of a refunded order's commission comes back: its refundable part
+    (`commission_refundable_rate`, never above its rate), by the method's
+    rounding -- nothing unless the settings say so."""
+    refundable = min(refundable_rate(pm), float(rate))
+    if amount <= 0 or refundable <= 0:
+        return Decimal('0')
+    return money(amount * Decimal(str(refundable)) / Decimal(100), rounding_of(pm))
+
+
 def settlement_commission(pm, payments: Iterable[Tuple[float, Optional[float]]]) -> Tuple[float, float]:
     """(commission, its VAT) a deposit of *payments* -- (open amount, the
     payment's kept rate or None for the method's) -- carries: the only place a
@@ -210,20 +220,32 @@ def settlement_commission(pm, payments: Iterable[Tuple[float, Optional[float]]])
 
     A method computed per order: each order's commission and VAT on its own,
     summed. Otherwise one commission on the total, as before. The fee a
-    deposit, if any, once, with its VAT."""
-    payments = [(money(a), r) for a, r in payments if money(a) > 0]
+    deposit, if any, once, with its VAT.
+
+    An amount below zero is a sale's return refunded through the processor
+    (services/payment_method_policy): it is charged nothing, and gives back
+    its refundable part and that part's VAT (13 Dec 2026)."""
+    payments = [(money(a), r) for a, r in payments if money(a) != 0]
     if not payments:
         return 0.0, 0.0
+    paid = [(a, r) for a, r in payments if a > 0]
+    refunded = [(-a, r) for a, r in payments if a < 0]
     if per_order(pm):
         fee = Decimal('0')
         vat = Decimal('0')
-        for amount, r in payments:
+        for amount, r in paid:
             one, its_vat = _order_charge(pm, amount, _rate(pm) if r is None else float(r or 0.0))
             fee += one
             vat += its_vat
+        for amount, r in refunded:
+            back = _refunded_part(pm, amount, _rate(pm) if r is None else float(r or 0.0))
+            fee -= back
+            vat -= money(commission_vat(back, rounding_of(pm)))
     else:
-        gross = sum((a for a, _ in payments), Decimal('0'))
-        fee = money(commission_of(pm, gross, len(payments)))
+        gross = sum((a for a, _ in paid), Decimal('0'))
+        fee = money(commission_of(pm, gross, len(paid))) if paid else Decimal('0')
+        fee -= sum((_refunded_part(pm, a, _rate(pm) if r is None else float(r or 0.0)) for a, r in refunded),
+                   Decimal('0'))
         vat = money(commission_vat(fee))
     extra = money(deposit_fee(pm))
     if extra > 0:

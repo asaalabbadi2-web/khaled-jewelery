@@ -131,13 +131,20 @@ def clearing_due(safe_box_id) -> tuple[float, float]:
         .filter(InvoicePayment.id.in_(all_ip_ids))
         .all()
     )
-    ip_amounts: dict[int, float] = {r[0]: round(float(r[1]), 2) for r in rows}
+    # A sale's return refunded through the processor is money out: below zero,
+    # taken from what the bank brings, whole -- its commission is the
+    # settlement's to give back, not the payment's (13 Dec 2026).
+    from services.payment_method_policy import money_out_payment_ids
+    out = money_out_payment_ids(all_ip_ids)
+    ip_amounts: dict[int, float] = {r[0]: round(float(r[1]), 2) * (-1 if r[0] in out else 1) for r in rows}
     # its own net over its amount: what of each riyal still pending will arrive
     net_share: dict[int, float] = {
-        r[0]: (float(r[2]) / float(r[1]) if r[1] and r[2] is not None else 1.0) for r in rows
+        r[0]: (1.0 if r[0] in out else float(r[2]) / float(r[1]) if r[1] and r[2] is not None else 1.0)
+        for r in rows
     }
 
-    rests = {ip_id: max(0.0, ip_amounts[ip_id] - sl_settled.get(ip_id, 0.0)) for ip_id in all_ip_ids}
+    rests = {ip_id: ip_amounts[ip_id] - sl_settled.get(ip_id, 0.0) for ip_id in all_ip_ids}
+    rests = {ip_id: rest for ip_id, rest in rests.items() if (rest > 0.0 or ip_id in out)}
     pending_sl = round(sum(rests.values()), 2)
     pending_net = round(sum(rest * net_share[ip_id] for ip_id, rest in rests.items()), 2)
 
@@ -784,6 +791,13 @@ def get_pending_settlement_transactions():
     # ----------------------------------------------------------------
 
     all_ip_ids = [ip.id for ip in all_ips]
+    # A sale's return refunded through the processor: money out, listed below
+    # zero (13 Dec 2026: return 4248's 1,000 was listed as 1,000 to collect).
+    from services.payment_method_policy import money_out_payment_ids
+    refunds = money_out_payment_ids(all_ip_ids)
+
+    def signed(ip):
+        return round(float(ip.amount or 0.0), 2) * (-1 if ip.id in refunds else 1)
 
     # Sum settled amount per IP from SettlementLine table.
     settled_by_ip = {}  # ip_id → total amount already settled
@@ -876,7 +890,8 @@ def get_pending_settlement_transactions():
         # That equals the IPs truly settled historically without SL,
         # leaving due_amount worth of IPs visible as pending.
         non_sl_ip_total = round(sum(
-            max(0.0, round(float(ip.amount or 0), 2) - round(settled_by_ip.get(ip.id, 0.0), 2))
+            (round(signed(ip) - round(settled_by_ip.get(ip.id, 0.0), 2), 2) if ip.id in refunds else
+             max(0.0, round(float(ip.amount or 0), 2) - round(settled_by_ip.get(ip.id, 0.0), 2)))
             for ip in all_ips
             if ip.id not in legacy_settled_ip_ids
         ), 2)
@@ -893,6 +908,8 @@ def get_pending_settlement_transactions():
         for ip in all_ips:
             if ip.id in legacy_settled_ip_ids or remaining_credit <= 0.005:
                 break
+            if ip.id in refunds:
+                continue
             ip_amount = round(float(ip.amount or 0.0), 2)
             already_settled = round(settled_by_ip.get(ip.id, 0.0), 2)
             available = round(ip_amount - already_settled, 2)
@@ -912,10 +929,10 @@ def get_pending_settlement_transactions():
     for ip in all_ips:  # already ordered by created_at asc
         if ip.id in legacy_settled_ip_ids:
             continue
-        ip_amount = round(float(ip.amount or 0.0), 2)
+        ip_amount = signed(ip)
         settled = round(settled_by_ip.get(ip.id, 0.0) + transfer_credit_by_ip.get(ip.id, 0.0), 2)
         remaining = round(ip_amount - settled, 2)
-        if remaining <= 0.005:
+        if (remaining >= -0.005) if ip.id in refunds else (remaining <= 0.005):
             continue
         invoice_number = None
         # Whose payment it is: the monitor matches a payment to the bank's
@@ -939,12 +956,13 @@ def get_pending_settlement_transactions():
             'amount': remaining,
             'date': ip.created_at.isoformat() if ip.created_at else None,
             'type': 'invoice_payment',
+            'refund': ip.id in refunds,
         })
 
     # tx_count_for_fee: number of pending invoice-payment transactions only.
     # Transfer-in items below are NOT counted since they don't carry a
-    # per-transaction fee in the normal commission model.
-    tx_count_for_fee = len(pending)
+    # per-transaction fee in the normal commission model; nor is a refund.
+    tx_count_for_fee = sum(1 for t in pending if not t['refund'])
 
     # Also include safe-box transfer-in items as pending.
     # These arise when an operator corrects a routing error by transferring

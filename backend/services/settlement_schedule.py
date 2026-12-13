@@ -174,11 +174,14 @@ def due_deposits(
     total less commission and its VAT, the settlement's own computation (each
     payment by its own rate and the fee a deposit, ADR-100). A batch whose deposit day is after
     *as_of* is not due, nor any after it. Under a minimum, batches whose net
-    together falls short are held and join the next deposit.
+    together falls short are held and join the next deposit. An amount below
+    zero is a sale's return refunded through the processor: it is taken from
+    its batch, and batches the refunds outweigh are held for the next deposit
+    -- the bank brings nothing for them (13 Dec 2026).
     """
     batches: dict = {}
     for ip_id, sale_day, amount in open_payments:
-        if amount <= 0.005:
+        if abs(amount) <= 0.005:
             continue
         batches.setdefault(batch_close(s, sale_day), []).append((ip_id, sale_day, round(float(amount), 2)))
 
@@ -190,6 +193,9 @@ def due_deposits(
             break
         group = held + sorted(batches[close], key=lambda p: (p[1], p[0]))
         gross = round(sum(a for _, _, a in group), 2)
+        if gross <= 0.005:
+            held = group
+            continue
         if s.min_net > 0.005 and net_of([(i, a) for i, _, a in group]) < s.min_net - 0.005:
             held = group
             continue

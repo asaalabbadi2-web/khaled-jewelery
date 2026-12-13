@@ -861,7 +861,7 @@ class _ClearingMonitorScreenState extends State<ClearingMonitorScreen> {
               Expanded(
                 flex: 3,
                 child: Text(
-                  (tx['invoice_number'] ?? '—').toString(),
+                  '${tx['invoice_number'] ?? '—'}${refundMark(tx)}',
                   style: _text.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                     color: on,
@@ -1306,8 +1306,8 @@ class _ClearingMonitorScreenState extends State<ClearingMonitorScreen> {
                                         children: [
                                           Text(
                                             tx['customer_name'] == null
-                                                ? 'فاتورة: $invNum'
-                                                : 'فاتورة: $invNum · ${tx['customer_name']}',
+                                                ? 'فاتورة: $invNum${refundMark(tx)}'
+                                                : 'فاتورة: $invNum${refundMark(tx)} · ${tx['customer_name']}',
                                             style: _text.bodyMedium?.copyWith(
                                               fontWeight: FontWeight.w600,
                                               color: isSelected

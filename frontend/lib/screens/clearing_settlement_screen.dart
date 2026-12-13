@@ -22,6 +22,12 @@ import '../utils/currency_utils.dart';
 import '../widgets/confirm_financial_action.dart';
 import '../widgets/app_state_views.dart';
 
+
+/// A pending row of a sale's return refunded through the processor: money out,
+/// below zero, said so beside its invoice (13 Dec 2026: return 4248's 1,000
+/// refunded by Mada was read as 1,000 to collect).
+String refundMark(Map tx) => tx['refund'] == true ? ' · ردّ مرتجع' : '';
+
 class ClearingSettlementScreen extends StatefulWidget {
   final int? initialClearingSafeBoxId;
   final int? initialBankSafeBoxId;
@@ -1211,7 +1217,7 @@ class _ClearingSettlementScreenState extends State<ClearingSettlementScreen> {
                       Expanded(
                         child: Text(
                           (tx['invoice_number'] ?? '').toString().isNotEmpty
-                              ? 'فاتورة: ${tx['invoice_number']}'
+                              ? 'فاتورة: ${tx['invoice_number']}${refundMark(tx)}'
                               : (tx['note'] ?? 'تحويل').toString(),
                           style: _text.bodyMedium,
                         ),
