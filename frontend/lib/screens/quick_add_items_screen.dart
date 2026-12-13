@@ -456,7 +456,8 @@ class _QuickAddItemsScreenState extends State<QuickAddItemsScreen> {
                   // الأجرة للجرام
                   TextFormField(
                     controller: _wagePerGramController,
-                    keyboardType: TextInputType.number,
+                    // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     inputFormatters: [NormalizeNumberFormatter()],
                     decoration: const InputDecoration(
                       labelText: '* الأجرة للجرام',
@@ -600,7 +601,8 @@ class _QuickAddItemsScreenState extends State<QuickAddItemsScreen> {
                     // الوزن (إجباري)
                     TextFormField(
                       controller: piece.weightController,
-                      keyboardType: TextInputType.number,
+                      // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: [NormalizeNumberFormatter()],
                       decoration: const InputDecoration(
                         labelText: '* الوزن (جرام)',
@@ -651,7 +653,8 @@ class _QuickAddItemsScreenState extends State<QuickAddItemsScreen> {
                           Expanded(
                             child: TextFormField(
                               controller: piece.stonesWeightController,
-                              keyboardType: TextInputType.number,
+                              // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
                               inputFormatters: [NormalizeNumberFormatter()],
                               decoration: const InputDecoration(
                                 labelText: 'وزن الأحجار (جرام)',
@@ -664,7 +667,7 @@ class _QuickAddItemsScreenState extends State<QuickAddItemsScreen> {
                           Expanded(
                             child: TextFormField(
                               controller: piece.stonesValueController,
-                              keyboardType: TextInputType.number,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
                               inputFormatters: [NormalizeNumberFormatter()],
                               decoration: const InputDecoration(
                                 labelText: 'قيمة الأحجار',

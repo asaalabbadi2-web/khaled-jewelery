@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../api_service.dart';
 import 'package:provider/provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../utils.dart' show NormalizeNumberFormatter, normalizeNumber;
 import '../../utils/currency_utils.dart' as cu;
 
 class DualSystemReconciliationScreen extends StatefulWidget {
@@ -598,6 +599,9 @@ class _DualSystemReconciliationScreenState
   }
 
   void _showSettings() {
+    // made with the dialog, not in its builder: a phone's keyboard builds it
+    // again, and a box made there started over under the finger
+    final thresholdController = TextEditingController(text: _threshold.toString());
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -637,10 +641,12 @@ class _DualSystemReconciliationScreenState
                     'حد التحذير (${context.read<SettingsProvider>().currencySymbolText})',
                 border: const OutlineInputBorder(),
               ),
-              keyboardType: TextInputType.number,
-              controller: TextEditingController(text: _threshold.toString()),
+              // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [NormalizeNumberFormatter()],
+              controller: thresholdController,
               onChanged: (value) {
-                _threshold = double.tryParse(value) ?? 100.0;
+                _threshold = double.tryParse(normalizeNumber(value)) ?? 100.0;
               },
             ),
           ],

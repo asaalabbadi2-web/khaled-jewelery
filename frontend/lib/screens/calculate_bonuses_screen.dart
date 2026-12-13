@@ -7,6 +7,7 @@ import '../models/employee_model.dart';
 import '../theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../providers/settings_provider.dart';
+import '../utils.dart' show NormalizeNumberFormatter;
 import '../utils/arabic_search.dart';
 
 class CalculateBonusesScreen extends StatefulWidget {
@@ -858,7 +859,9 @@ class _WinnerCard extends StatelessWidget {
               border: const OutlineInputBorder(), isDense: true,
               prefixIcon: const Icon(Icons.monetization_on_outlined, size: 18),
             ),
-            keyboardType: TextInputType.number,
+            // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [NormalizeNumberFormatter()],
           ),
         ]),
       ),

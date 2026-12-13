@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api_service.dart';
+import '../utils.dart' show NormalizeNumberFormatter;
 import '../models/employee_model.dart';
 import '../theme/app_semantic_colors.dart';
 import 'app_feedback.dart';
@@ -354,7 +355,9 @@ class _GoalSettingsTileState extends State<GoalSettingsTile> {
       if (enabled) ...[
         TextField(
           controller: targetCtrl,
-          keyboardType: TextInputType.number,
+          // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [NormalizeNumberFormatter()],
           decoration: InputDecoration(
             labelText: isAr ? 'قيمة الهدف' : 'Target Value',
             suffixText: _unit(_metric),
@@ -373,7 +376,8 @@ class _GoalSettingsTileState extends State<GoalSettingsTile> {
         if (rewardType == 'fixed')
           TextField(
             controller: bonusCtrl,
-            keyboardType: TextInputType.number,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [NormalizeNumberFormatter()],
             decoration: InputDecoration(
               labelText: isAr ? 'مبلغ المكافأة (ر.س)' : 'Bonus Amount (SAR)',
               prefixIcon: const Icon(Icons.monetization_on_outlined, size: 18),

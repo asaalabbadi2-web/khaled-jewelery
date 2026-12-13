@@ -2355,7 +2355,8 @@ class _AddReturnInvoiceScreenState extends State<AddReturnInvoiceScreen> {
                         border: const OutlineInputBorder(),
                         suffixText: currencySymbol,
                       ),
-                      keyboardType: TextInputType.number,
+                      // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: [NormalizeNumberFormatter()],
                     ),
                   ),
