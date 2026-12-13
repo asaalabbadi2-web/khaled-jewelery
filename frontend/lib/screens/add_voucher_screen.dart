@@ -2871,7 +2871,8 @@ class _AddVoucherScreenState extends State<AddVoucherScreen> {
               TextFormField(
                 key: const Key('expense-vat-amount'),
                 controller: _vatAmountController,
-                keyboardType: TextInputType.number,
+                // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [NormalizeNumberFormatter()],
                 decoration: box(
                   'مبلغ الضريبة (ريال) *',
@@ -4017,7 +4018,8 @@ class _AddVoucherScreenState extends State<AddVoucherScreen> {
                           color: _cs.primary,
                         ),
                       ),
-                      keyboardType: TextInputType.number,
+                      // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: [NormalizeNumberFormatter()],
                       onChanged: (value) {
                         setState(() {
@@ -4118,7 +4120,8 @@ class _AddVoucherScreenState extends State<AddVoucherScreen> {
                                             color: _cs.primary,
                                           ),
                                         ),
-                                        keyboardType: TextInputType.number,
+                                        // a fraction's key on a phone (the owner, 13 Dec 2026: «الفاصله ... غير مدعومه»)
+                                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                         inputFormatters: [
                                           NormalizeNumberFormatter(),
                                         ],

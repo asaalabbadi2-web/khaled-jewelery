@@ -102,16 +102,21 @@ Future<Map<String, dynamic>?> showAccountPickerBottomSheet({
   bool showLeafOnlyFilter = false,
   AccountSubtitle? subtitleOf,
 }) {
+  // What is searched and filtered lives with the sheet, not in its builder: a
+  // phone's keyboard closing as a result is touched builds the sheet again,
+  // and a box made there came back empty -- the whole list back under the
+  // finger, the account in its place before the search taken (the owner,
+  // 13 Dec 2026: «يظهر الحساب الذي يكون في الموقع ذاته قبل البحث والفلترة»).
+  final searchCtrl = TextEditingController(text: initialQuery ?? '');
+  AccountTransactionFilter txFilter = AccountTransactionFilter.all;
+  AccountTracksWeightFilter weightFilter = AccountTracksWeightFilter.all;
+  AccountLeafFilter leafFilter = AccountLeafFilter.all;
   return showModalBottomSheet<Map<String, dynamic>>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (ctx) {
       final theme = Theme.of(ctx);
-      final searchCtrl = TextEditingController(text: initialQuery ?? '');
-      AccountTransactionFilter txFilter = AccountTransactionFilter.all;
-      AccountTracksWeightFilter weightFilter = AccountTracksWeightFilter.all;
-      AccountLeafFilter leafFilter = AccountLeafFilter.all;
 
       int? toInt(dynamic v) {
         if (v is int) return v;
@@ -455,8 +460,10 @@ Future<Map<String, dynamic>?> showAccountPickerBottomSheet({
                     ],
                   ),
                   const SizedBox(height: 8),
-                  SizedBox(
-                    height: 520,
+                  // As tall as the screen leaves it -- a phone's keyboard up, less.
+                  Flexible(
+                    child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 520),
                     child: visible.isEmpty
                         ? Center(
                             child: Text(
@@ -492,7 +499,10 @@ Future<Map<String, dynamic>?> showAccountPickerBottomSheet({
                                         ? '⚖️ يشمل الحساب الوزني المرتبط: $memoName'
                                         : '⚖️ Includes linked weight account: $memoName');
 
+                              // Known by its account, not its place: a row
+                              // never takes the touch of another.
                               return ListTile(
+                                key: ValueKey('account-picker-option-$idInt'),
                                 dense: true,
                                 leading: CircleAvatar(
                                   backgroundColor: selected
@@ -535,6 +545,7 @@ Future<Map<String, dynamic>?> showAccountPickerBottomSheet({
                               );
                             },
                           ),
+                    ),
                   ),
                 ],
               ),
