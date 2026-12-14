@@ -28,7 +28,8 @@ class ReaderCapture {
   ReaderCapture({required this.onEvents, this.elapsed, int pressesBefore = 0, this.clearAfterRead = false})
       : _press = pressesBefore;
 
-  static final value = RegExp(r'4B4A[0-9A-F]{20}|KJ-\d{6,}');
+  // a stand's label too (ADR-114: «KJS-» and six digits) -- what a count by the stands reads
+  static final value = RegExp(r'4B4A[0-9A-F]{20}|KJ-\d{6,}|KJS-\d{6}');
   static const pressGap = 500;
 
   // ── what a value is: said here alone (the owner, 26 Nov 2026: «مصدر واحد لاستخراج القيمة الكاملة»;

@@ -91,14 +91,52 @@ class InventoryService {
     return CountLine.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
   }
 
+  /// A bucket's stands and what each weighed, what is off them, and its line (ADR-114 س4):
+  /// `{stands: [{id, code, name, tare_grams, reading}], loose, line}`.
+  Future<Map<String, dynamic>> countStands(int sessionId, {required int safeBoxId, required int categoryId}) async {
+    final resp = await _api.authedGet('/inventory/count/$sessionId/stands',
+        queryParams: {'safe_box_id': '$safeBoxId', 'category_id': '$categoryId'});
+    _check(resp, 'تعذّر تحميل الستاندات');
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  /// A stand weighed -- or what is off the stands, [standId] null -- its empty weight off; the line its
+  /// readings' sum. The bucket's stands again, as [countStands].
+  Future<Map<String, dynamic>> readCountStand(
+    int sessionId, {
+    required int safeBoxId,
+    required int categoryId,
+    required int? standId,
+    required double grossGrams,
+    required String weightSource,
+  }) async {
+    final resp = await _api.authedPost(
+      '/inventory/count/$sessionId/stand-readings',
+      body: jsonEncode({
+        'safe_box_id': safeBoxId,
+        'category_id': categoryId,
+        'stand_id': standId,
+        'gross_grams': grossGrams,
+        'weight_source': weightSource,
+      }),
+    );
+    _check(resp, 'تعذّر حفظ وزن الستاند');
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
   Future<({CountSession session, int uncountedLines})> closeSession(
     int sessionId, {
     bool force = false,
     bool zeroUncounted = false,
+    String? standsMissingReason,
   }) async {
     final Map<String, dynamic> body = {};
     if (force) body['force'] = true;
     if (zeroUncounted) body['zero_uncounted'] = true;
+    // a stand of a bucket read in part, left unread with its reason (ADR-114 س4)
+    if (standsMissingReason != null && standsMissingReason.trim().isNotEmpty) {
+      body['stands_missing_reason'] = standsMissingReason.trim();
+    }
     final resp = await _api.authedPost(
       '/inventory/count/$sessionId/close',
       body: body.isNotEmpty ? jsonEncode(body) : null,

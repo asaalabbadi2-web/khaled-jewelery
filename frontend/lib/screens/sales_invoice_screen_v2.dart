@@ -139,7 +139,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     for (final e in events) {
       final value = e.value;
       if (e.kind != 'read' || value == null) continue;
-      if (ReaderCapture.isPrintedCode(value)) {
+      if (ReaderCapture.isPrintedCode(value) || ReaderCapture.isStandCode(value)) {
         _scanned(value);
       } else if (ReaderCapture.isTag(value) && ReaderBroadcast.instance.picksNearest) {
         _scannedTag(value);

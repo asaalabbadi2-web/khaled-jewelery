@@ -349,6 +349,10 @@ class CountLine {
   /// not said (counted before, derived, or zeroed at closing).
   final String? weightSource;
 
+  /// Its bucket's stands at work (ADR-114 س4): counted by them -- each weighed, its empty weight off --
+  /// never a total typed; 0, none.
+  final int stands;
+
   // UI-only state — not from API
   final CountLineStatus uiStatus;
 
@@ -369,6 +373,7 @@ class CountLine {
     this.notes,
     this.countBeforeReturn,
     this.weightSource,
+    this.stands = 0,
     this.uiStatus = CountLineStatus.idle,
   });
 
@@ -402,6 +407,7 @@ class CountLine {
     notes: notes,
     countBeforeReturn: countBeforeReturn,
     weightSource: weightSource,
+    stands: stands,
     uiStatus: uiStatus ?? this.uiStatus,
   );
 
@@ -428,6 +434,7 @@ class CountLine {
     notes: j['notes'] as String?,
     countBeforeReturn: (j['count_before_return'] as num?)?.toDouble(),
     weightSource: j['weight_source'] as String?,
+    stands: (j['stands'] as num?)?.toInt() ?? 0,
   );
 }
 

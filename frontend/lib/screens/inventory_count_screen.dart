@@ -16,6 +16,7 @@ import '../theme/app_semantic_colors.dart';
 import '../widgets/app_feedback.dart';
 import '../utils/arabic_search.dart';
 import '../widgets/app_shortcuts.dart';
+import '../widgets/stands_count_dialog.dart';
 
 /// The theme's colours (ADR-038): the scheme and the semantic tones.
 ColorScheme _cs(BuildContext context) => Theme.of(context).colorScheme;
@@ -292,6 +293,64 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
     );
   }
 
+  // ── A count by the stands (ADR-114 س4) ───────────────────────────────────
+
+  /// Its bucket's stands weighed in their window; the session read again once anything was kept.
+  Future<void> _openStands(CountLine line) async {
+    final s = _session;
+    final place = line.safeBoxId ?? s?.safeBoxId;
+    if (s == null || place == null || line.categoryId == null) return;
+    final kept = await showDialog<bool>(
+      context: context,
+      builder: (_) => StandsCountDialog(
+        service: _svc,
+        sessionId: s.id,
+        safeBoxId: place,
+        categoryId: line.categoryId!,
+        title: countLineLabel(line, withLocation: false),
+        scale: _scale,
+        settings: _settings,
+      ),
+    );
+    if (kept == true && mounted) await _loadSession(s.id);
+  }
+
+  /// A stand of a bucket read in part left unread: why, asked -- the server keeps it in the session's notes.
+  Future<String?> _askStandsMissingReason(String said) {
+    final reason = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          title: const Text('ستاندات لم تُقرأ'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(said),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('count-stands-missing-reason'),
+                controller: reason,
+                autofocus: true,
+                onChanged: (_) => setDialog(() {}),
+                decoration: const InputDecoration(labelText: 'سبب تركها', hintText: 'عند التلميع مثلًا'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('رجوع لقراءتها')),
+            FilledButton(
+              key: const Key('count-stands-missing-confirm'),
+              onPressed: reason.text.trim().isEmpty ? null : () => Navigator.pop(context, reason.text.trim()),
+              child: const Text('إنهاء العدّ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ── Close session ─────────────────────────────────────────────────────────
 
   Future<void> _closeSession() async {
@@ -384,11 +443,27 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
 
     setState(() => _loading = true);
     try {
-      final r = await _svc.closeSession(
-        _session!.id,
-        force: result.force,
-        zeroUncounted: result.zeroUncounted,
-      );
+      String? standsMissingReason;
+      ({CountSession session, int uncountedLines}) r;
+      while (true) {
+        try {
+          r = await _svc.closeSession(
+            _session!.id,
+            force: result.force,
+            zeroUncounted: result.zeroUncounted,
+            standsMissingReason: standsMissingReason,
+          );
+          break;
+        } on InventoryApiException catch (e) {
+          // a stand of a bucket read in part left unread (ADR-114 س4): closed only with its reason
+          const unread = 'ستاندات لم تُقرأ';
+          if (standsMissingReason != null || !e.message.contains(unread) || !mounted) rethrow;
+          setState(() => _loading = false);
+          standsMissingReason = await _askStandsMissingReason(e.message.substring(e.message.indexOf(unread)));
+          if (standsMissingReason == null || !mounted) return;
+          setState(() => _loading = true);
+        }
+      }
       _applySession(r.session);
       if (r.uncountedLines > 0 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -897,6 +972,7 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
                       ls: _lineStates[i],
                       session: s,
                       onSave: (val) => _saveEntry(_lineStates[i], val, 'typed'),
+                      onStands: _lineStates[i].line.stands > 0 ? () => _openStands(_lineStates[i].line) : null,
                       onRetry: (ls) {
                         final tried = ls.tried;
                         if (tried != null) _saveEntry(ls, tried.weight, tried.source);
@@ -973,6 +1049,7 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
                 scale: _scale,
                 settings: _settings,
                 onSaveAndAdvance: (v, source) => _saveAndAdvance(idx, v, source),
+                onStands: current.line.stands > 0 ? () => _openStands(current.line) : null,
                 onRetry: () => _retry(idx),
                 onPrev: idx > 0 ? () => setState(() => _currentIndex = idx - 1) : null,
                 onNext: idx < _lineStates.length - 1
@@ -1029,6 +1106,7 @@ class _InventoryCountScreenState extends State<InventoryCountScreen> {
                       scale: _scale,
                       settings: _settings,
                       onSaveAndAdvance: (v, source) => _saveAndAdvance(idx, v, source),
+                      onStands: current.line.stands > 0 ? () => _openStands(current.line) : null,
                       onRetry: () => _retry(idx),
                       onPrev: idx > 0 ? () => setState(() => _currentIndex = idx - 1) : null,
                       onNext: idx < _lineStates.length - 1
@@ -1423,6 +1501,7 @@ class _FocusedCard extends StatefulWidget {
     this.onNext,
     this.scale,
     this.settings = const {},
+    this.onStands,
   });
   final _LineState ls;
   final CountSession session;
@@ -1436,6 +1515,9 @@ class _FocusedCard extends StatefulWidget {
   final VoidCallback onRetry;
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
+
+  /// Its bucket's stands weighed (ADR-114 س4) -- a line with stands is counted by them, never typed.
+  final VoidCallback? onStands;
 
   @override
   State<_FocusedCard> createState() => _FocusedCardState();
@@ -1458,7 +1540,8 @@ class _FocusedCardState extends State<_FocusedCard> {
     );
     _focus = FocusNode();
     _scaleField = ScaleField(scale: widget.scale, controller: _ctrl, onTaken: _scaleTook)
-      ..accepts = (() => mounted && widget.ls.status != CountLineStatus.saving)
+      // a line counted by its stands takes no weight here: its window weighs each
+      ..accepts = (() => mounted && widget.ls.status != CountLineStatus.saving && widget.ls.line.stands == 0)
       ..start();
     // a line counted from the scale: the scale may write it again
     if (widget.ls.line.isCounted && widget.ls.line.weightSource == 'scale') _scaleField.source = 'scale';
@@ -1503,6 +1586,7 @@ class _FocusedCardState extends State<_FocusedCard> {
     final saved = ls.status == CountLineStatus.saved || line.isCounted;
     final saving = ls.status == CountLineStatus.saving;
     final failed = ls.status == CountLineStatus.failed;
+    final byStands = line.stands > 0 && widget.onStands != null;
 
     return Center(
       child: ConstrainedBox(
@@ -1557,6 +1641,21 @@ class _FocusedCardState extends State<_FocusedCard> {
                 ),
               ),
               const SizedBox(height: 28),
+              if (byStands) ...[
+                Text(
+                  line.countedWeight == null ? 'لم يُوزن بعد' : '${formatGrams(line.countedWeight!, decimals: 2)} جم',
+                  key: const Key('count-stands-total'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  key: const Key('count-by-stands'),
+                  onPressed: widget.onStands,
+                  icon: const Icon(Icons.view_week_outlined),
+                  label: Text('عدّ بالستاندات (${line.stands})'),
+                ),
+              ] else ...[
               // Weight input — oversized for scale reading
               TextField(
                 key: const Key('count-weight'),
@@ -1615,6 +1714,7 @@ class _FocusedCardState extends State<_FocusedCard> {
                   onTake: (grams) => setState(() => _scaleField.take(grams)),
                 ),
               ],
+              ],
               const SizedBox(height: 16),
               if (ls.line.changedSinceReturn) ...[
                 _BeforeReturn(grams: ls.line.countBeforeReturn!),
@@ -1669,9 +1769,10 @@ class _FocusedCardState extends State<_FocusedCard> {
                   // حفظ + التالي — primary action
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: _submit,
+                      // its stands' window kept each weight: here only the next line
+                      onPressed: byStands ? widget.onNext : _submit,
                       icon: const Icon(Icons.save_alt_outlined, size: 16),
-                      label: const Text('حفظ + التالي'),
+                      label: Text(byStands ? 'التالي' : 'حفظ + التالي'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _cs(context).primary,
                         foregroundColor: _cs(context).onPrimary,
@@ -1919,11 +2020,15 @@ class _CountLineRow extends StatefulWidget {
     required this.session,
     required this.onSave,
     required this.onRetry,
+    this.onStands,
   });
   final _LineState ls;
   final CountSession session;
   final ValueChanged<double> onSave;
   final ValueChanged<_LineState> onRetry;
+
+  /// Its bucket's stands weighed (ADR-114 س4): a line with stands is counted by them, never typed.
+  final VoidCallback? onStands;
 
   @override
   State<_CountLineRow> createState() => _CountLineRowState();
@@ -2069,8 +2174,17 @@ class _CountLineRowState extends State<_CountLineRow> {
             ],
           ),
           const SizedBox(height: 10),
-          // Weight input
-          _editable
+          // Weight input -- by its stands when it has them (ADR-114 س4)
+          _editable && widget.onStands != null
+              ? OutlinedButton.icon(
+                  key: Key('count-row-stands-${line.id}'),
+                  onPressed: widget.onStands,
+                  icon: const Icon(Icons.view_week_outlined, size: 18),
+                  label: Text(line.countedWeight == null
+                      ? 'عدّ بالستاندات (${line.stands})'
+                      : '${formatGrams(line.countedWeight!, decimals: 2)} جم · بالستاندات'),
+                )
+              : _editable
               ? TextField(
                   controller: _ctrl,
                   focusNode: _focus,

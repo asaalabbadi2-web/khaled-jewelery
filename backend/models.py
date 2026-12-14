@@ -7196,6 +7196,29 @@ class InventoryCountLine(db.Model):
         }
 
 
+class InventoryCountStandReading(db.Model):
+    """A stand weighed in a count, its empty weight off (ADR-114 س4): its line's
+    counted weight is its readings' sum. A stand weighed again replaces its
+    reading; none (stand_id NULL) is what is off the stands («خارج الستاندات»),
+    one a line, replaced the same way. The empty weight it was weighed against
+    is kept with it -- a stand's may change after."""
+    __tablename__ = 'inventory_count_stand_reading'
+    __table_args__ = (
+        db.CheckConstraint("source IN ('scale', 'typed')", name='ck_count_stand_reading_source'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    line_id = db.Column(db.Integer, db.ForeignKey('inventory_count_line.id', ondelete='CASCADE'), nullable=False,
+                        index=True)
+    stand_id = db.Column(db.Integer, db.ForeignKey('stock_stand.id', ondelete='RESTRICT'), nullable=True)
+    gross_grams = db.Column(db.Float, nullable=False)
+    tare_grams = db.Column(db.Float, nullable=False)
+    net_grams = db.Column(db.Float, nullable=False)
+    source = db.Column(db.String(8), nullable=False)
+    read_at = db.Column(db.DateTime, nullable=False)
+    read_by = db.Column(db.String(100), nullable=True)
+
+
 class InventoryCountReturn(db.Model):
     """A closed count sent back to counting by its approver («رفض العدّ»; the
     owner, 8 Nov 2026, option أ): who, when, why, and every line's count as it

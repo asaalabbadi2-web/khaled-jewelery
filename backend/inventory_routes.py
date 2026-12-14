@@ -232,6 +232,65 @@ def record_count_entry(session_id: int):
         return _err(f'خطأ في تسجيل العدّ: {e}', 500)
 
 
+def _stands_answer(s, safe_box_id, category_id):
+    from services.stand_count import stands_view
+    view = stands_view(s, safe_box_id=safe_box_id, category_id=category_id)
+    line = view.pop('line')
+    is_opening = getattr(s, 'session_type', 'periodic') == 'opening'
+    view['line'] = (_count_line(line, reveal_expected=_should_reveal_expected(s), is_opening=is_opening)
+                    if line is not None else None)
+    return view
+
+
+@inventory_bp.route('/count/<int:session_id>/stands', methods=['GET'])
+@require_permission('inventory.count')
+def count_bucket_stands(session_id: int):
+    """A bucket's stands and what each weighed, what is off them, and its line (ADR-114 س4).
+
+    Query: safe_box_id, category_id.
+    """
+    s, err, code = _get_session_or_404(session_id)
+    if err:
+        return err, code
+    try:
+        safe_box_id = int(request.args.get('safe_box_id') or s.safe_box_id)
+        category_id = int(request.args['category_id'])
+    except (KeyError, TypeError, ValueError):
+        return _err('safe_box_id و category_id مطلوبان')
+    return jsonify(_stands_answer(s, safe_box_id, category_id)), 200
+
+
+@inventory_bp.route('/count/<int:session_id>/stand-readings', methods=['POST'])
+@require_permission('inventory.count')
+def count_stand_reading(session_id: int):
+    """A stand weighed -- or what is off the stands (stand_id null) -- its empty
+    weight off; the line its readings' sum (ADR-114 س4).
+
+    Body (JSON): safe_box_id, category_id, stand_id (or null), gross_grams,
+    weight_source ('scale' | 'typed').
+    """
+    from services.stand_count import read_stand
+
+    s, err, code = _get_session_or_404(session_id)
+    if err:
+        return err, code
+    data = request.get_json(silent=True) or {}
+    try:
+        safe_box_id = int(data.get('safe_box_id') or s.safe_box_id)
+        category_id = int(data['category_id'])
+    except (KeyError, TypeError, ValueError):
+        return _err('safe_box_id و category_id مطلوبان')
+    try:
+        read_stand(s, safe_box_id=safe_box_id, category_id=category_id, stand_id=data.get('stand_id'),
+                   gross=data.get('gross_grams'), source=data.get('weight_source'), by=_current_user(),
+                   now=datetime.now())
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        return _err(str(e))
+    return jsonify(_stands_answer(s, safe_box_id, category_id)), 200
+
+
 @inventory_bp.route('/count/<int:session_id>/close', methods=['POST'])
 @require_permission('inventory.count')
 def close_count_session(session_id: int):
@@ -254,7 +313,8 @@ def close_count_session(session_id: int):
 
     try:
         uncounted = InventoryCountService.close_session(
-            s, force=force, zero_uncounted=zero_uncounted, now=datetime.now()
+            s, force=force, zero_uncounted=zero_uncounted, now=datetime.now(),
+            stands_missing_reason=data.get('stands_missing_reason') or '',
         )
         db.session.commit()
         resp = _session_summary(s)
@@ -435,6 +495,11 @@ def _safe_box_name(safe_box_id):
     return box.name if box else None
 
 
+def _bucket_stands_count(ln) -> int:
+    from services.stand_count import bucket_stands
+    return len(bucket_stands(ln.safe_box_id, ln.category_id)) if ln.category_id is not None else 0
+
+
 def _count_line(ln, reveal_expected: bool = False, is_opening: bool = False, returned: dict | None = None) -> dict:
     """Serialise a count line.
 
@@ -461,6 +526,8 @@ def _count_line(ln, reveal_expected: bool = False, is_opening: bool = False, ret
         'counted_at':       ln.counted_at.isoformat() if ln.counted_at else None,
         'notes':            ln.notes,
         'weight_source':    ln.weight_source,
+        # its bucket's stands at work: counted by them, not typed (ADR-114 س4)
+        'stands':           _bucket_stands_count(ln),
         # its count when the approver last sent the session back (رفض العدّ), or
         # absent -- never returned
         **({'count_before_return': returned.get(str(ln.id))} if returned is not None else {}),

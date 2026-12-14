@@ -195,7 +195,7 @@ class InventoryCountService:
 
     @classmethod
     def record_count(cls, session, category_id, karat: float, counted_weight: float, counted_by: str = '',
-                     *, now, safe_box_id=None, weight_source=None) -> 'InventoryCountLine':
+                     *, now, safe_box_id=None, weight_source=None, by_stands=False) -> 'InventoryCountLine':
         """Record (or update) the counted weight of one line; a line the stock did
         not hold is created at an expected zero. *weight_source* is where the weight
         came from -- 'scale' or 'typed' as the screen says, None not said (ADR-106);
@@ -218,6 +218,10 @@ class InventoryCountService:
             raise ValueError('في جرد التصنيف يُؤخذ «بلا تصنيف» تلقائيًا: زِن التصنيف وحده')
         if category_id is not None:
             cls._refuse_other_kind(int(safe_box_id), int(category_id), karat)
+            # a bucket with stands at work is their readings' sum (ADR-114 س4 §3): the sum and a total never two
+            from services.stand_count import counted_by_stands
+            if not by_stands and counted_by_stands(int(safe_box_id), int(category_id)):
+                raise ValueError('هذا التصنيف يُعدّ بستانداته هنا: زِن كل ستاند، وما خارجها «خارج الستاندات»')
         weight = float(counted_weight)
         if weight < 0:
             raise ValueError('الوزن المعدود لا يكون سالبًا')
@@ -290,12 +294,24 @@ class InventoryCountService:
     # ── Close ─────────────────────────────────────────────────────────────────
 
     @classmethod
-    def close_session(cls, session, force: bool = False, zero_uncounted: bool = False, *, now) -> int:
-        """Close the session; the number of lines left uncounted (or zeroed)."""
+    def close_session(cls, session, force: bool = False, zero_uncounted: bool = False, *, now,
+                      stands_missing_reason: str = '') -> int:
+        """Close the session; the number of lines left uncounted (or zeroed).
+        A bucket read by some of its stands and not all is closed only with
+        *stands_missing_reason*, kept in its notes (ADR-114 س4 §4)."""
         from models import InventoryCountLine, db
+        from services.stand_count import unread_in_part
 
         if session.status not in ('open', 'counting'):
             raise ValueError(f'لا يمكن إغلاق جلسة بحالة: {session.status}')
+        unread = unread_in_part(session)
+        if unread:
+            said = '؛ '.join(f'«{name}»: {"، ".join(missing)}' for name, missing in unread)
+            reason = ' '.join(str(stands_missing_reason or '').split())
+            if not reason:
+                raise ValueError(f'ستاندات لم تُقرأ — {said}. اقرأها، أو اكتب سبب تركها')
+            note = f'ستاندات لم تُقرأ — {said}. السبب: {reason}'
+            session.notes = f'{session.notes}\n{note}' if session.notes else note
         session_type = session.session_type or 'periodic'
         if session_type == CLASSIFY:
             # what was not weighed is left as it is: not zeroed, not asked (19 Nov 2026)
