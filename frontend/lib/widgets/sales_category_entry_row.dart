@@ -59,10 +59,10 @@ class SalesCategoryEntryRow extends StatefulWidget {
   });
 
   @override
-  State<SalesCategoryEntryRow> createState() => _SalesCategoryEntryRowState();
+  State<SalesCategoryEntryRow> createState() => SalesCategoryEntryRowState();
 }
 
-class _SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
+class SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
   final _weight = TextEditingController();
   final _wage = TextEditingController(text: '0');
   final _count = TextEditingController(text: '1');
@@ -110,6 +110,17 @@ class _SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
           : w.toStringAsFixed(w.truncateToDouble() == w ? 0 : 2);
     });
     _weightFocus.requestFocus();
+  }
+
+  /// A category chosen from outside the row -- a stand's label read (ADR-114 س3): its name in the
+  /// field, its karat and wage as when picked, the cursor in the weight. False when the row does not
+  /// offer it (one by the piece, or not loaded).
+  bool chooseCategoryId(int id) {
+    final category = widget.categories.where((c) => c['id'] == id).firstOrNull;
+    if (category == null) return false;
+    _categoryText?.text = '${category['name'] ?? ''}';
+    _choose(category);
+    return true;
   }
 
   void _add() {

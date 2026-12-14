@@ -104,6 +104,25 @@ class FakeSalesApi extends ApiService {
     return {'piece': piece, 'out': piecesOutByTyped[code], 'location': {'id': 30, 'name': 'الذهب المعروض'}};
   }
 
+  /// The stands the server knows, by their code (ADR-114); a stopped one's refusal.
+  Map<String, Map<String, dynamic>> standsByCode = const {};
+  Completer<void>? standHold;
+  final standsAsked = <String>[];
+
+  @override
+  Future<Map<String, dynamic>> lookupStand(String code) async {
+    standsAsked.add(code);
+    if (standHold != null) await standHold!.future;     // the server's answer after the reader's Enter
+    final stand = standsByCode[code];
+    if (stand == null) {
+      throw ApiException(statusCode: 404, code: 'stand_unknown', message: 'لا ستاند بالرمز $code');
+    }
+    if (stand['is_active'] == false) {
+      throw ApiException(statusCode: 400, code: 'stand_stopped', message: 'الستاند $code موقوف');
+    }
+    return {'stand': stand};
+  }
+
   /// The tags the server knows: value -> its piece's number (an active tag).
   Map<String, String> activeTags = const {};
 

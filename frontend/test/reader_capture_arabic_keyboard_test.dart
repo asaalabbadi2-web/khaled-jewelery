@@ -35,4 +35,18 @@ void main() {
     expect(capture.field.text, 'ن', reason: 'what follows the code kept as it was typed');
     capture.dispose();
   });
+
+  // a stand's label (ADR-114 س3; the owner, 14 Dec 2026): «KJS-» on an Arabic keyboard -- Shift+S is «ٍ» on the
+  // Windows layout, s is «س»
+  test('a stand\'s code, typed on either keyboard, is the stand\'s -- a piece\'s number stays a piece\'s', () {
+    for (final typed in ['KJS-000003', '،ـٍ-٠٠٠٠٠٣', 'نتس-000003', 'kjs-000003']) {
+      expect(ReaderCapture.isStandCode(typed), isTrue, reason: typed);
+      expect(ReaderCapture.labelCodesIn(typed), ['KJS-000003'], reason: typed);
+      expect(ReaderCapture.isPrintedCode(typed), isFalse, reason: 'not a piece: $typed');
+    }
+    expect(ReaderCapture.labelCodesIn('KJ-000005KJS-000003،ـ-٠٠٠٠٠٧'), ['KJ-000005', 'KJS-000003', 'KJ-000007'],
+        reason: 'in their order, a reader putting nothing between two');
+    expect(ReaderCapture.isStandCode('KJS-00003'), isFalse, reason: 'six digits');
+    expect(ReaderCapture.labelCodesIn('سلسال نتس'), isEmpty, reason: 'a name is not a code');
+  });
 }

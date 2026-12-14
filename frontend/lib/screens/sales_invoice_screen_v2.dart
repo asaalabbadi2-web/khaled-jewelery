@@ -118,6 +118,8 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
 
   // ==================== State Variables ====================
   final _smartInputController = TextEditingController();
+  // The category row, so a stand's label read fills it (ADR-114 س3).
+  final _categoryRow = GlobalKey<SalesCategoryEntryRowState>();
   final _smartInputFocus = FocusNode();
 
   /// The reader's panel on a phone or the reader (see [SalesInvoiceScreenV2.readerPanel]).
@@ -1529,6 +1531,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
       _showError('بيع الكسر يُباع وزنًا: اختر عيار الكسر واكتب وزنه، بلا قطعة ولا صنف');
       return false;
     }
+    if (ReaderCapture.isStandCode(normalizedInput)) return _chooseStandCategory(normalizedInput);
 
     if (_availableItems.isEmpty) {
       await _loadAvailableItems();
@@ -1590,7 +1593,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
   /// Enter never reaches the field (the owner, 22 Nov 2026) -- so it is taken
   /// as it comes, the field emptied for the next one.
   void _smartInputChanged(String value) {
-    final codes = ReaderCapture.printedCodesIn(value);
+    final codes = ReaderCapture.labelCodesIn(value);
     if (codes.isEmpty) {
       setState(() {});
       return;
@@ -1611,6 +1614,32 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     if (!held) _entered(code);
   }
 
+
+  /// A stand's label read (ADR-114 س3; the owner, 14 Dec 2026: «٤ استندات حلق صغير»): its category
+  /// chosen in the category row and the cursor in its weight -- what is sold from a stand is its
+  /// category's, a line as any category's, its weight typed. A stand stopped, or of a category the row
+  /// does not offer, said why.
+  Future<bool> _chooseStandCategory(String typed) async {
+    Map<String, dynamic> body;
+    try {
+      body = await _api.lookupStand(typed);
+    } on ApiException catch (e) {
+      _showError(e.message);
+      return false;
+    }
+    if (!mounted) return false;
+    final stand = (body['stand'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final category = (stand['category'] as Map?)?.cast<String, dynamic>() ?? const {};
+    _smartInputController.clear();
+    final row = _categoryRow.currentState;
+    final id = category['id'];
+    if (row == null || id is! int || !row.chooseCategoryId(id)) {
+      _showError('«${category['name'] ?? ''}» لا يُباع من صف التصنيف في هذه الفاتورة');
+      return false;
+    }
+    AppFeedback.success(context, '${stand['name']} · ${category['name']}: اكتب الوزن المباع');
+    return true;
+  }
 
   /// The piece a typed number names, asked of the server, then added as any
   /// piece offered for sale -- or said why not.
@@ -3732,6 +3761,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
                     ),
                     const SizedBox(height: 12),
                     SalesCategoryEntryRow(
+                      key: _categoryRow,
                       // a category by the piece is sold by its pieces: not offered here (a split's parts
                       // and a piece's line still read every category)
                       categories: widget.scrap ? _categories : soldByWeight(_categories),

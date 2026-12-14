@@ -38,6 +38,9 @@ class ReaderCapture {
   static final _tagShaped = RegExp(r'^[0-9A-F]{24}$');
   static final _printedCode = RegExp(r'^KJ-\d{6,}$');
   static final _printedCodes = RegExp(r'KJ-\d{6,}', caseSensitive: false);
+  // a stand's label (ADR-114): «KJS-» and six digits -- a sale reads it, a count of pieces does not
+  static final _standCode = RegExp(r'^KJS-\d{6}$');
+  static final _labelCodes = RegExp(r'KJ-\d{6,}|KJS-\d{6}', caseSensitive: false);
 
   /// What the reader typed, read as the keys it pressed (the owner, 5 Dec 2026, a 2D reader on the
   /// shop's computer: «عندما تكون اللغه والارقام عربية تكتب عربية ولا يتعرف عليها النظام»). A reader
@@ -52,6 +55,7 @@ class ReaderCapture {
         >= 0x06F0 && <= 0x06F9 => String.fromCharCode(0x30 + rune - 0x06F0),   // ۰-۹
         0x060C || 0x0646 => 'K',                                                // ، (Shift+K), ن (k)
         0x0640 || 0x062A => 'J',                                                // ـ (Shift+J), ت (j)
+        0x064D || 0x0633 => 'S',                                                // ٍ (Shift+S), س (s): a stand's «KJS-»
         _ => String.fromCharCode(rune),
       });
     }
@@ -70,6 +74,14 @@ class ReaderCapture {
   /// The printed numbers in [text], as typed -- a field the hand types in too (the sale's).
   static List<String> printedCodesIn(String text) =>
       [for (final m in _printedCodes.allMatches(keysOf(text))) m.group(0)!.toUpperCase()];
+
+  /// A stand's code, whole: «KJS-» and its six digits (ADR-114).
+  static bool isStandCode(String v) => _standCode.hasMatch(keysOf(v.trim()).toUpperCase());
+
+  /// The labels' codes in [text] -- a piece's number or a stand's -- in their order, as typed: what a sale
+  /// takes from its field.
+  static List<String> labelCodesIn(String text) =>
+      [for (final m in _labelCodes.allMatches(keysOf(text))) m.group(0)!.toUpperCase()];
 
   /// How long the reader is quiet before a printed number at the field's end is taken: its digits
   /// may not have all come -- «KJ-1000005» was taken at «KJ-100000» (the owner, 26 Nov 2026). A tag

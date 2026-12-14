@@ -489,6 +489,55 @@ void main() {
       {'id': 3, 'name': 'اساور 21', 'karat': 21, 'tracking': 'piece'},
     ];
 
+    // ADR-114 س3 (the owner, 14 Dec 2026: «٤ استندات حلق صغير»): a stand's label read in the sale
+    Map<String, dynamic> stand(int id, int categoryId, String categoryName, {bool active = true}) => {
+          'id': id, 'code': 'KJS-${id.toString().padLeft(6, '0')}', 'name': 'ستاند $id', 'is_active': active,
+          'category': {'id': categoryId, 'name': categoryName, 'karat': 21},
+          'safe_box': {'id': 30, 'name': 'الذهب المعروض'}, 'tare_grams': 182.4, 'tare_source': 'scale',
+        };
+
+    testWidgets('a stand\'s label read: its category in the row, the cursor in the weight, the line as any category\'s',
+        (tester) async {
+      final api = FakeSalesApi(categories: shopCategories)..standsByCode = {'KJS-000003': stand(3, 1, 'عقد ذهب 21')};
+      await open(tester, api: api);
+      // as the reader does: the code and its Enter at once, the server's answer after them
+      api.standHold = Completer<void>();
+      await scan(tester, 'KJS-000003');
+      api.standHold!.complete();
+      await tester.pumpAndSettle();
+      expect(api.standsAsked, ['KJS-000003']);
+      expect(api.piecesAsked, isEmpty, reason: 'a stand is not a piece');
+      final category = tester.widget<TextField>(find.byKey(const Key('sales-entry-category')));
+      expect(category.controller!.text, 'عقد ذهب 21');
+      final weight = tester.widget<TextField>(find.byKey(const Key('sales-entry-weight')));
+      expect(weight.focusNode!.hasFocus, isTrue, reason: 'the weight sold is what is typed next');
+      // the weight, Enter to the amount, Enter adds the line -- as any category's
+      await tester.enterText(find.byKey(const Key('sales-entry-weight')), '3.25');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byKey(const Key('sales-entry-category'))).controller!.text, isEmpty,
+          reason: 'the row starts over once its line is added');
+      expect(find.text('عقد ذهب 21'), findsWidgets, reason: 'the line, named by its category');
+      expect(find.textContaining('3.25'), findsWidgets, reason: 'its weight');
+    });
+
+    testWidgets('a stand stopped, unknown, or of a category the row does not offer: said, nothing chosen',
+        (tester) async {
+      final api = FakeSalesApi(categories: shopCategories)
+        ..standsByCode = {'KJS-000004': stand(4, 1, 'عقد ذهب 21', active: false), 'KJS-000005': stand(5, 2, 'طقم ذهب 21')};
+      await open(tester, api: api);
+      await scan(tester, 'KJS-000004');
+      expect(find.textContaining('موقوف'), findsWidgets);
+      await scan(tester, 'KJS-000009');
+      expect(find.textContaining('لا ستاند بالرمز'), findsWidgets);
+      await scan(tester, 'KJS-000005');
+      expect(find.textContaining('لا يُباع من صف التصنيف'), findsWidgets, reason: 'one by the piece is sold by its pieces');
+      final category = tester.widget<TextField>(find.byKey(const Key('sales-entry-category')));
+      expect(category.controller!.text, isEmpty);
+    });
+
     testWidgets('the row offers the categories sold by weight, never one by the piece (4 Dec 2026)',
         (tester) async {
       await open(tester, api: FakeSalesApi(categories: shopCategories));
