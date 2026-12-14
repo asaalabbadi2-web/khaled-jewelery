@@ -9,6 +9,7 @@ import 'package:frontend/providers/auth_provider.dart';
 import 'package:frontend/providers/sales_race_refresh_provider.dart';
 import 'package:frontend/models/safe_box_model.dart';
 import 'package:frontend/providers/settings_provider.dart';
+import 'package:frontend/services/scale/scale_service.dart';
 import 'package:frontend/screens/piece_model_form_screen.dart' show ModelImage;
 import 'package:frontend/screens/invoices_list_screen.dart';
 import 'package:frontend/screens/sales_invoice_screen_v2.dart';
@@ -21,6 +22,7 @@ import 'package:frontend/utils/local_draft_store.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_scale_link.dart';
 import 'support/reader_sdk.dart';
 import 'support/signed_in.dart';
 import 'support/fake_sales_api.dart';
@@ -98,6 +100,7 @@ void main() {
     ThemeData? theme,
     bool readerPanel = false,
     AuthProvider? auth,
+    ScaleService? scale,
   }) async {
     SharedPreferences.setMockInitialValues({
       ...signedInAs(),
@@ -123,6 +126,7 @@ void main() {
           ChangeNotifierProvider<AuthProvider>.value(value: user),
           ChangeNotifierProvider.value(value: settings),
           ChangeNotifierProvider(create: (_) => SalesRaceRefreshProvider()),
+          if (scale != null) ChangeNotifierProvider<ScaleService>.value(value: scale),
         ],
         child: MaterialApp(
           theme: theme ?? LightTheme.theme,
@@ -1902,6 +1906,103 @@ void main() {
     expect(tester.takeException(), isNull);
     expectNoTextVanishesOnDark(tester);
     await shotWidths(tester, 'sales_dark');
+  });
+
+  // the owner, 14 Dec 2026: «الميزان في فاتورة البيع» -- the weight sold from the scale on the sale's device
+  group('the scale in the sale', () {
+    Future<void> says(WidgetTester tester, FakeScaleLink link, double grams) async {
+      link.weighs(grams);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      link.weighs(grams);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('a category chosen, the weight on the pan written once stable, the line sent «من الميزان»',
+        (tester) async {
+      final link = FakeScaleLink();
+      final scale = ScaleService(link: link);
+      final api = FakeSalesApi(categories: const [
+        {'id': 1, 'name': 'عقد ذهب 21', 'karat': 21, 'tracking': 'weight'},
+      ]);
+      await open(tester, api: api, saved: {...draft(payments: paidInFull), 'items': const []}, scale: scale);
+      expect(find.byKey(const Key('sales-entry-scale')), findsOneWidget, reason: 'the scale\'s device: its strip');
+
+      await says(tester, link, 3.25);
+      expect(tester.widget<TextField>(find.byKey(const Key('sales-entry-weight'))).controller!.text, isEmpty,
+          reason: 'no category chosen: nothing taken');
+      await says(tester, link, 0);
+      await tester.enterText(find.byKey(const Key('sales-entry-category')), 'عقد');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('عقد ذهب 21').last);
+      await tester.pumpAndSettle();
+      await says(tester, link, 3.25);
+      expect(tester.widget<TextField>(find.byKey(const Key('sales-entry-weight'))).controller!.text, '3.25');
+      expect(find.byKey(const Key('sales-entry-weight-from-scale')), findsOneWidget);
+
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('sales-entry-amount')), '1000');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حفظ الفاتورة').last);
+      await settle(tester);
+      final line = (api.added.single['items'] as List).single as Map;
+      expect((line['weight'], line['weight_source']), (3.25, 'scale'));
+      scale.dispose();
+    });
+
+    testWidgets('the earrings put on the pan before their stand is read: taken once the category is chosen',
+        (tester) async {
+      final link = FakeScaleLink();
+      final scale = ScaleService(link: link);
+      await open(tester, api: FakeSalesApi(categories: const [
+        {'id': 1, 'name': 'عقد ذهب 21', 'karat': 21, 'tracking': 'weight'},
+      ]), saved: {...draft(payments: paidInFull), 'items': const []}, scale: scale);
+      await says(tester, link, 0);
+      await says(tester, link, 4.10);                      // on the pan, no category yet
+      await tester.enterText(find.byKey(const Key('sales-entry-category')), 'عقد');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('عقد ذهب 21').last);
+      await tester.pumpAndSettle();
+      await says(tester, link, 4.10);                      // the scale goes on saying it
+      expect(tester.widget<TextField>(find.byKey(const Key('sales-entry-weight'))).controller!.text, '4.10');
+      scale.dispose();
+    });
+
+    testWidgets('a weight typed: never overwritten by the scale, sent «typed»', (tester) async {
+      final link = FakeScaleLink();
+      final scale = ScaleService(link: link);
+      final api = FakeSalesApi(categories: const [
+        {'id': 1, 'name': 'عقد ذهب 21', 'karat': 21, 'tracking': 'weight'},
+      ]);
+      await open(tester, api: api, saved: {...draft(payments: paidInFull), 'items': const []}, scale: scale);
+      await tester.enterText(find.byKey(const Key('sales-entry-category')), 'عقد');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('عقد ذهب 21').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('sales-entry-weight')), '2.5');
+      await tester.pump();
+      await says(tester, link, 0);
+      await says(tester, link, 9.9);
+      expect(tester.widget<TextField>(find.byKey(const Key('sales-entry-weight'))).controller!.text, '2.5');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('sales-entry-amount')), '1000');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حفظ الفاتورة').last);
+      await settle(tester);
+      final line = (api.added.single['items'] as List).single as Map;
+      expect((line['weight'], line['weight_source']), (2.5, 'typed'));
+      scale.dispose();
+    });
   });
 
   // ت6ج (ADR-050): a piece renewed with its stones as stones -- on the

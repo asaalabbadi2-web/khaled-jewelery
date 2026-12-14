@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/scale_link_platform.dart';
 import 'mt_sics.dart';
@@ -21,6 +22,42 @@ class ScaleService extends ChangeNotifier {
       _state = ScaleState.unsupported;
       _words = unsupportedWords;
     }
+    ready = _readKnown();
+  }
+
+  /// Whether a scale was ever connected on this device -- kept on it (the owner, 14 Dec 2026: «تختفي بطاقته
+  /// وتظهر باتصاله»): the strips show a scale's device only. Read at start ([ready]); set at a connection.
+  static const knownKey = 'scale_known_here';
+  bool _knownHere = false;
+  bool get knownHere => _knownHere || connected;
+
+  /// The device's word read: whether it is the scale's.
+  late final Future<void> ready;
+
+  Future<void> _readKnown() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // only ever up: a connection before this read is not undone by it
+      if ((prefs.getBool(knownKey) ?? false) && !_knownHere) {
+        _knownHere = true;
+        if (!_disposed) notifyListeners();
+      }
+    } catch (_) {
+      // no store (a test without one): the device is the scale's once it connects
+    }
+  }
+
+  /// The device is the scale's from now: said at once, kept on the device behind -- never waited for (a
+  /// store slow or absent held the connection at «يتصل…»).
+  void _keepKnown() {
+    if (_knownHere) return;
+    _knownHere = true;
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(knownKey, true);
+      } catch (_) {}
+    }());
   }
 
   final ScaleLink _link;
@@ -102,6 +139,7 @@ class ScaleService extends ChangeNotifier {
       };
     }
     _sub = _link.chunks.listen(_heard, onDone: _unplugged, onError: (_) => _unplugged());
+    _keepKnown();                           // a scale connected here: the device is the scale's
     _set(ScaleState.connected, 'الميزان متصل');
     _expectLines();
     await _link.write(MtSics.stop);

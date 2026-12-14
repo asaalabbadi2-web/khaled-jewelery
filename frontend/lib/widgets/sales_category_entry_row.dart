@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../services/scale/scale_field.dart';
+import '../services/scale/scale_service.dart';
 import 'inline_number_cell.dart';
+import 'scale_strip.dart';
 import '../utils/arabic_search.dart';
 
 /// One category line of a sale, as the entry row hands it back.
@@ -14,6 +17,9 @@ class SalesCategoryEntry {
   /// The line's total with VAT when the seller fixed it, else null.
   final double? amount;
 
+  /// Where its weight came from (ADR-106): 'scale' or 'typed'.
+  final String weightSource;
+
   const SalesCategoryEntry({
     required this.category,
     required this.karat,
@@ -21,6 +27,7 @@ class SalesCategoryEntry {
     required this.wage,
     required this.count,
     this.amount,
+    this.weightSource = 'typed',
   });
 }
 
@@ -50,12 +57,19 @@ class SalesCategoryEntryRow extends StatefulWidget {
   /// type, no category's wage -- the screen asks the server for the line.
   final bool wageFromPool;
 
+  /// The app's scale (ADR-106; the owner, 14 Dec 2026: «الميزان في فاتورة البيع»): the weight on the pan
+  /// written once stable while a category is chosen, the strip under the row -- where a scale is.
+  final ScaleService? scale;
+  final Map<String, dynamic> settings;
+
   const SalesCategoryEntryRow({
     super.key,
     required this.categories,
     required this.mainKarat,
     required this.onAdd,
     this.wageFromPool = false,
+    this.scale,
+    this.settings = const {},
   });
 
   @override
@@ -77,6 +91,25 @@ class SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
   late int _karat = widget.mainKarat;
   String? _error;
 
+  /// The scale writes the weight (ADR-106): only while a category is chosen; a weight typed never
+  /// overwritten; the next line's only after the pan was seen empty.
+  late final ScaleField _scaleField;
+
+  @override
+  void initState() {
+    super.initState();
+    _scaleField = ScaleField(scale: widget.scale, controller: _weight, onTaken: _scaleTook)
+      ..accepts = (() => mounted && _category != null)
+      ..start();
+  }
+
+  void _scaleTook() {
+    if (!mounted) return;
+    setState(() {});
+    _weightFocus.requestFocus();
+    _weight.selection = TextSelection(baseOffset: 0, extentOffset: _weight.text.length);
+  }
+
   int? get _lockedKarat =>
       _category == null ? null : _categoryKarat(_category!);
   double? get _lockedWage => widget.wageFromPool
@@ -85,6 +118,7 @@ class SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
 
   @override
   void dispose() {
+    _scaleField.dispose();
     _weight.dispose();
     _wage.dispose();
     _count.dispose();
@@ -149,8 +183,10 @@ class SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
             ) ??
             1,
         amount: (amount != null && amount > 0) ? amount : null,
+        weightSource: _scaleField.sent,
       ),
     );
+    _scaleField.saved();
     // Every field starts over for the next category (the owner, 25 Oct
     // 2026): the line was added, and the row held its category, wage and
     // count for a repeat that seldom came.
@@ -269,9 +305,16 @@ class SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
         key: const Key('sales-entry-weight'),
         controller: _weight,
         focusNode: _weightFocus,
-        decoration: _decoration('الوزن الكلي (جم)'),
+        decoration: _decoration('الوزن الكلي (جم)').copyWith(
+          // from the scale: said beside it (ADR-106)
+          prefixIcon: _scaleField.source == 'scale'
+              ? const Tooltip(key: Key('sales-entry-weight-from-scale'), message: 'من الميزان', child: Icon(Icons.scale, size: 18))
+              : null,
+        ),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: typedNumberFormatters(),
+        // typed by hand -- or the scale's figure edited: the hand's (ADR-106)
+        onChanged: (text) => setState(() => _scaleField.typed(text)),
         // Enter goes on to the amount; the line is added from there (the
         // owner, 25 Oct 2026: Enter on the weight skipped the amount).
         textInputAction: TextInputAction.next,
@@ -336,6 +379,17 @@ class SalesCategoryEntryRowState extends State<SalesCategoryEntryRow> {
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.error,
             ),
+          ),
+        ],
+        // the scale, where one is (its strip's own rule): the weight sold on its pan
+        if (widget.scale != null) ...[
+          const SizedBox(height: 8),
+          ScaleStrip(
+            scale: widget.scale!,
+            settings: widget.settings,
+            keyPrefix: 'sales-entry',
+            canTake: _category != null,
+            onTake: (grams) => _scaleField.take(grams),
           ),
         ],
       ],

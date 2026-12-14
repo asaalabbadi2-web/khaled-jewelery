@@ -34,9 +34,13 @@ class ScaleStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      key: Key('$keyPrefix-scale'),
       listenable: scale,
       builder: (context, _) {
+        // where a scale is (the owner, 14 Dec 2026: «تختفي بطاقته وتظهر باتصاله» -- in every screen): a
+        // device that never had one, or a browser that cannot reach one, shows nothing; the scale's device
+        // not connected, one slim line with «اتصل» -- never silent; connected, the strip whole
+        if (scale.state == ScaleState.unsupported || !scale.knownHere) return const SizedBox.shrink();
+        if (!scale.connected) return _offLine(context);
         final theme = Theme.of(context);
         final tones = AppSemanticColors.of(context);
         final weight = scale.weight;
@@ -104,6 +108,7 @@ class ScaleStrip extends StatelessWidget {
           ),
         ];
         return Card(
+          key: Key('$keyPrefix-scale'),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: LayoutBuilder(
@@ -125,6 +130,35 @@ class ScaleStrip extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  /// The scale's device, not connected: its words and «اتصل», one slim line.
+  Widget _offLine(BuildContext context) {
+    final theme = Theme.of(context);
+    final connecting = scale.state == ScaleState.connecting;
+    return Padding(
+      key: Key('$keyPrefix-scale-off'),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(Icons.link_off, size: 18, color: theme.colorScheme.outline),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              scale.state == ScaleState.failed ? (scale.words ?? ScaleService.idleWords) : ScaleService.idleWords,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          TextButton(
+            key: Key('$keyPrefix-scale-connect'),
+            onPressed: connecting ? null : () => scale.connect(ScalePortSettings.fromSettings(settings), choose: true),
+            child: Text(connecting ? 'يتصل…' : 'اتصل'),
+          ),
+        ],
+      ),
     );
   }
 }

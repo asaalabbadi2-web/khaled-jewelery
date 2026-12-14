@@ -10,6 +10,8 @@ import '../theme/app_theme.dart';
 import '../models/safe_box_model.dart';
 import 'package:provider/provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/scale/scale_link.dart';
+import '../services/scale/scale_service.dart';
 import '../models/permissions_model.dart' show PermissionCodes;
 import '../providers/auth_provider.dart';
 import '../providers/sales_race_refresh_provider.dart';
@@ -351,6 +353,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
               'manual_total': i.manualTargetTotal,
               'stones_weight': i.stonesWeight,
               'stones_value': i.stonesValue,
+              'weight_source': i.weightSource,
             },
           )
           .toList(),
@@ -482,6 +485,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
         item.profit = toDouble(map['profit']);
         item.stonesWeight = toDouble(map['stones_weight']);
         item.stonesValue = toDouble(map['stones_value']);
+        item.weightSource = map['weight_source'] as String?;   // as it was kept (ADR-106)
         final hasManual = map['has_manual_total'] == true;
         final manualTotal = map['manual_total'];
         if (hasManual && manualTotal != null) {
@@ -781,10 +785,18 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     }
   }
 
+  /// The app's scale (ADR-106), the provider's; none -- no scale in the app: the weight typed.
+  ScaleService? _scale;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _settingsProvider = Provider.of<SettingsProvider>(context, listen: false);
+    if (_scale == null && !widget.scrap) {
+      // a scrap sale is sold by its karat's weight row, not the category row: no scale to take for it
+      _scale = Provider.of<ScaleService?>(context, listen: false);
+      _scale?.autoConnect(ScalePortSettings.fromSettings(_settingsProvider.settings));
+    }
     if (!_didBootstrapCosting) {
       _didBootstrapCosting = true;
       // The cost is costing.view's (ADR-036, the owner 2 Oct 2026): the seller
@@ -1869,6 +1881,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     required double wage,
     required int count,
     required double amount,
+    String? weightSource,
   }) async {
     if (categoryId == null || weight <= 0) return;
 
@@ -1904,7 +1917,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
         avgManufacturingCostPerMainGram: _avgManufacturingCostPerMainGram,
         categoryId: categoryId,
         categoryName: categoryName,
-      );
+      )..weightSource = weightSource;
       if (amount > 0) item.setManualTotal(amount);
       _items.add(item);
       if (item.priced) {
@@ -1924,6 +1937,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
     wage: e.wage,
     count: e.count,
     amount: e.amount ?? 0,
+    weightSource: e.weightSource,
   );
 
   // ==================== Item Actions ====================
@@ -1981,6 +1995,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
           break;
         case 'weight':
           item.weight = value;
+          if (!item.isPiece) item.weightSource = 'typed';   // edited by hand in the table (ADR-106)
           requiresManualTargetRecalculation = true;
           break;
         case 'wage':
@@ -3767,6 +3782,9 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
                       categories: widget.scrap ? _categories : soldByWeight(_categories),
                       mainKarat: _settingsProvider.mainKarat,
                       onAdd: _addEnteredCategory,
+                      // the weight sold from the scale on the sale's device (the owner, 14 Dec 2026)
+                      scale: _scale,
+                      settings: _settingsProvider.settings,
                       wageFromPool: _settingsProvider.wagePoolsActive,
                     ),
                   ],
@@ -5492,6 +5510,10 @@ class InvoiceItem {
   double stonesValue = 0.0;
   bool get sellsStones => stonesWeight > 0 && stonesValue > 0;
 
+  /// Where a category line's weight came from (ADR-106; the owner, 14 Dec 2026: the scale in the sale):
+  /// 'scale' or 'typed'; none -- a piece's, its own recorded weight.
+  String? weightSource;
+
   // علامة لتتبع إذا تم تحديد الإجمالي يدوياً
   bool _hasManualTotal = false;
   double? _targetTotal;
@@ -5608,6 +5630,7 @@ class InvoiceItem {
       'tax': tax,
       'price': totalWithTax, // الـ backend يتوقع 'price' بدلاً من 'total'
       'quantity': count, // 🆕 عدد فعلي
+      if (weightSource != null) 'weight_source': weightSource,
       if (sellsStones) ...{
         'stones_kind': 'priced',
         'stones_weight': stonesWeight,

@@ -36,7 +36,13 @@ class ScaleField {
   }
 
   void _said(ScaleAnswer answer) {
-    if (answer is! ScaleWeight || !accepts()) return;
+    if (answer is! ScaleWeight) return;
+    if (!accepts()) {
+      // an empty pan is seen whether the screen takes a weight or not (the owner, 14 Dec 2026, the sale:
+      // the earrings put on before their category is chosen) -- nothing is taken while it does not
+      if (answer.grams < ScaleCapture.empty) _capture.feed(answer);
+      return;
+    }
     final grams = _capture.feed(answer);
     if (grams == null) return;
     if (controller.text.trim().isNotEmpty && source != 'scale') return; // the hand's stays

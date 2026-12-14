@@ -322,11 +322,14 @@ void main() {
     scale.dispose();
   });
 
-  testWidgets('a browser that cannot reach the scale: said, and the weight typed as before', (tester) async {
+  // the owner, 14 Dec 2026: «تختفي بطاقته وتظهر باتصاله» -- a browser that cannot reach a scale is no
+  // scale's device: no strip (its words are the scale screen's, in the settings)
+  testWidgets('a browser that cannot reach the scale: no strip, and the weight typed as before', (tester) async {
     final api = _Api();
     final scale = ScaleService(link: FakeScaleLink(supported: false));
     await _open(tester, api, scale);
-    expect(find.textContaining('localhost'), findsOneWidget);
+    expect(find.byKey(const Key('station-scale')), findsNothing);
+    expect(find.byKey(const Key('station-scale-off')), findsNothing);
     await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
     await tester.tap(find.byKey(const Key('piece-register')));
     await tester.pumpAndSettle();
