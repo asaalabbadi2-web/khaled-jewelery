@@ -173,3 +173,51 @@ def test_the_routes(floor):
     assert stop.status_code == 200 and stop.get_json()['stand']['is_active'] is False
     gone = client.get(f'/api/stands/lookup?code={stand["code"]}', headers=seller)
     assert (gone.status_code, gone.get_json()['error']) == (400, 'stand_stopped')
+
+
+# ── س2: its label -- the code and the karat, its category and its name; no weight, no chip ──
+
+def test_its_label_says_its_code_karat_category_and_name_no_weight(floor):
+    from services.stands import stand_label_faces, stand_label_zpl
+    stand = _new(floor)
+    faces = stand_label_faces(stand)
+    assert (faces['code'], faces['number'], faces['karat'], faces['weight']) == (stand.code, stand.code, '21K', None)
+    assert faces['name'].startswith('ستاند 1 · '), 'its own name first: a narrow face cuts the category\'s end'
+    floor['earrings'].name = 'حلق ذهب 21'
+    db.session.flush()
+    assert stand_label_faces(stand)['name'] == 'ستاند 1 · حلق ذهب 21', 'a name of the shop\'s fits whole'
+    zpl = stand_label_zpl(stand)
+    assert stand.code in zpl and '^RFW' not in zpl, 'no chip: a stand is read by its printed code'
+
+
+def test_its_label_printed_on_the_shops_printer_in_its_turn(floor):
+    from app import app as flask_app
+    from flask import g
+    from tests.test_count_return import _headers_for
+    from tests.test_label_setup import Printer
+    from tests.test_print_engine import _printer
+    stand = _new(floor)
+    printer = _printer()
+    device = Printer()
+    try:
+        printer.host, printer.port = '127.0.0.1', device.port
+        db.session.flush()
+        keeper = _headers_for('items.view', 'items.edit')
+        g.pop('current_user', None)
+        r = flask_app.test_client().post(f'/api/stands/{stand.id}/print', json={'printer_id': printer.id},
+                                         headers=keeper)
+        assert r.status_code == 200, r.get_data(as_text=True)[:300]
+        sent = [t for t in device.received if stand.code in t]
+        assert sent and '^RFW' not in sent[-1]
+        g.pop('current_user', None)
+        preview = flask_app.test_client().get(f'/api/stands/{stand.id}/label-preview', headers=keeper)
+        assert preview.status_code == 200 and preview.get_json()['faces']['code'] == stand.code
+        from services.stands import set_active
+        set_active(stand, False, by='t', now=NOW)
+        db.session.flush()
+        g.pop('current_user', None)
+        stopped = flask_app.test_client().post(f'/api/stands/{stand.id}/print', json={'printer_id': printer.id},
+                                               headers=keeper)
+        assert (stopped.status_code, stopped.get_json()['error']) == (400, 'stand_stopped')
+    finally:
+        device.close()

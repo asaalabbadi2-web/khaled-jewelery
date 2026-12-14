@@ -179,3 +179,27 @@ def stands_of(*, category_id=None, safe_box_id=None, with_stopped=False) -> list
     if not with_stopped:
         q = q.filter_by(is_active=True)
     return q.order_by(StockStand.code).all()
+
+
+# ── its label (ADR-114 س2): the code, the karat, its category and its name -- no weight, no chip ──
+
+def _label_facts(stand: StockStand) -> dict:
+    """What its label carries, in the code the labels print in now and with
+    the shop's name (live, as a piece's, §13). No weight: what hangs on it
+    changes with each sale; no chip: it is read by its printed code."""
+    from services.label_printing import label_brand, label_code
+    category = db.session.get(Category, stand.category_id)
+    karat = _karat(category)
+    # its own name first: on a face too narrow, the category's end is what is cut
+    return {'karat': str(karat) if karat else None, 'name': f'{stand.name} · {category.name}',
+            'code_type': label_code(), 'brand': label_brand()}
+
+
+def stand_label_faces(stand: StockStand) -> dict:
+    from services.piece_label import label_faces
+    return label_faces(stand.code, **_label_facts(stand))
+
+
+def stand_label_zpl(stand: StockStand) -> str:
+    from services.piece_label import label_zpl
+    return label_zpl(stand.code, write_tag=False, **_label_facts(stand))

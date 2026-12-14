@@ -98,3 +98,45 @@ def stands_tare(stand_id):
         return _refusal(refused)
     db.session.commit()
     return jsonify({'stand': stand_view(stand)}), 200
+
+
+@stands_bp.route('/stands/<int:stand_id>/label-preview', methods=['GET'])
+@require_permission('items.view')
+def stands_label_preview(stand_id):
+    from services.stands import stand_label_faces
+    stand = db.session.get(StockStand, stand_id)
+    if stand is None:
+        return jsonify({'error': 'stand_unknown', 'message': 'الستاند غير موجود'}), 404
+    return jsonify({'faces': stand_label_faces(stand)}), 200
+
+
+@stands_bp.route('/stands/<int:stand_id>/print', methods=['POST'])
+@require_permission('items.edit')
+def stands_print(stand_id):
+    """Its label on the shop's printer, in the printer's turn as any talk with it
+    (routes.pieces._printer_call): the printer not ready, nothing sent. No chip,
+    no job -- nothing of it is recorded but on the label."""
+    from routes.pieces import _printer_call
+    from services.label_printing import PrintRefused, default_printer
+    from services.stands import stand_label_zpl
+    stand = db.session.get(StockStand, stand_id)
+    if stand is None:
+        return jsonify({'error': 'stand_unknown', 'message': 'الستاند غير موجود'}), 404
+    if not stand.is_active:
+        return jsonify({'error': 'stand_stopped', 'message': f'الستاند {stand.code} موقوف'}), 400
+    data = request.get_json(silent=True) or {}
+    try:
+        printer_id = int(data['printer_id']) if data.get('printer_id') else default_printer().id
+    except PrintRefused as refused:
+        return jsonify({'error': refused.code, 'message': refused.message}), 400
+    except (TypeError, ValueError):
+        return jsonify({'error': 'printer_unknown', 'message': 'الطابعة غير موجودة'}), 404
+    label = stand_label_zpl(stand)
+
+    def send(link, printer):
+        state = link.status()
+        if not state['ready']:
+            return state['message']
+        link.exchange(label, wait=3.0)
+        return f'طُبعت بطاقة {stand.code}'
+    return _printer_call(printer_id, send)

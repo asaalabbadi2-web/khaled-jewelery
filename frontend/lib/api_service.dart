@@ -6021,6 +6021,52 @@ class ApiService {
         fallback: 'رقاقة غير معروفة',
       );
 
+  // ── ستاندات التصنيف الوزني (ADR-114): بطاقة ووزن فارغ، وذهبه ذهب تصنيفه ──
+
+  /// The stands, at work and, with [withStopped], stopped: `[{id, code, name,
+  /// category, safe_box, tare_grams, tare_source, is_active, category_grams}]`.
+  Future<List<Map<String, dynamic>>> getStands({int? categoryId, bool withStopped = false}) async {
+    final query = [if (categoryId != null) 'category_id=$categoryId', if (withStopped) 'all=1'].join('&');
+    final body = await _getMap('/stands${query.isEmpty ? '' : '?$query'}', fallback: 'تعذّر تحميل الستاندات');
+    return (body['stands'] as List? ?? []).cast<Map<String, dynamic>>();
+  }
+
+  /// A stand set up: `{stand}`.
+  Future<Map<String, dynamic>> createStand({
+    required int categoryId,
+    required int safeBoxId,
+    required String name,
+    required double tareGrams,
+    required String tareSource,
+  }) => _postJson('/stands', {
+    'category_id': categoryId,
+    'safe_box_id': safeBoxId,
+    'name': name,
+    'tare_grams': tareGrams,
+    'tare_source': tareSource,
+  }, fallback: 'تعذّر حفظ الستاند');
+
+  /// Its name, or stopped / back at work: `{stand}`.
+  Future<Map<String, dynamic>> updateStand(int id, Map<String, dynamic> body) => _sizeSystemWrite(
+    () => _authedPatch(Uri.parse('$_baseUrl/stands/$id'), body: json.encode(body)),
+    'لم يُحفظ الستاند',
+  );
+
+  /// Its empty weight changed, with its reason: `{stand}`.
+  Future<Map<String, dynamic>> setStandTare(int id, {required double grams, required String source, required String reason}) =>
+      _postJson('/stands/$id/tare', {'tare_grams': grams, 'tare_source': source, 'reason': reason},
+          fallback: 'تعذّر حفظ وزن الستاند');
+
+  /// Its label on the shop's printer -- no chip: `{printer, message}`.
+  Future<Map<String, dynamic>> printStandLabel(int id) =>
+      _postJson('/stands/$id/print', const {}, fallback: 'تعذّر طباعة بطاقة الستاند');
+
+  /// A stand by its code as read or typed: `{stand}`.
+  Future<Map<String, dynamic>> lookupStand(String code) => _getMap(
+        '/stands/lookup?code=${Uri.encodeQueryComponent(code)}',
+        fallback: 'لا ستاند بهذا الرمز',
+      );
+
   /// A piece by its number and where it is (R3.6): `{piece, location}`.
   Future<Map<String, dynamic>> lookupPiece(String code) => _getMap(
         '/pieces/lookup?code=${Uri.encodeQueryComponent(code)}',

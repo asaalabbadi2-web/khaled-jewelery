@@ -21,6 +21,7 @@ import 'items_screen_enhanced.dart' show showCategoriesManagement;
 import 'piece_models_screen.dart';
 import 'piece_splits_screen.dart';
 import 'size_systems_screen.dart';
+import 'stands_screen.dart';
 import '../widgets/app_shortcuts.dart';
 
 /// The piece states the server says (services/pieces.PIECE_STATES), in the
@@ -600,6 +601,13 @@ class _PiecesScreenState extends State<PiecesScreen> {
             onPressed: () => Navigator.of(context)
                 .push(MaterialPageRoute<void>(builder: (_) => SizeSystemsScreen(api: widget.api)))
                 .then((_) => _loadChoices()),
+          ),
+          IconButton(
+            key: const Key('pieces-stands'),
+            tooltip: 'الستاندات',
+            icon: const Icon(Icons.view_week_outlined),
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => StandsScreen(api: widget.api))),
           ),
           IconButton(
             key: const Key('pieces-categories'),
