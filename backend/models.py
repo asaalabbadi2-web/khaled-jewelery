@@ -6574,6 +6574,52 @@ PRINT_JOB_KINDS = ('first', 'reprint')
 PRINT_JOB_STATES = ('pending', 'printing', 'verifying', 'completed', 'failed', 'needs_attention')
 
 
+class StockStand(db.Model):
+    """A stand of a weight-tracked category: its label and its empty weight
+    (ADR-114, the owner, 14 Dec 2026: «ما عندي مثلا ٤ استندات حلق صغير»).
+
+    Its gold is its category's in its place -- the stand holds no balance of
+    its own. Its label read in a sale names the category's line; in a count,
+    the stand weighed less its empty weight is what hangs on it. Of an active
+    weight-tracked category of one karat, in a place of worked gold
+    (services/stands)."""
+    __tablename__ = 'stock_stand'
+    __table_args__ = (
+        db.CheckConstraint('tare_grams > 0', name='ck_stock_stand_tare'),
+        db.CheckConstraint("tare_source IN ('scale', 'typed')", name='ck_stock_stand_tare_source'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(12), nullable=False, unique=True)          # KJS-000001
+    name = db.Column(db.String(100), nullable=False)
+    category_id = db.Column(db.Integer, db.ForeignKey('category.id', ondelete='RESTRICT'), nullable=False, index=True)
+    safe_box_id = db.Column(db.Integer, db.ForeignKey('safe_box.id', ondelete='RESTRICT'), nullable=False, index=True)
+    # its empty weight now; every value it had, in StockStandTare
+    tare_grams = db.Column(db.Float, nullable=False)
+    tare_source = db.Column(db.String(8), nullable=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    created_at = db.Column(db.DateTime, nullable=False)
+    created_by = db.Column(db.String(100), nullable=True)
+
+
+class StockStandTare(db.Model):
+    """Each empty weight a stand was given: the first when it was set up, each
+    after with its reason (ADR-114 §2)."""
+    __tablename__ = 'stock_stand_tare'
+    __table_args__ = (
+        db.CheckConstraint('tare_grams > 0', name='ck_stock_stand_tare_grams'),
+        db.CheckConstraint("source IN ('scale', 'typed')", name='ck_stock_stand_tare_from'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    stand_id = db.Column(db.Integer, db.ForeignKey('stock_stand.id', ondelete='RESTRICT'), nullable=False, index=True)
+    tare_grams = db.Column(db.Float, nullable=False)
+    source = db.Column(db.String(8), nullable=False)
+    reason = db.Column(db.String(200), nullable=True)     # none for the first
+    at = db.Column(db.DateTime, nullable=False)
+    by = db.Column(db.String(100), nullable=True)
+
+
 class PrintJob(db.Model):
     """A coder's request to print a piece's label (ADR-097 §3): its first,
     or a reprint -- a new request with its own key and a reason, never an

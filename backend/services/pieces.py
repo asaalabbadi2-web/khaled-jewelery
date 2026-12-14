@@ -691,6 +691,13 @@ def set_tracking(category: Category, *, tracking=None) -> None:
         if held:
             raise PieceRefused('category_has_pieces',
                                f'«{category.name}» فيه {held} قطعة في المخزون: يبقى بالقطعة حتى تخرج')
+    if tracking == 'piece' and (category.tracking or 'weight') == 'weight' and category.id is not None:
+        # its stands sell and count its gold by weight (ADR-114 §4)
+        from services.stands import stands_at_work
+        at_work = stands_at_work(category.id)
+        if at_work:
+            raise PieceRefused('category_has_stands',
+                               f'«{category.name}» له {at_work} ستاند: أوقفها أولًا ليُتابَع بالقطعة')
     category.tracking = tracking
 
 

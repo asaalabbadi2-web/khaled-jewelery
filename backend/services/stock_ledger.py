@@ -552,6 +552,13 @@ def _last_counts() -> dict:
     return last
 
 
+def place_counted(safe_box_id) -> bool:
+    """Whether an approved count classified the place: its categories are
+    balances from then, movement before (ADR-086 A1) -- the stock screen's
+    reading, for one place."""
+    return safe_box_id is not None and int(safe_box_id) in _last_counts()
+
+
 def stock_locations(*, now) -> dict:
     """The stock screen (INV-1, ADR-086): each stock safe -- its karats from the
     books, its total at the main karat, its last approved count and the session
