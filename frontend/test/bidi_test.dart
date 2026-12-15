@@ -15,6 +15,12 @@ void main() {
     expect(isolateLatin('38 من 40'), '${l}38$p من ${l}40$p');
   });
 
+  // the reader 2 trial, 15 Dec 2026: «الوزن الموجود: 6.00 من 353.50,14 جم» -- 14,353.50 split at its comma
+  test('a number with thousands is one run: its comma kept inside, a list\'s comma not', () {
+    expect(isolateLatin('من 14,353.50 جم'), 'من ${l}14,353.50$p جم');
+    expect(isolateLatin('KJ-1, KJ-2'), '${l}KJ-1$p, ${l}KJ-2$p');
+  });
+
   test('Arabic alone is left as it is, and a run already isolated is not isolated again', () {
     expect(isolateLatin('ليست في المخزون'), 'ليست في المخزون');
     expect(isolateLatin(isolateLatin('KJ-000103')), '${l}KJ-000103$p');

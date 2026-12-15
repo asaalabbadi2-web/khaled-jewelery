@@ -35,6 +35,10 @@ typedef ReaderBroadcastHearer = ({bool Function() current, void Function(String 
 ///   ([powerFor]); none shown, the reader does not read (ب3). A screen of one piece takes the nearest tag of
 ///   each press -- the strongest signal among ours -- when the button is let go; a count takes every tag as it
 ///   comes (the owner, 5 Dec 2026: a tag at 5 cm read with some at 50 cm).
+/// - **or the count's own button** (ب5; the owner, 15 Dec 2026: «زر جرد في الجرد بالمسح للقراءة دون ضغط
+///   الزر كما هو الحال في تطبيق القارئ»): a count shown starts a reading itself, the reader's button not
+///   held ([startReading]), and stops it ([stopReading]); it ends by itself after [latchMost], when the
+///   screen shown is no count, and when the reader's button is pressed -- which then reads as it always does.
 class ReaderBroadcast extends ChangeNotifier {
   ReaderBroadcast({
     EventChannel channel = const EventChannel('kj/reader/broadcast'),
@@ -119,6 +123,59 @@ class ReaderBroadcast extends ChangeNotifier {
   /// screen reads ours alone, so they are counted here, by the one rule of what our tag is (ReaderCapture).
   int foreign = 0;
 
+  /// The app opens the reader itself through its maker's library (ADR-111): the field's focus says nothing then.
+  bool get library => supported && sdk;
+
+  /// The reader reading now: its button held, or the count's own reading (ب5).
+  bool get readingNow => _held || latched;
+
+  /// A reading the count started itself (ب5), the button not held -- and its end if nothing ends it before.
+  bool latched = false;
+  Timer? _latchEnd;
+
+  /// The longest a reading started from the screen lasts: a reading left on is no count, and it spends the
+  /// reader's battery.
+  static const latchMost = Duration(seconds: 60);
+
+  /// The screen shown can start a reading itself: the library's reader is open, and the screen is a count.
+  bool get canLatch => supported && sdk && sdkOpen && _shown()?.use == ReaderUse.count;
+
+  /// Starts a reading for the count shown at its power, the button not held (ب5); false when none can be.
+  Future<bool> startReading() async {
+    if (latched) return true;
+    final shown = _shown();
+    if (!canLatch || shown == null) return false;
+    _pressUse = ReaderUse.count;
+    _nearest.clear();
+    final started = await _control
+        .invokeMethod<bool>('latch', {'power': powerFor(shown.use)})
+        .catchError((Object _) => false);
+    if (started == true) _latchOn();
+    return started == true;
+  }
+
+  /// Ends the reading the screen started (ب5); a press of the reader's button is not touched.
+  Future<void> stopReading() async {
+    if (!latched) return;
+    _latchOff();
+    await _control.invokeMethod<bool>('stop').catchError((Object _) => false);
+  }
+
+  void _latchOn() {
+    if (latched) return;
+    latched = true;
+    _latchEnd = Timer(latchMost, stopReading);
+    notifyListeners();
+  }
+
+  void _latchOff() {
+    _latchEnd?.cancel();
+    _latchEnd = null;
+    if (!latched) return;
+    latched = false;
+    notifyListeners();
+  }
+
   /// The press now: whether the button is held, what the screen it reads for reads for, and -- for one piece --
   /// the strongest signal of each of our tags heard during it.
   bool _held = false;
@@ -170,6 +227,7 @@ class ReaderBroadcast extends ChangeNotifier {
   }
 
   void _listen() {
+    _latchOff(); // the reader closed with it: a reading it held ended
     _subscription?.cancel();
     _subscription = null;
     error = null;
@@ -234,6 +292,9 @@ class ReaderBroadcast extends ChangeNotifier {
       }
       _sayFacts();
     }
+    // a reading the screen started, begun or ended by the reader -- its button pressed, the app left (ب5)
+    if (map['latched'] == true) _latchOn();
+    if (map['latched'] == false) _latchOff();
     if (map['key'] == 'down') {
       presses++;
       final shown = _shown();
@@ -246,6 +307,11 @@ class ReaderBroadcast extends ChangeNotifier {
     heard += tags.length;
     foreign += tags.where((t) => !ReaderCapture.isTag('${t['value'] ?? ''}')).length;
     notifyListeners();
+    // the screen's reading reads for a count shown alone: another screen shown, it ends, its tags not handed
+    if (latched && tags.isNotEmpty && _shown()?.use != ReaderUse.count) {
+      unawaited(stopReading());
+      return;
+    }
     for (final tag in tags) {
       final value = '${tag['value'] ?? ''}';
       if (_pressUse != ReaderUse.one) {
@@ -258,6 +324,7 @@ class ReaderBroadcast extends ChangeNotifier {
     }
     if (map['key'] == 'up') {
       _held = false;
+      notifyListeners(); // the reading stopped: the panel says so
       if (_pressUse == ReaderUse.one && _nearest.isNotEmpty) {
         final nearest = _nearest.entries.reduce((a, b) => b.value > a.value ? b : a).key;
         _nearest.clear();
@@ -300,7 +367,10 @@ class ReaderBroadcast extends ChangeNotifier {
 
   /// A reading that hears the reader while its screen is the one shown; [detach] when it goes.
   void attach(ReaderBroadcastHearer hearer) => _hearers.add(hearer);
-  void detach(ReaderBroadcastHearer hearer) => _hearers.remove(hearer);
+  void detach(ReaderBroadcastHearer hearer) {
+    _hearers.remove(hearer);
+    if (latched && _shown()?.use != ReaderUse.count) unawaited(stopReading());
+  }
 
   @visibleForTesting
   int get hearers => _hearers.length;

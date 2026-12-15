@@ -36,6 +36,18 @@ import 'support/dark_text.dart';
 /// Measured on the 6 Oct production copy: 2575 of 2576 sale lines are manual
 /// or category lines; 21 «عميل نقدي» customers where there is to be one.
 void main() {
+  // the reader 2 trial, 15 Dec 2026 (the owner: «في الفواتير هل لا زال هناك تأثير؟» -- a chip read on the sale in the
+  // reader app: «لم تضف»): the app is no browser, so the sale took it for a computer -- the search field focused, its
+  // keyboard open, the reader heard nowhere. On the reader app the sale is the phone's: its panel, the reader heard.
+  test("the reader's panel by the device: the phone's browser, and the reader app -- not a computer", () {
+    expect(SalesInvoiceScreenV2.readerPanelOn(web: true, platform: TargetPlatform.android), isTrue);
+    expect(SalesInvoiceScreenV2.readerPanelOn(web: true, platform: TargetPlatform.iOS), isTrue);
+    expect(SalesInvoiceScreenV2.readerPanelOn(web: false, platform: TargetPlatform.android), isTrue,
+        reason: 'the reader app: the reader types nothing, it is heard through the panel or not at all');
+    expect(SalesInvoiceScreenV2.readerPanelOn(web: true, platform: TargetPlatform.windows), isFalse);
+    expect(SalesInvoiceScreenV2.readerPanelOn(web: false, platform: TargetPlatform.macOS), isFalse);
+  });
+
   setUpAll(() async {
     final cairo = FontLoader('Cairo');
     for (final w in ['Regular', 'SemiBold', 'Bold']) {
@@ -2286,4 +2298,5 @@ class _MovingPriceApi extends FakeSalesApi {
 class _Splitter extends AuthProvider {
   @override
   bool hasPermission(String key) => key == 'items.split';
+
 }

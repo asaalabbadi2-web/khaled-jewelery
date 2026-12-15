@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../theme/app_semantic_colors.dart';
+import '../services/reader_broadcast.dart';
 import 'reader_capture.dart';
 import 'reader_door.dart';
 
@@ -36,6 +37,11 @@ import 'reader_door.dart';
 /// البرتقالي باستمرار»): the focus lost for a moment and taken back is not
 /// shown -- «not heard» only when it stays so [unheardAfter].
 ///
+/// On the reader app reading through its maker's library (ADR-111 ب6; the owner, 15 Dec 2026: «القراءة عن
+/// طريق FOCUS هل لا زال هناك تأثير لها شكلًا ومضمونًا؟»): the reads do not come by the field, so the field's
+/// focus says nothing -- the panel says the reader itself: not opened (and why), ready, reading. The field stays,
+/// a door for a reader that types (a barcode reader on a computer).
+///
 /// [compact]: one icon, for a screen where the reader is not the matter --
 /// the sale invoice's bar (the owner: «رمز القارئ في الزاوية العلوية اليسرى
 /// يكفي»); the whole panel where it is -- «جرد بالمسح», «تحقّق من بطاقة».
@@ -46,8 +52,12 @@ class ReaderReceiver extends StatefulWidget {
     required this.focusNode,
     required this.fieldKey,
     this.compact = false,
+    this.broadcast,
   });
   final ReaderCapture capture;
+
+  /// The reader app's reader -- the app's own unless given (a test's).
+  final ReaderBroadcast? broadcast;
   final FocusNode focusNode;
   final bool compact;
 
@@ -122,18 +132,35 @@ class _ReaderReceiverState extends State<ReaderReceiver>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final reader = widget.broadcast ?? ReaderBroadcast.instance;
+    if (!reader.library) return _panel(context, _heard ? _ready : _unheardState);
+    return ListenableBuilder(listenable: reader, builder: (context, _) => _panel(context, _libraryState(reader)));
+  }
+
+  static const _ready = (heard: true, words: 'القارئ جاهز — اضغط زرّه', icon: Icons.sensors);
+  static const _unheardState = (heard: false, words: 'اضغط هنا ليستقبل القارئ', icon: Icons.touch_app_outlined);
+
+  /// The reader as its library says it -- the field's focus not looked at.
+  static ({bool heard, String words, IconData icon}) _libraryState(ReaderBroadcast reader) {
+    if (reader.error != null) return (heard: false, words: reader.error!, icon: Icons.sensors_off);
+    if (!reader.sdkOpen) return (heard: false, words: 'لم يُفتح القارئ بعد', icon: Icons.sensors_off);
+    if (reader.readingNow) return (heard: true, words: 'القارئ يقرأ…', icon: Icons.wifi_tethering);
+    return _ready;
+  }
+
+  Widget _panel(BuildContext context, ({bool heard, String words, IconData icon}) state) {
     final theme = Theme.of(context);
     final tones = AppSemanticColors.of(context);
-    final heard = _heard;
+    final heard = state.heard;
     final tone = heard ? tones.ready : tones.warning;
     final last = widget.capture.lastWords;
     final door = _door();
     if (widget.compact) {
       return Semantics(
         key: const Key('reader-receiver'),
-        label: heard ? 'القارئ جاهز' : 'اضغط هنا ليستقبل القارئ',
+        label: state.words.split(' — ').first,
         child: Tooltip(
-          message: heard ? 'القارئ جاهز' : 'اضغط هنا ليستقبل القارئ',
+          message: state.words.split(' — ').first,
           child: SizedBox(
             width: 44,
             height: 44,
@@ -171,7 +198,7 @@ class _ReaderReceiverState extends State<ReaderReceiver>
     }
     return Semantics(
       key: const Key('reader-receiver'),
-      label: heard ? 'القارئ جاهز' : 'اضغط هنا ليستقبل القارئ',
+      label: state.words,
       child: Stack(
         children: [
           Container(
@@ -184,14 +211,14 @@ class _ReaderReceiverState extends State<ReaderReceiver>
             ),
             child: Row(
               children: [
-                Icon(heard ? Icons.sensors : Icons.touch_app_outlined, color: tone.onContainer),
+                Icon(state.icon, color: tone.onContainer),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        heard ? 'القارئ جاهز — اضغط زرّه' : 'اضغط هنا ليستقبل القارئ',
+                        state.words,
                         key: const Key('reader-receiver-state'),
                         style: theme.textTheme.titleSmall?.copyWith(
                           color: tone.onContainer,

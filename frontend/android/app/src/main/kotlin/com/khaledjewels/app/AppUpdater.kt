@@ -19,6 +19,7 @@ import kotlin.concurrent.thread
  * compared and said is Dart's (services/app_update.dart):
  *
  *   installedSha256          the fingerprint of the APK this app runs from
+ *   installedVersion         the version it carries, as a release's label says it: «1.0.0+6»
  *   fileSha256 {path}        the fingerprint of a downloaded file
  *   install {path}           Android's installer opened on it -- «started» -- or, the first time, the setting
  *                            that allows installing from this app opened instead -- «needs_permission»
@@ -31,11 +32,20 @@ class AppUpdater(private val activity: Activity) : MethodChannel.MethodCallHandl
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "installedSha256" -> fingerprint(File(activity.applicationInfo.sourceDir), result)
+            "installedVersion" -> result.success(installedVersion())
             "fileSha256" -> fingerprint(File(call.argument<String>("path") ?: ""), result)
             "install" -> result.success(install(File(call.argument<String>("path") ?: "")))
             else -> result.notImplemented()
         }
     }
+
+    /** «name+build»: Flutter's code per ABI is the ABI's thousand plus the build (arm64: 2000 + 6). */
+    @Suppress("DEPRECATION")
+    private fun installedVersion(): String? = runCatching {
+        val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        "${info.versionName}+${code % 1000}"
+    }.getOrNull()
 
     private fun fingerprint(file: File, result: MethodChannel.Result) {
         thread {

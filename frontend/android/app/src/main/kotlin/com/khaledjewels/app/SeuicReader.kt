@@ -29,6 +29,9 @@ import kotlin.concurrent.thread
  * the screen shown at that screen's power -- or not at all when no reader screen is shown. Let go, the reading
  * stops here at once; a start that arrives after the button was let go is not obeyed.
  *
+ * ب5: the count screen starts a reading itself, the button not held ([latch]), and stops it ([stop]); the
+ * button pressed meanwhile ends it and reads as it always does.
+ *
  * ب4: Seuic's driver, one of [ReaderDrivers] -- the app above it names no maker; the maker and power range are
  * said on opening, as facts.
  */
@@ -38,6 +41,7 @@ class SeuicReader(private val context: Context, private val events: EventChannel
     private var keys: ScanKeyService? = null
     private var reading = false
     private var held = false
+    private var latched = false
     private var power: Int? = null
 
     private val tags = object : IReadTagsListener {
@@ -98,6 +102,8 @@ class SeuicReader(private val context: Context, private val events: EventChannel
     }
 
     private fun press(code: Int) {
+        // a reading started from the screen ends at the button: from here the button reads as it always does
+        if (latched) endLatched()
         held = true
         events.success(mapOf("key" to "down", "code" to code))
     }
@@ -115,6 +121,33 @@ class SeuicReader(private val context: Context, private val events: EventChannel
         return reading
     }
 
+    /** The screen's own start (ب5): read at [power] dBm without the button held, until [stop] or the button. */
+    override fun latch(power: Int): Boolean {
+        val service = uhf ?: return false
+        if (held || latched) return reading
+        if (power in MIN_POWER..MAX_POWER && power != this.power &&
+            runCatching { service.setPower(power) }.getOrDefault(false)
+        ) {
+            this.power = power
+        }
+        reading = service.inventoryStart()
+        latched = reading
+        if (latched) events.success(mapOf("latched" to true))
+        return reading
+    }
+
+    /** The screen's stop (ب5): a reading it started ends; a press of the button is not touched. */
+    override fun stop() {
+        if (latched) endLatched()
+    }
+
+    private fun endLatched() {
+        if (reading) runCatching { uhf?.inventoryStop() }
+        reading = false
+        latched = false
+        events.success(mapOf("latched" to false))
+    }
+
     private fun release(code: Int) {
         held = false
         // stopped first: one piece takes the nearest tag of the press when it hears the button let go
@@ -127,6 +160,10 @@ class SeuicReader(private val context: Context, private val events: EventChannel
         runCatching { if (reading) uhf?.inventoryStop() }
         reading = false
         held = false
+        if (latched) {
+            latched = false
+            runCatching { events.success(mapOf("latched" to false)) }
+        }
         runCatching { keys?.unregisterCallback(button) }
         keys = null
         runCatching { uhf?.unregisterReadTags(tags) }

@@ -9,6 +9,7 @@ package com.khaledjewels.app
  *   {state: open, maker, power, minPower, maxPower, region?, firmware?}
  *   {key: down|up, code}            the button
  *   {tags: [{value, rssi}]}         what it read
+ *   {latched: true|false}           a reading the screen started (ب5), begun or ended
  *
  * Another maker is another driver -- one file and its library's uses-library line -- and one line in [drivers].
  */
@@ -18,6 +19,12 @@ interface ReaderDriver {
 
     /** Dart's answer to a press: read at [power] dBm while the button is still held. */
     fun start(power: Int): Boolean
+
+    /** The screen's own start (ب5): read at [power] dBm with the button not held, until [stop] or a press. */
+    fun latch(power: Int): Boolean
+
+    /** Ends a reading [latch] started; a press of the button is not touched. */
+    fun stop()
 
     fun close()
 }

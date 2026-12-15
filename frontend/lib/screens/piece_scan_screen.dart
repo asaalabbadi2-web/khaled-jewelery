@@ -4,13 +4,14 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../api_service.dart';
-import '../services/reader_broadcast.dart' show ReaderUse;
+import '../services/reader_broadcast.dart' show ReaderBroadcast, ReaderUse;
 import '../theme/app_semantic_colors.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
 import '../widgets/piece_scan_result.dart';
 import '../widgets/reader_capture.dart';
 import '../widgets/reader_receiver.dart';
+import '../widgets/scan_read_button.dart';
 import 'safe_transfer_screen.dart';
 import '../utils/bidi.dart';
 import '../utils/currency_utils.dart' show formatGrams;
@@ -37,8 +38,12 @@ import '../utils/scan_feedback.dart';
 /// holds ([_reads], merged by id); its figures -- found, alerts, other scope --
 /// are the server's of every read.
 class PieceScanScreen extends StatefulWidget {
-  const PieceScanScreen({super.key, this.api, this.elapsed, this.sendEvery = const Duration(milliseconds: 400)});
+  const PieceScanScreen(
+      {super.key, this.api, this.elapsed, this.sendEvery = const Duration(milliseconds: 400), this.broadcast});
   final ApiService? api;
+
+  /// The reader app's reader -- the app's own unless given (a test's).
+  final ReaderBroadcast? broadcast;
 
   /// Milliseconds on the reader -- a stopwatch unless given (a test's).
   final int Function()? elapsed;
@@ -57,6 +62,7 @@ class PieceScanScreen extends StatefulWidget {
 
 class _PieceScanScreenState extends State<PieceScanScreen> {
   late final ApiService _api = widget.api ?? ApiService();
+  ReaderBroadcast get _reader => widget.broadcast ?? ReaderBroadcast.instance;
 
   // ── the start ──
   List<Map<String, dynamic>>? _locations;
@@ -160,6 +166,8 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
       }
     }
     _allFoundHeard = allFound;
+    // every piece found: a reading the screen started has nothing left to find (ب5)
+    if (allFound) unawaited(_reader.stopReading());
     // quiet with pieces still unread: once as it becomes so
     final stalled = _stalledIn(scan);
     if (stalled && !_stalledHeard) after(ScanFeedback.stalled);
@@ -171,6 +179,7 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
 
   /// The scan as the server said it: its reads merged into [_reads] -- replaced when it said them all.
   void _hold(Map<String, dynamic> scan) {
+    if (scan['status'] != 'open') unawaited(_reader.stopReading()); // finished or left: no reading for it
     final expected = scan['expected_pieces'];
     if (scan['status'] == 'open' && expected is List) _expected = expected.cast<Map<String, dynamic>>();
     final said = (scan['reads'] as List? ?? const []).whereType<Map<String, dynamic>>();
@@ -203,6 +212,7 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
   @override
   void dispose() {
     _sendTimer?.cancel();
+    unawaited(_reader.stopReading());
     _capture?.dispose();
     _offerTimer?.cancel();
     _focus.dispose();
@@ -310,7 +320,7 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
       clearAfterRead: true,
     )
       ..start()
-      ..hearBroadcast(context, use: ReaderUse.count); // the reader app: its broadcasts, this screen shown -- a count
+      ..hearBroadcast(context, broadcast: widget.broadcast, use: ReaderUse.count); // the reader app, this screen shown
     _finishOffered = false;
     _heard
       ..clear()
@@ -755,7 +765,9 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
           child: Text(_unsent!, key: const Key('scan-offline'), style: TextStyle(color: tones.blocked.fg)),
         ),
       const SizedBox(height: 8),
-      ReaderReceiver(capture: _capture!, focusNode: _focus, fieldKey: const Key('scan-field')),
+      ReaderReceiver(
+          capture: _capture!, focusNode: _focus, fieldKey: const Key('scan-field'), broadcast: widget.broadcast),
+      ScanReadButton(reader: _reader),
       const SizedBox(height: 12),
       FilledButton.icon(
         key: const Key('scan-finish'),

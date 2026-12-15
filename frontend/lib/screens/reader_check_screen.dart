@@ -23,6 +23,10 @@ import '../widgets/reader_capture.dart';
 /// reading with «جرد بالمسح»), each press said with its reads and the new
 /// among them. The reader's button itself reaches the page as F12: its
 /// presses are counted apart, to see that it does.
+///
+/// Read through the maker's library (ADR-111 ب6; the owner, 15 Dec 2026: «القراءة عن طريق FOCUS هل لا زال
+/// هناك تأثير لها شكلًا ومضمونًا؟»), nothing is typed: the field, the F12 presses and what is typed between two
+/// reads are the field's alone, and are not shown.
 class ReaderCheckScreen extends StatefulWidget {
   const ReaderCheckScreen({super.key, this.api, this.elapsed, this.broadcast});
   final ApiService? api;
@@ -53,9 +57,17 @@ class _ReaderCheckScreenState extends State<ReaderCheckScreen> {
   /// What the server says of each value, asked once a value.
   final Map<String, ({bool counted, String words})?> _said = {};
 
+  ReaderBroadcast get _reader => widget.broadcast ?? ReaderBroadcast.instance;
+
+  /// The source chosen on the page, the page shown for it.
+  void _readerChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    _reader.addListener(_readerChanged);
     _capture.start();
     // the reader app: its broadcasts, shown -- read as a count, all it reaches
     _capture.hearBroadcast(context, broadcast: widget.broadcast, use: ReaderUse.count);
@@ -63,6 +75,7 @@ class _ReaderCheckScreenState extends State<ReaderCheckScreen> {
 
   @override
   void dispose() {
+    _reader.removeListener(_readerChanged);
     _capture.dispose();
     _focus.dispose();
     super.dispose();
@@ -157,6 +170,7 @@ class _ReaderCheckScreenState extends State<ReaderCheckScreen> {
       presses.add((press: p, reads: values.length, fresh: values.difference(seen).length));
       seen.addAll(values);
     }
+    final library = _reader.library;
     int pressesOf(String value) => _reads.where((r) => r.value == value).map((r) => r.press).toSet().length;
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -178,8 +192,11 @@ class _ReaderCheckScreenState extends State<ReaderCheckScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              'اضغط في الحقل، ثم وجّه القارئ إلى البطاقات واضغط زرّه. '
-              'الصفحة تعدّ ما يكتبه القارئ، ولا تكتب شيئًا في النظام.',
+              library
+                  ? 'وجّه القارئ إلى البطاقات واضغط زرّه. الصفحة تعدّ ما يقرؤه القارئ، ولا تكتب شيئًا في النظام.'
+                  : 'اضغط في الحقل، ثم وجّه القارئ إلى البطاقات واضغط زرّه. '
+                      'الصفحة تعدّ ما يكتبه القارئ، ولا تكتب شيئًا في النظام.',
+              key: const Key('reader-how'),
               style: theme.textTheme.bodyMedium,
             ),
             const SizedBox(height: 12),
@@ -187,27 +204,29 @@ class _ReaderCheckScreenState extends State<ReaderCheckScreen> {
               ReaderBroadcastSettings(broadcast: widget.broadcast ?? ReaderBroadcast.instance),
               const SizedBox(height: 12),
             ],
-            TextField(
-              key: const Key('reader-field'),
-              controller: _capture.field,
-              focusNode: _focus,
-              autofocus: true,
-              maxLines: 4,
-              textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(labelText: 'ما يكتبه القارئ', border: OutlineInputBorder()),
-              onChanged: _capture.typed,
-            ),
+            // the field: the door of a reader that types -- read through the library, nothing is typed (ب6)
+            if (!library)
+              TextField(
+                key: const Key('reader-field'),
+                controller: _capture.field,
+                focusNode: _focus,
+                autofocus: true,
+                maxLines: 4,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'ما يكتبه القارئ', border: OutlineInputBorder()),
+                onChanged: _capture.typed,
+              ),
             const SizedBox(height: 12),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Wrap(spacing: 24, runSpacing: 8, children: [
                   _figure(context, 'reader-presses', 'الضغطات', '${_capture.press}'),
-                  _figure(context, 'reader-button', 'ضغطات الزرّ (F12)', '${_capture.buttonPresses}'),
+                  if (!library) _figure(context, 'reader-button', 'ضغطات الزرّ (F12)', '${_capture.buttonPresses}'),
                   _figure(context, 'reader-reads', 'القراءات', '${_reads.length}'),
                   _figure(context, 'reader-unique', 'رقاقات مختلفة', '${unique.length}'),
                   _figure(context, 'reader-repeats', 'مكرّرة', '${_reads.length - unique.length}'),
-                  _figure(context, 'reader-separator', 'الفاصل', _separator),
+                  if (!library) _figure(context, 'reader-separator', 'الفاصل', _separator),
                   _figure(context, 'reader-span', 'من الأولى إلى الأخيرة', '${_seconds(span)} ث'),
                   _figure(context, 'reader-longest', 'أطول فاصل', '${_seconds(longest)} ث'),
                 ]),

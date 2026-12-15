@@ -6,6 +6,7 @@
 // its presses going on from the server's count.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/utils/bidi.dart';
 import 'package:frontend/api_service.dart';
@@ -14,6 +15,8 @@ import 'package:frontend/screens/safe_transfer_screen.dart';
 import 'package:frontend/widgets/piece_scan_result.dart';
 import 'package:frontend/theme/app_theme.dart';
 import 'package:frontend/utils/scan_feedback.dart';
+import 'package:frontend/services/reader_broadcast.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _a = '4B4A00000000000000000101';
 const _b = '4B4A00000000000000000102';
@@ -822,5 +825,134 @@ void main() {
     await _open(tester, api);
     await _startSection(tester);
     expect(find.textContaining('تتابعه بدل جرد جديد'), findsOneWidget);
+  });
+
+  // ADR-111 ب5 (the owner, 15 Dec 2026: «زر جرد في الجرد بالمسح للقراءة دون ضغط الزر كما هو الحال في تطبيق
+  // القارئ»): on the reader app, the count reads with the reader's button not held -- and stops.
+  group('the reader app: «ابدأ القراءة»', () {
+    const sdkChannel = EventChannel('kj/reader/sdk');
+    const control = MethodChannel('kj/reader/sdk-control');
+    MockStreamHandlerEventSink? sink;
+    final calls = <String>[];
+
+    Future<ReaderBroadcast> reader({required bool library}) async {
+      SharedPreferences.setMockInitialValues({});
+      calls.clear();
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockStreamHandler(sdkChannel, MockStreamHandler.inline(onListen: (_, events) {
+        sink = events;
+      }));
+      messenger.setMockMethodCallHandler(control, (call) async {
+        calls.add(call.method);
+        return true;
+      });
+      addTearDown(() {
+        messenger.setMockStreamHandler(sdkChannel, null);
+        messenger.setMockMethodCallHandler(control, null);
+      });
+      final broadcast = ReaderBroadcast(supported: true);
+      await broadcast.save(action: 'a', extra: 'b', on: !library, sdk: library);
+      return broadcast;
+    }
+
+    Future<void> openWith(WidgetTester tester, _Api api, ReaderBroadcast broadcast) async {
+      _ms = 0;
+      tester.view.physicalSize = const Size(390, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: LightTheme.theme,
+        home: PieceScanScreen(
+            api: api, elapsed: () => _ms, sendEvery: const Duration(milliseconds: 100), broadcast: broadcast),
+      ));
+      await tester.pumpAndSettle();
+      if (broadcast.sdk) sink!.success({'state': 'open', 'maker': 'M', 'power': 33, 'minPower': 5, 'maxPower': 33});
+      await _startSection(tester);
+    }
+
+    testWidgets('read with the button not held, its tags counted, and stopped from the screen', (tester) async {
+      final api = _Api();
+      final broadcast = await reader(library: true);
+      await openWith(tester, api, broadcast);
+      await tester.tap(find.byKey(const Key('scan-read-start')));
+      await tester.pumpAndSettle();
+      expect(calls, ['latch']);
+      expect(find.byKey(const Key('scan-read-stop')), findsOneWidget);
+      expect(_said(tester, 'scan-read-hint'), contains('تتوقف وحدها بعد دقيقة'));
+      sink!.success({
+        'tags': [{'value': _a, 'rssi': -40}, {'value': _b, 'rssi': -50}]
+      });
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump();
+      expect(api.batches.single.events.map((e) => e['value']), [_a, _b], reason: 'as a held press is counted');
+      await tester.tap(find.byKey(const Key('scan-read-stop')));
+      await tester.pumpAndSettle();
+      expect(calls, ['latch', 'stop']);
+      expect(find.byKey(const Key('scan-read-start')), findsOneWidget);
+    });
+
+    testWidgets('every piece found: the reading ends by itself', (tester) async {
+      final api = _Api();
+      final broadcast = await reader(library: true);
+      await openWith(tester, api, broadcast);
+      await tester.tap(find.byKey(const Key('scan-read-start')));
+      await tester.pumpAndSettle();
+      api.allFound = true;
+      sink!.success({
+        'tags': [{'value': _a, 'rssi': -40}]
+      });
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+      expect(calls, ['latch', 'stop']);
+      expect(broadcast.latched, isFalse);
+    });
+
+    // ب6: the panel says the reader itself, not the field's focus (the owner, 15 Dec 2026: «القراءة عن طريق FOCUS
+    // هل لا زال هناك تأثير لها شكلًا ومضمونًا؟»)
+    testWidgets('the panel says the reader: ready whatever holds the focus, reading while it reads', (tester) async {
+      final api = _Api();
+      final broadcast = await reader(library: true);
+      await openWith(tester, api, broadcast);
+      expect(_said(tester, 'reader-receiver-state'), 'القارئ جاهز — اضغط زرّه');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump(const Duration(seconds: 2));
+      expect(_said(tester, 'reader-receiver-state'), 'القارئ جاهز — اضغط زرّه',
+          reason: "the reads do not come by the field: its focus lost says nothing");
+      sink!.success({'key': 'down', 'code': 249});
+      await tester.pump();
+      expect(_said(tester, 'reader-receiver-state'), 'القارئ يقرأ…');
+      sink!.success({'key': 'up', 'code': 249});
+      await tester.pump();
+      expect(_said(tester, 'reader-receiver-state'), 'القارئ جاهز — اضغط زرّه');
+      await tester.tap(find.byKey(const Key('scan-read-start')));
+      await tester.pumpAndSettle();
+      expect(_said(tester, 'reader-receiver-state'), 'القارئ يقرأ…', reason: "the screen's own reading too");
+      await tester.tap(find.byKey(const Key('scan-read-stop')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the reader not opened: said so, not «ready»', (tester) async {
+      final api = _Api();
+      final broadcast = await reader(library: true);
+      _ms = 0;
+      tester.view.physicalSize = const Size(390, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: LightTheme.theme,
+        home: PieceScanScreen(api: api, elapsed: () => _ms, broadcast: broadcast),
+      ));
+      await tester.pumpAndSettle();
+      await _startSection(tester);
+      expect(_said(tester, 'reader-receiver-state'), 'لم يُفتح القارئ بعد');
+      expect(find.byKey(const Key('scan-read-start')), findsNothing, reason: 'nothing to start');
+    });
+
+    testWidgets('a reader typing into the field, or the browser: its button alone, no such button', (tester) async {
+      final api = _Api();
+      final broadcast = await reader(library: false);
+      await openWith(tester, api, broadcast);
+      expect(find.byKey(const Key('scan-read-start')), findsNothing);
+    });
   });
 }

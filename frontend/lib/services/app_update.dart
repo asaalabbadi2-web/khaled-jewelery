@@ -14,6 +14,10 @@ import '../api_service.dart';
 /// Android's installer -- which, the first time, asks to allow installing from this app. The fingerprints are
 /// computed on the device (`kj/app/update`, MainActivity.kt); what is compared, and said, is here.
 ///
+/// A release older than what the app carries is never offered (the reader 2 trial, 15 Dec 2026: a reader carrying
+/// 1.0.0+6 was offered the server's 1.0.0+5 -- Android refuses to go back, and the reader would be told to update
+/// to the past): when both say their version ([olderThan]), the fingerprint is compared only for one not older.
+///
 /// Android alone; elsewhere nothing is asked. The server not answering, or no release uploaded: nothing is said.
 class AppUpdate extends ChangeNotifier {
   AppUpdate({
@@ -43,6 +47,7 @@ class AppUpdate extends ChangeNotifier {
   String? error;
 
   String? _carried;
+  String? _carriedVersion;
   bool _askedThisSignIn = false;
 
   /// The first check, once the app's first sign-in is shown (the gate builds often); later ones on returning to the
@@ -57,8 +62,13 @@ class AppUpdate extends ChangeNotifier {
     if (!applies || busy) return;
     try {
       _carried ??= await _channel.invokeMethod<String>('installedSha256');
+      _carriedVersion ??= await _channel.invokeMethod<String>('installedVersion').catchError((Object _) => null);
       final release = await _api().appRelease();
-      available = (release != null && release['sha256'] != _carried) ? release : null;
+      available = (release != null &&
+              release['sha256'] != _carried &&
+              !olderThan('${release['label'] ?? ''}', _carriedVersion ?? ''))
+          ? release
+          : null;
     } catch (_) {
       // no answer: nothing is offered -- the next check asks again
     }
@@ -93,5 +103,21 @@ class AppUpdate extends ChangeNotifier {
       busy = false;
       notifyListeners();
     }
+  }
+
+  /// Whether version [a] is older than [b] -- «1.0.0+5» against «1.0.0+6», name then build; false when either is not
+  /// said in that shape (a release uploaded under another name: its fingerprint decides alone).
+  static bool olderThan(String a, String b) {
+    List<int>? parts(String v) {
+      final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)\+(\d+)$').firstMatch(v.trim());
+      return m == null ? null : [for (var i = 1; i <= 4; i++) int.parse(m.group(i)!)];
+    }
+
+    final x = parts(a), y = parts(b);
+    if (x == null || y == null) return false;
+    for (var i = 0; i < 4; i++) {
+      if (x[i] != y[i]) return x[i] < y[i];
+    }
+    return false;
   }
 }

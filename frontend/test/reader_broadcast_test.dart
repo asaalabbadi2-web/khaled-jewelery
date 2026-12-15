@@ -97,12 +97,21 @@ class _Sdk {
   /// What the app asked the reader to do: a reading started at a power, per press.
   final List<Object?> starts = [];
 
+  /// The screen's own readings (ب5): each start's power, and each stop.
+  final List<Object?> latches = [];
+  int stops = 0;
+
   void installControl() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_control, (call) async {
       if (call.method == 'start') starts.add((call.arguments as Map)['power']);
+      if (call.method == 'latch') latches.add((call.arguments as Map)['power']);
+      if (call.method == 'stop') stops++;
       return true;
     });
   }
+
+  /// The driver saying the screen's reading ended by itself -- the reader's button pressed, the app left.
+  void unlatched() => sink!.success({'latched': false});
 
   /// The driver's report on opening (ADR-111 ب4): its maker and power range are facts, as the reader says them.
   void opened({int power = 33, int minPower = 5, int maxPower = 33}) => sink!.success({
@@ -410,6 +419,132 @@ void main() {
     expect(sdk.starts, [15, 33], reason: 'a count: full');
     count.dispose();
     piece.dispose();
+  });
+
+  // ب5 (the owner, 15 Dec 2026: «زر جرد في الجرد بالمسح للقراءة دون ضغط الزر كما هو الحال في تطبيق القارئ»)
+  testWidgets("a count starts a reading itself, the button not held, at a count's power -- its tags taken, "
+      'then stopped', (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true, power: 25, onePower: 10);
+    final heard = <String>[];
+    final count = ReaderCapture(onEvents: (e) => heard.addAll(e.map((x) => x.value!)));
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      count.hearBroadcast(context, broadcast: broadcast, use: ReaderUse.count);
+      return const Text('a count');
+    })));
+    expect(broadcast.canLatch, isFalse, reason: 'the reader not opened yet: nothing to start');
+    sdk.opened();
+    await tester.pumpAndSettle();
+    expect(broadcast.canLatch, isTrue);
+    expect(await broadcast.startReading(), isTrue);
+    expect(sdk.latches, [25], reason: "a count's power");
+    expect(broadcast.latched, isTrue, reason: 'the button not held');
+    sdk.tags([_tag, _other]);
+    await tester.pumpAndSettle();
+    expect(heard, [_tag, _other], reason: 'every tag, as a held press of a count takes them');
+    await broadcast.stopReading();
+    expect((sdk.stops, broadcast.latched), (1, false));
+    count.dispose();
+  });
+
+  testWidgets('one piece, or a reader not opened by the app, starts no reading of its own', (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    final piece = ReaderCapture(onEvents: (_) {});
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      piece.hearBroadcast(context, broadcast: broadcast);
+      return const Text('one piece');
+    })));
+    sdk.opened();
+    await tester.pumpAndSettle();
+    expect((broadcast.canLatch, await broadcast.startReading()), (false, false),
+        reason: 'one piece takes the nearest tag of a press: a reading left on has no nearest');
+    expect(sdk.latches, isEmpty);
+    piece.dispose();
+
+    final typed = ReaderBroadcast(supported: true);
+    await typed.save(action: 'a', extra: 'b', on: true);
+    final count = ReaderCapture(onEvents: (_) {});
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      count.hearBroadcast(context, broadcast: typed, use: ReaderUse.count);
+      return const Text('a count');
+    })));
+    expect((typed.canLatch, await typed.startReading()), (false, false),
+        reason: "the broadcast or the field: the reader's own app reads, its button alone");
+    count.dispose();
+  });
+
+  testWidgets("it ends by itself: after its most, at the reader's button, another screen shown, the count left",
+      (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    late BuildContext root;
+    final heard = <String>[];
+    final pieceHeard = <String>[];
+    final count = ReaderCapture(onEvents: (e) => heard.addAll(e.map((x) => x.value!)));
+    final piece = ReaderCapture(onEvents: (e) => pieceHeard.addAll(e.map((x) => x.value!)));
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      root = context;
+      count.hearBroadcast(context, broadcast: broadcast, use: ReaderUse.count);
+      return const Text('a count');
+    })));
+    sdk.opened();
+    await tester.pumpAndSettle();
+
+    await broadcast.startReading();
+    await tester.pump(ReaderBroadcast.latchMost - const Duration(seconds: 1));
+    expect(broadcast.latched, isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    expect((broadcast.latched, sdk.stops), (false, 1), reason: 'a reading left on spends the battery: it ends');
+
+    await broadcast.startReading();
+    sdk.unlatched();                              // the reader's button pressed: the driver ended it
+    sdk.button('down');
+    await tester.pumpAndSettle();
+    expect(broadcast.latched, isFalse);
+    expect(sdk.starts, [33], reason: 'the button then reads as it always does');
+    sdk.button('up');
+    await tester.pump(ReaderBroadcast.latchMost);
+    expect(sdk.stops, 1, reason: 'its end-by-time gone with it: nothing stopped twice');
+
+    await broadcast.startReading();
+    Navigator.of(root).push(MaterialPageRoute<void>(builder: (context) {
+      piece.hearBroadcast(context, broadcast: broadcast);
+      return const Text('one piece');
+    }));
+    await tester.pumpAndSettle();
+    sdk.tags([_tag]);
+    await tester.pumpAndSettle();
+    expect((broadcast.latched, sdk.stops), (false, 2), reason: "another screen shown: the count's reading ends");
+    expect(pieceHeard, isEmpty, reason: "the count's tags are no piece");
+    Navigator.of(tester.element(find.text('one piece'))).pop();
+    await tester.pumpAndSettle();
+    piece.dispose();
+
+    await broadcast.startReading();
+    count.dispose();                              // the count left
+    expect((broadcast.latched, sdk.stops), (false, 3));
+  });
+
+  // ب6 (the owner, 15 Dec 2026: «القراءة عن طريق FOCUS هل لا زال هناك تأثير لها شكلًا ومضمونًا؟»)
+  testWidgets("read through the library, «فحص القارئ» shows nothing of the field's: no field, no F12, no "
+      'separator -- the broadcast, all of it', (tester) async {
+    await android(tester);
+    await broadcast.save(action: 'a', extra: 'b', on: false, sdk: true);
+    await open(tester);
+    sdk.opened();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('reader-field')), findsNothing, reason: 'nothing is typed: no field to press in');
+    expect(find.byKey(const Key('reader-button')), findsNothing);
+    expect(find.byKey(const Key('reader-separator')), findsNothing);
+    expect(said(tester, 'reader-how'), startsWith('وجّه القارئ إلى البطاقات واضغط زرّه'));
+    expect(find.byKey(const Key('reader-unique')), findsOneWidget, reason: 'what the reader read is still counted');
+
+    await broadcast.save(action: 'a', extra: 'b', on: true);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('reader-field')), findsOneWidget, reason: "the broadcast's reader may type too");
+    expect(find.byKey(const Key('reader-button')), findsOneWidget);
+    expect(said(tester, 'reader-how'), startsWith('اضغط في الحقل'));
   });
 
   testWidgets("the two powers -- a count's and one piece's -- chosen on the reader and kept", (tester) async {

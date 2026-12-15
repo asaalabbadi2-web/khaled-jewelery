@@ -44,6 +44,7 @@ class _Api extends ApiService {
 /// The Android side: what the app carries, the fingerprint of a downloaded file, and the installer.
 class _Device {
   String fileSha = 'bbbb';
+  String? version;
   String installAnswer = 'started';
   final List<String> installed = [];
 
@@ -52,6 +53,8 @@ class _Device {
       switch (call.method) {
         case 'installedSha256':
           return _installed;
+        case 'installedVersion':
+          return version;
         case 'fileSha256':
           return fileSha;
         case 'install':
@@ -86,6 +89,20 @@ void main() {
     final u = make(_Api());
     await u.check();
     expect(u.available?['label'], '1.0.1+3');
+  });
+
+  // the reader 2 trial, 15 Dec 2026: carrying 1.0.0+6, it was offered the server's 1.0.0+5
+  test('a release older than the one carried is never offered; a newer one is', () async {
+    device.version = '1.0.1+4';
+    final older = make(_Api());                                   // the server's 1.0.1+3
+    await older.check();
+    expect(older.available, isNull, reason: 'Android refuses to go back: no update to the past');
+    device.version = '1.0.1+2';
+    final newer = make(_Api());
+    await newer.check();
+    expect(newer.available?['label'], '1.0.1+3');
+    expect((AppUpdate.olderThan('1.0.0+9', '1.0.1+1'), AppUpdate.olderThan('x', '1.0.0+1')), (true, false),
+        reason: 'the name before the build; a label in another shape left to the fingerprint');
   });
 
   test('none uploaded, or the server not answering: nothing offered, nothing said', () async {

@@ -87,6 +87,15 @@ class MainActivity : FlutterActivity() {
                     val power = (call.argument<Number>("power"))?.toInt() ?: sdkPower
                     result.success(driver?.start(power) ?: false)
                 }
+                // ب5: the count screen's own button -- a reading with the reader's button not held, and its end
+                "latch" -> {
+                    val power = (call.argument<Number>("power"))?.toInt() ?: sdkPower
+                    result.success(driver?.latch(power) ?: false)
+                }
+                "stop" -> {
+                    driver?.stop()
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }

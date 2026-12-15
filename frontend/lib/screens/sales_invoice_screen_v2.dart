@@ -84,6 +84,13 @@ class SalesInvoiceScreenV2 extends StatefulWidget {
   /// Null: by the device; a test says.
   final bool? readerPanel;
 
+  /// Where the reader's panel is by the device: a phone or the handheld reader in the browser -- and the reader app
+  /// (the reader 2 trial, 15 Dec 2026: a chip read on the sale was «لم تضف»): there the reader types nothing, so it
+  /// is heard through the panel's door (ReaderCapture.hearBroadcast) or not at all, and the search field's keyboard
+  /// opens over half its screen. On a computer the search field takes what a reader types, as it always did.
+  static bool readerPanelOn({required bool web, required TargetPlatform platform}) =>
+      platform == TargetPlatform.android || (web && platform == TargetPlatform.iOS);
+
   const SalesInvoiceScreenV2({
     super.key,
     required this.items,
@@ -125,8 +132,8 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
   final _smartInputFocus = FocusNode();
 
   /// The reader's panel on a phone or the reader (see [SalesInvoiceScreenV2.readerPanel]).
-  late final bool _readerPanel = widget.readerPanel ??
-      (kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS));
+  late final bool _readerPanel =
+      widget.readerPanel ?? SalesInvoiceScreenV2.readerPanelOn(web: kIsWeb, platform: defaultTargetPlatform);
   final _readerFocus = FocusNode();
   late final ReaderCapture _readerCapture = ReaderCapture(onEvents: _readerRead, clearAfterRead: true);
 
