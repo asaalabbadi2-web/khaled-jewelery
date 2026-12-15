@@ -159,3 +159,40 @@ def test_the_routes(floor):
     bad = flask_app.test_client().post(f'/api/inventory/count/{session.id}/stand-readings',
                                        json={**body, 'gross_grams': 100}, headers=counter)
     assert bad.status_code == 400 and 'أقل من وزنه فارغًا' in bad.get_json()['error']
+
+
+
+# the owner, 15 Dec 2026: «انشأت تصنيف جديد لحلق الاستاند كيف اسجل الوزن الفعلي عليه؟» -- a category new, its
+# gold still in «بلا تصنيف»: a session made no line for it (lines were the stock's), so its stands had no
+# «عدّ بالستاندات», and a total typed on it is refused -- no way to count it. A session opens a line, its
+# expected weight nothing, for every category with a stand at work in its place.
+
+def test_a_new_category_with_stands_has_its_line_in_the_count(floor):
+    from services.stands import create_stand
+    new = _category()                                   # no gold of its own yet
+    create_stand(category_id=new.id, safe_box_id=floor['box'].id, name='ستاند 1', tare=150.0, tare_source='scale',
+                 by='t', now=NOW)
+    session = _session(floor, 'classify')
+    line = InventoryCountLine.query.filter_by(session_id=session.id, category_id=new.id).one()
+    assert (line.expected_weight, line.counted_weight) == (0.0, None)
+    from services.stand_count import read_stand
+    stand = new_stand = __import__('models').StockStand.query.filter_by(category_id=new.id).one()
+    line = read_stand(session, safe_box_id=floor['box'].id, category_id=new.id, stand_id=new_stand.id,
+                      gross=190.5, source='scale', by='t', now=NOW)
+    assert line.counted_weight == 40.5
+    rest = InventoryCountLine.query.filter_by(session_id=session.id, category_id=None, karat=21.0).one()
+    assert rest.counted_weight == 259.5, '«بلا تصنيف»: its 300 less what the new category took'
+    assert stand is new_stand
+
+
+def test_a_stopped_stand_or_another_place_opens_no_line(floor):
+    from services.stands import create_stand, set_active
+    new, other = _category(), _category()
+    stopped = create_stand(category_id=new.id, safe_box_id=floor['box'].id, name='ستاند 1', tare=150.0,
+                           tare_source='scale', by='t', now=NOW)
+    set_active(stopped, False, by='t', now=NOW)
+    create_stand(category_id=other.id, safe_box_id=_safe().id, name='ستاند 1', tare=150.0, tare_source='scale',
+                 by='t', now=NOW)
+    session = _session(floor)
+    assert InventoryCountLine.query.filter_by(session_id=session.id, category_id=new.id).count() == 0
+    assert InventoryCountLine.query.filter_by(session_id=session.id, category_id=other.id).count() == 0

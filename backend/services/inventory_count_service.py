@@ -136,6 +136,21 @@ class InventoryCountService:
                                       karat=float(row['karat']), expected_weight=round(float(row['grams']), 4))
             db.session.add(line)
             created.append(line)
+        # a category with a stand at work in a place is counted by its stands there, its gold in the books or
+        # not yet (ADR-114 س4; the owner, 15 Dec 2026: «انشأت تصنيف جديد لحلق الاستاند»): its line, expected
+        # nothing -- else its stands had no line to be weighed on, and a total typed on it is refused
+        from models import Category, StockStand
+        from services.stands import _karat
+        stands = (StockStand.query.filter(StockStand.is_active.is_(True), StockStand.safe_box_id.in_(scope))
+                  .with_entities(StockStand.safe_box_id, StockStand.category_id).distinct().all())
+        for safe_box_id, category_id in stands:
+            karat = _karat(db.session.get(Category, category_id))
+            if not karat or cls._line(session, safe_box_id, category_id, karat) is not None:
+                continue
+            line = InventoryCountLine(session_id=session.id, branch_id=session.branch_id, safe_box_id=safe_box_id,
+                                      category_id=category_id, karat=float(karat), expected_weight=0.0)
+            db.session.add(line)
+            created.append(line)
         if created:
             db.session.flush()
         return created
