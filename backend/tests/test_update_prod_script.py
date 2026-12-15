@@ -42,6 +42,10 @@ FAKE_DOCKER = textwrap.dedent(r'''
     echo "$*" >> "$FAKE_LOG"
     args="$*"
     case "$args" in
+      info)
+        # Docker Desktop stopped: down until it is started (the fake desktop leaves its mark)
+        if [ -n "$FAKE_DOCKER_DOWN" ] && [ ! -f "$FAKE_LOG.desktop" ]; then exit 1; fi
+        exit 0 ;;
       "manifest inspect "*)
         tag="${args##*:}"
         for t in $FAKE_TAGS; do [ "$t" = "$tag" ] && exit 0; done
@@ -87,6 +91,7 @@ FAKE_GIT = textwrap.dedent(r'''
     echo "$*" >> "$FAKE_LOG.git"
     case "$1" in
       fetch) exit "${FAKE_GIT_FETCH_EXIT:-0}" ;;
+      pull) exit "${FAKE_GIT_PULL_EXIT:-0}" ;;
       cat-file) [ "${FAKE_GIT_HAS_COMMIT:-1}" = "1" ] && exit 0 || exit 1 ;;
       diff)
         if [ "${FAKE_GIT_DIFFERS:-}" != "" ]; then
@@ -360,3 +365,126 @@ def test_a_dry_run_says_the_check_and_fetches_nothing(prod):
     result, _ = prod('-Tag', '99e86008', '-Deploy', '-Rehearsed', '-DryRun')
     assert result.returncode == 0, result.stdout + result.stderr
     assert prod.git() == [] and 'deploy files not checked (dry run)' in result.stdout
+
+
+# ── one press (the owner, 14 Dec 2026: «ابني سكربت الضغطه الواحده») ─────────
+# deploy-release.bat, double-clicked: deploy-release.ps1 asks the tag and the rehearsal, pulls the
+# release's files, then runs update-prod.ps1 in a new process -- the pulled one. update-prod.ps1 checks
+# Docker first and starts Docker Desktop when it is stopped (an earlier deploy failed at its pull on a
+# stopped engine), and takes a backup of its own just before it migrates.
+
+RELEASE = pathlib.Path(__file__).resolve().parents[2] / 'deploy-release.ps1'
+RELEASE_BAT = pathlib.Path(__file__).resolve().parents[2] / 'deploy-release.bat'
+
+
+def _desktop(tmp_path, log):
+    """A stand-in for Docker Desktop: started, it leaves its mark and the engine answers."""
+    path = tmp_path / 'docker-desktop'
+    path.write_text(f'#!/bin/bash\ntouch "{log}.desktop"\n')
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return path
+
+
+def test_docker_stopped_is_started_and_the_deploy_goes_on(prod, tmp_path):
+    desktop = _desktop(tmp_path, tmp_path / 'docker.log')
+    result, calls = prod('-Tag', '99e86008', '-Deploy', '-Rehearsed', '-DockerDesktop', str(desktop),
+                         '-DockerWaitSeconds', '20', FAKE_DOCKER_DOWN='1')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'starting Docker Desktop' in result.stdout
+    assert prod.tag() == '99e86008'
+
+
+def test_docker_stopped_and_not_started_changes_nothing(prod, tmp_path):
+    result, calls = prod('-Tag', '99e86008', '-Deploy', '-Rehearsed', '-DockerDesktop',
+                         str(tmp_path / 'no-such-desktop'), FAKE_DOCKER_DOWN='1')
+    assert result.returncode != 0 and 'Docker is not running' in result.stdout
+    assert prod.tag() == '98ea5220'
+    assert not any('manifest' in c or ' pull' in c or 'pg_dump' in c for c in calls), calls
+
+
+def test_a_deploy_backs_up_just_before_it_migrates(prod):
+    result, calls = prod('-Tag', '99e86008', '-Deploy', '-Rehearsed')
+    assert result.returncode == 0, result.stdout + result.stderr
+    dumps = list(prod.recovery.glob('pre-99e86008-*.dump'))
+    assert len(dumps) == 1 and dumps[0].read_bytes().startswith(b'PGDMP')
+    dump = next(k for k, c in enumerate(calls) if 'pg_dump' in c)
+    migrate = next(k for k, c in enumerate(calls) if 'alembic upgrade head' in c)
+    written = next(k for k, c in enumerate(calls) if ' pull backend' in c)
+    assert dump < written < migrate, calls
+
+
+def test_a_deploy_with_the_external_drive_unplugged_changes_nothing(prod, tmp_path):
+    result, calls = prod('-Tag', '99e86008', '-Deploy', '-Rehearsed', '-BackupDir', str(tmp_path / 'unplugged'))
+    assert result.returncode != 0 and 'external drive' in result.stdout
+    assert prod.tag() == '98ea5220'
+    assert not any(' pull' in c or 'alembic' in c for c in calls), calls
+
+
+def test_a_rollback_takes_no_backup(prod):
+    result, calls = prod('-Tag', '11111111', '-Deploy', '-Rollback')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not any('pg_dump' in c for c in calls)
+
+
+def _press(prod, tmp_path, *args, **env):
+    """deploy-release.ps1 as the double click runs it, the release's update-prod.ps1 in the folder."""
+    shutil.copy(SCRIPT, prod.root / 'update-prod.ps1')
+    log = tmp_path / 'docker.log'
+    environ = dict(os.environ, PATH=f'{tmp_path / "bin"}{os.pathsep}{os.environ["PATH"]}', FAKE_LOG=str(log),
+                   FAKE_TAGS='98ea5220 99e86008 11111111')
+    environ.update(env)
+    result = subprocess.run([PWSH, '-NoProfile', '-File', str(RELEASE), *args, '-Root', str(prod.root),
+                             f'BackupDir={prod.recovery}', 'BaseUrl=http://prod.test', 'SettleSeconds=8'],
+                            capture_output=True, text=True, env=environ, timeout=180)
+    return result, [line for line in log.read_text().splitlines() if line]
+
+
+def test_one_press_pulls_the_release_then_deploys_it(prod, tmp_path):
+    result, calls = _press(prod, tmp_path, '-Tag', '99e86008', '-Yes')
+    assert result.returncode == 0, result.stdout + result.stderr
+    git = prod.git()
+    assert git and git[0] == 'pull --ff-only', git
+    assert prod.tag() == '99e86008'
+    assert 'production now runs 99e86008' in result.stdout
+
+
+def test_one_press_without_the_rehearsal_said_deploys_nothing(prod, tmp_path):
+    result, calls = _press(prod, tmp_path, '-Tag', '99e86008', '-Answer', 'no')
+    assert result.returncode != 0 and 'rehears' in result.stdout
+    assert prod.tag() == '98ea5220' and prod.git() == [] and calls == []
+
+
+def test_one_press_whose_pull_fails_deploys_nothing(prod, tmp_path):
+    result, calls = _press(prod, tmp_path, '-Tag', '99e86008', '-Yes', FAKE_GIT_PULL_EXIT='1')
+    assert result.returncode != 0 and 'git pull' in result.stdout
+    assert prod.tag() == '98ea5220' and calls == []
+
+
+def test_one_press_refuses_a_malformed_tag(prod, tmp_path):
+    result, calls = _press(prod, tmp_path, '-Tag', 'latest', '-Yes')
+    assert result.returncode != 0
+    assert prod.tag() == '98ea5220' and prod.git() == [] and calls == []
+
+
+def test_the_double_click_is_one_line_and_waits_to_be_read():
+    """cmd reads a batch file as it runs it: a pull that changes it mid-run would run half of two files.
+    One line is read whole before it runs; «pause» keeps the window to be read."""
+    lines = [l for l in RELEASE_BAT.read_text().splitlines()
+             if l.strip() and not l.lstrip().lstrip('@').upper().startswith('REM')]
+    assert len(lines) == 1, lines
+    assert 'deploy-release.ps1' in lines[0] and '-ExecutionPolicy Bypass' in lines[0] and 'pause' in lines[0]
+
+
+def test_the_scripts_code_is_ascii_for_windows_powershell_5():
+    """Windows PowerShell 5.1 reads a script with no BOM in the machine's code page: a letter outside
+    ASCII in its code -- «نعم», a «» -- comes out as other characters, and some of those are quotes to
+    it. Words in comments are read and skipped; the code itself stays ASCII."""
+    import re
+    found = []
+    for path in (SCRIPT, RELEASE):
+        text = re.sub(r'<#.*?#>', lambda m: '\n' * m.group(0).count('\n'), path.read_text(encoding='utf-8'), flags=re.S)
+        for n, line in enumerate(text.split('\n'), 1):
+            code = '' if line.strip().startswith('#') else line.split(' #')[0]
+            if any(ord(c) > 127 for c in code):
+                found.append(f'{path.name}:{n}: {code.strip()}')
+    assert not found, '\n'.join(found)

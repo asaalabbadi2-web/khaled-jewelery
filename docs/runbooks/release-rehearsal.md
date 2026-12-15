@@ -58,6 +58,37 @@ cd C:\Projects\khaledjewels
 
 The CI job `deploy-production` is manual only: a runner registered one day must not turn a push into a deploy.
 
+### One press — `deploy-release.bat` (14 Dec 2026)
+
+The owner asked for this on 14 Dec 2026: «ابني سكربت الضغطه الواحده». The automatic runner was not brought back. A deploy stays a human step, taken after a GREEN rehearsal.
+
+**After a GREEN rehearsal:** double-click `deploy-release.bat` in `C:\Projects\khaledjewels`. It:
+1. asks the release's tag (the 8 characters given after the rehearsal);
+2. asks whether it was rehearsed GREEN — `yes`, or it stops and changes nothing;
+3. runs `git pull --ff-only`, which brings the release's own files. A file changed by hand here stops it, and nothing is deployed;
+4. runs the pulled `update-prod.ps1` in a new process, with `-Deploy -Rehearsed`.
+
+The window stays open until a key is pressed, so the result can be read.
+
+**What `update-prod.ps1` does more (for every deploy and backup):**
+- **Docker first.** If it is stopped, Docker Desktop is started and waited for (up to 3 minutes). If it never comes up, nothing is changed. An earlier deploy failed at its pull on a stopped engine.
+- **A backup of its own** to the external drive, just before the migration. The rehearsal's backup may be hours old. With the drive unplugged, the deploy stops before anything changes. A rollback takes none.
+
+**Once, before the first press:** run `git pull` in `C:\Projects\khaledjewels`, so the folder has `deploy-release.bat` and `deploy-release.ps1`. From then on, every press pulls them too.
+
+**Why one line in the `.bat`:** cmd reads a batch file while it runs it, and the pull may change it. One line is read whole before it runs.
+
+**Why the scripts' code is ASCII:** Windows PowerShell 5.1 reads them in the machine's code page. Words in other letters stay in comments.
+
+**Proof:** `backend/tests/test_update_prod_script.py`. It covers:
+- Docker started, or nothing changed;
+- the backup taken before the migration, the drive unplugged, and a rollback taking none;
+- the press pulling then deploying, refusing an unrehearsed release, a failed pull and a malformed tag;
+- the `.bat` kept to one line;
+- the code kept ASCII.
+
+The 8 new tests were red before the change.
+
 ## Restart policy — every container comes back on its own
 
 `docker-compose.prod.gitlab.yml` gives every service `restart: unless-stopped` (RESTART-001). Containers created before that carry no policy; apply it once, without recreating anything:
