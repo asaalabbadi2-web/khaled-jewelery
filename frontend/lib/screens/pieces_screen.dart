@@ -16,6 +16,7 @@ import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
 import '../widgets/label_preview.dart';
 import '../widgets/piece_edit_dialog.dart';
+import '../widgets/piece_history_view.dart';
 import '../widgets/piece_label_actions.dart';
 import '../widgets/piece_split_dialog.dart';
 import 'items_screen_enhanced.dart' show showCategoriesManagement;
@@ -535,17 +536,23 @@ class _PiecesScreenState extends State<PiecesScreen> {
     icon: const Icon(Icons.more_horiz),
     onSelected: (choice) => switch (choice) {
       'print' => _print(p),
+      'history' => _history(p, wide: true),
       'split' => _split(p),
       'uncode' => _uncode(p),
       _ => _editText(p),
     },
     itemBuilder: (_) => [
       const PopupMenuItem(value: 'print', child: Text('طباعة البطاقة')),
+      const PopupMenuItem(value: 'history', child: Text('سجل الحركة')),
       if (_canEdit) const PopupMenuItem(value: 'edit', child: Text('تعديل الوصف والموديل والمقاس')),
       if (_canSplit(p)) const PopupMenuItem(value: 'split', child: Text('تفكيك القطعة')),
       if (_canUncode(p)) const PopupMenuItem(value: 'uncode', child: Text('إلغاء الترميز')),
     ],
   );
+
+  /// «سجل الحركة» (ADR-115 م2): everything the piece went through.
+  void _history(Map<String, dynamic> p, {required bool wide}) => showPieceHistory(context,
+      api: widget.api, pieceId: p['id'] as int, code: '${p['item_code']}', wide: wide);
 
   /// A piece's card: its facts, and what may be done with it.
   void _open(Map<String, dynamic> p, {required bool wide}) {
@@ -575,6 +582,10 @@ class _PiecesScreenState extends State<PiecesScreen> {
       onPrint: () {
         Navigator.pop(context);
         _print(p);
+      },
+      onHistory: () {
+        Navigator.pop(context);
+        _history(p, wide: wide);
       },
       onEdit: _canEdit
           ? () {
@@ -1214,6 +1225,7 @@ class _PieceCard extends StatelessWidget {
     required this.weight,
     required this.facts,
     required this.onPrint,
+    required this.onHistory,
     this.onEdit,
     this.preview,
   });
@@ -1224,6 +1236,7 @@ class _PieceCard extends StatelessWidget {
   final String weight;
   final List<(String, String)> facts;
   final VoidCallback onPrint;
+  final VoidCallback onHistory;
   final VoidCallback? onEdit;
 
   /// Its label as it prints (ADR-097 ط5).
@@ -1312,6 +1325,13 @@ class _PieceCard extends StatelessWidget {
                   ),
                 ],
               ],
+            ),
+            const SizedBox(height: AppSpace.sm),
+            OutlinedButton.icon(
+              key: const Key('piece-card-history'),
+              onPressed: onHistory,
+              icon: const Icon(Icons.history),
+              label: const Text('سجل الحركة'),
             ),
           ],
         ),

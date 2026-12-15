@@ -126,6 +126,25 @@ class _FakeApi extends ApiService {
     };
   }
 
+  /// A piece's history as the server says it (ADR-115 م2).
+  final historyAsked = <int>[];
+
+  @override
+  Future<Map<String, dynamic>> getPieceHistory(int pieceId) async {
+    historyAsked.add(pieceId);
+    return {
+      'piece': {'id': pieceId},
+      'events': [
+        {'at': '2026-12-10T09:00:00', 'kind': 'born', 'words': 'رُمّزت من ذهب «المعرض» بلا رقم (دفعة ترميز 7)، في «المعرض»',
+         'by': 'saleh'},
+        {'at': '2026-12-11T10:00:00', 'kind': 'sold', 'words': 'بيعت بفاتورة SELL-2026-2088 — سارة',
+         'document': {'type': 'invoice', 'number': 'SELL-2026-2088'}},
+        {'at': '2026-12-13T14:41:00', 'kind': 'counted', 'verdict': 'missing',
+         'words': 'تحقّق في «المعرض»: ناقصة', 'document': {'type': 'piece_scan', 'id': 51}},
+      ],
+    };
+  }
+
   // Its label (ADR-097 ط4): each request recorded; the printer answers as told.
   final printed = <Map<String, dynamic>>[];
   String printOutcome = 'completed';
@@ -703,5 +722,40 @@ void main() {
     expect(find.descendant(of: card, matching: find.text(isolateLatin('2026-12-15 · ناقصة'))), findsOneWidget);
     expect(find.descendant(of: card, matching: find.text(isolateLatin('2026-12-13 · المعرض (في غير موقعها)'))),
         findsOneWidget);
+  });
+
+  // ADR-115 م2 (the owner, 15 Dec 2026: «سجل حركة القطعة»): from its card and its menu, each event as the server said it
+  testWidgets("a piece's history: from its card, each event the server's, the earliest first", (tester) async {
+    final api = _FakeApi();
+    await _mount(tester, PiecesScreen(api: api), size: const Size(390, 2000));
+    await tester.tap(find.byKey(const ValueKey('piece-card-KJ-000233')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('piece-card-history')));
+    await tester.pumpAndSettle();
+    expect(api.historyAsked, [233]);
+    final history = find.byKey(const Key('piece-history'));
+    for (final (i, said) in [
+      (0, 'رُمّزت من ذهب «المعرض» بلا رقم (دفعة ترميز 7)، في «المعرض»'),
+      (1, 'بيعت بفاتورة SELL-2026-2088 — سارة'),
+      (2, 'تحقّق في «المعرض»: ناقصة'),
+    ]) {
+      expect(find.descendant(of: find.byKey(Key('piece-history-$i')), matching: find.text(isolateLatin(said))),
+          findsOneWidget, reason: said);
+    }
+    expect(find.descendant(of: history, matching: find.text(isolateLatin('2026-12-10 09:00 · saleh'))), findsOneWidget,
+        reason: 'its moment and who');
+    expect(find.descendant(of: find.byKey(const Key('piece-history-1')), matching: find.text(isolateLatin('2026-12-11 10:00'))),
+        findsOneWidget, reason: 'its document said in its words once, not again under them');
+  });
+
+  testWidgets("a piece's menu opens its history too", (tester) async {
+    final api = _FakeApi(pieces: [_piece('KJ-000241', 'بنجرة حرير', 12.4, wage: 160, tag: 'T')]);
+    await _mount(tester, PiecesScreen(api: api));
+    await tester.tap(find.byKey(const Key('piece-actions-KJ-000241')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('سجل الحركة'));
+    await tester.pumpAndSettle();
+    expect(api.historyAsked, [241]);
+    expect(find.byKey(const Key('piece-history')), findsOneWidget);
   });
 }

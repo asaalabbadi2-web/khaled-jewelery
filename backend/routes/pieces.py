@@ -280,6 +280,18 @@ def pieces_count_overview():
     return jsonify(count_overview()), 200
 
 
+@pieces_bp.route('/pieces/<int:piece_id>/history', methods=['GET'])
+@require_permission('items.view')
+def piece_history_get(piece_id: int):
+    """A piece's history (ADR-115 م2): its birth, moves, label, edits and counts, the earliest first."""
+    from services.piece_history import piece_history
+    from services.pieces import is_piece
+    piece = db.session.get(Item, piece_id)
+    if piece is None or not is_piece(piece):
+        return jsonify({'error': 'piece_unknown', 'message': 'ليست قطعة مرمَّزة'}), 404
+    return jsonify({'piece': {'id': piece.id, 'item_code': piece.item_code}, 'events': piece_history(piece)}), 200
+
+
 @pieces_bp.route('/pieces/<int:piece_id>', methods=['PATCH'])
 @require_permission('items.edit')
 def piece_words(piece_id: int):

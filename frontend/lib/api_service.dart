@@ -1312,6 +1312,16 @@ class ApiService {
     throw _apiError(response);
   }
 
+  /// «سجل الحركة» (ADR-115 م2): a piece's events, the earliest first -- {piece, events: [{at, date, kind, words,
+  /// place?, document?, by?, verdict?, times?}]}.
+  Future<Map<String, dynamic>> getPieceHistory(int pieceId) async {
+    final response = await _authedGet(Uri.parse('$_baseUrl/pieces/$pieceId/history'));
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(utf8.decode(response.bodyBytes)) as Map);
+    }
+    throw _apiError(response);
+  }
+
   /// «متابعة الجرد» (ADR-115 م1ب): the pieces in stock by place and category, each its count record --
   /// {groups: [{place, category, pieces, grams, never_seen, never_counted, missing, unread, last_count}], summary}.
   Future<Map<String, dynamic>> getCountOverview() async {
