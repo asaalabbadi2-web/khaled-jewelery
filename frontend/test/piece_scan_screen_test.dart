@@ -955,4 +955,24 @@ void main() {
       expect(find.byKey(const Key('scan-read-start')), findsNothing);
     });
   });
+
+  // ADR-115 م1ب: opened from «متابعة الجرد» -- its place and category chosen; a place not counted here not kept
+  testWidgets('opened on a place and category: the start chooses them; a place not counted here falls back',
+      (tester) async {
+    for (final (place, expected) in [(30, 30), (999, 30)]) {
+      final api = _Api();
+      tester.view.physicalSize = const Size(390, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: LightTheme.theme,
+        home: PieceScanScreen(
+            key: ValueKey(place), api: api, elapsed: () => 0, initialLocationId: place, initialCategoryId: 28),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('scan-start')));
+      await tester.pumpAndSettle();
+      expect(api.started.single, {'safe_box_id': expected, 'kind': 'check', 'category_id': 28}, reason: 'from $place');
+    }
+  });
 }

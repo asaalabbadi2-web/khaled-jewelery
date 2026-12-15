@@ -39,8 +39,18 @@ import '../utils/scan_feedback.dart';
 /// are the server's of every read.
 class PieceScanScreen extends StatefulWidget {
   const PieceScanScreen(
-      {super.key, this.api, this.elapsed, this.sendEvery = const Duration(milliseconds: 400), this.broadcast});
+      {super.key,
+      this.api,
+      this.elapsed,
+      this.sendEvery = const Duration(milliseconds: 400),
+      this.broadcast,
+      this.initialLocationId,
+      this.initialCategoryId});
   final ApiService? api;
+
+  /// Opened from «متابعة الجرد» (ADR-115 م1ب): its place and its category chosen, the start still the user's.
+  final int? initialLocationId;
+  final int? initialCategoryId;
 
   /// The reader app's reader -- the app's own unless given (a test's).
   final ReaderBroadcast? broadcast;
@@ -206,6 +216,11 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
   @override
   void initState() {
     super.initState();
+    _locationId = widget.initialLocationId;
+    if (widget.initialCategoryId != null) {
+      _scopeKind = 'category';
+      _categoryId = widget.initialCategoryId;
+    }
     _loadStart();
   }
 
@@ -240,7 +255,13 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
             .where((c) => c['is_scrap'] != true)
             .toList();
         _open = ((results[3] as Map)['scans'] as List? ?? []).cast<Map<String, dynamic>>();
+        // a place or category chosen before (from «متابعة الجرد») kept only if it can be counted here
+        if (_locationId != null && !_locations!.any((l) => l['id'] == _locationId)) _locationId = null;
         _locationId ??= _locations!.isEmpty ? null : _locations!.first['id'] as int;
+        if (_scopeKind == 'category' && !_categories.any((c) => c['id'] == _categoryId)) {
+          _scopeKind = 'all';
+          _categoryId = null;
+        }
       });
     } catch (e) {
       if (mounted) setState(() => _error = e);

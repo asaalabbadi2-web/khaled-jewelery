@@ -265,10 +265,19 @@ def pieces_index():
                              size_id=args.get('size_id'), state=args.get('state') or 'in_stock',
                              sort=args.get('sort') or 'number', descending=(args.get('dir') or 'desc') != 'asc',
                              page=args.get('page') or 1, per_page=args.get('per_page') or 25,
-                             today=datetime.now(), untagged=args.get('untagged') in ('1', 'true'))
+                             today=datetime.now(), untagged=args.get('untagged') in ('1', 'true'),
+                             count=args.get('count') or None, seen_before=args.get('seen_before') or None)
     except (PiecesFilterInvalid, ValueError) as refused:
         return jsonify({'error': 'pieces_filter_invalid', 'message': str(refused)}), 400
     return jsonify(listed), 200
+
+
+@pieces_bp.route('/pieces/count-overview', methods=['GET'])
+@require_permission('items.view')
+def pieces_count_overview():
+    """«متابعة الجرد» (ADR-115 م1ب): the pieces in stock by place and category, each its count record."""
+    from services.piece_counts import count_overview
+    return jsonify(count_overview()), 200
 
 
 @pieces_bp.route('/pieces/<int:piece_id>', methods=['PATCH'])

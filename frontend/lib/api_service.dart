@@ -1279,6 +1279,8 @@ class ApiService {
     String? sizeId,
     String state = 'in_stock',
     bool untagged = false,
+    String? count,
+    String? seenBefore,
     String sort = 'number',
     bool ascending = false,
     int page = 1,
@@ -1286,6 +1288,9 @@ class ApiService {
     ApiCancelToken? cancel,
   }) async {
     final query = <String, String>{
+      // the count record's filters (ADR-115 م1): never counted, never seen, last missing or unread; not seen since
+      if (count != null) 'count': count,
+      if (seenBefore != null) 'seen_before': seenBefore,
       if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
       if (categoryId != null) 'category_id': '$categoryId',
       if (karat != null) 'karat': '$karat',
@@ -1301,6 +1306,16 @@ class ApiService {
     };
     final uri = Uri.parse('$_baseUrl/pieces').replace(queryParameters: query);
     final response = await _authedGet(uri, cancel: cancel);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(utf8.decode(response.bodyBytes)) as Map);
+    }
+    throw _apiError(response);
+  }
+
+  /// «متابعة الجرد» (ADR-115 م1ب): the pieces in stock by place and category, each its count record --
+  /// {groups: [{place, category, pieces, grams, never_seen, never_counted, missing, unread, last_count}], summary}.
+  Future<Map<String, dynamic>> getCountOverview() async {
+    final response = await _authedGet(Uri.parse('$_baseUrl/pieces/count-overview'));
     if (response.statusCode == 200) {
       return Map<String, dynamic>.from(json.decode(utf8.decode(response.bodyBytes)) as Map);
     }

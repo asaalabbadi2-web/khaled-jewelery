@@ -48,6 +48,7 @@ import 'general_ledger_screen_v2.dart';
 import 'reports/trial_balance_report_screen.dart';
 import '../settings/settings_registry.dart' show SettingsSection;
 import 'about_screen.dart';
+import 'count_follow_screen.dart';
 import 'settings_center_screen.dart';
 import 'branches_management_screen.dart';
 import 'gold_price_manual_screen_enhanced.dart';
@@ -2170,6 +2171,18 @@ class _HomeScreenEnhancedState extends State<HomeScreenEnhanced>
           color: _tone.sectionTeal.fg,
           onSelected: () async {
             await Navigator.push(context, MaterialPageRoute(builder: (_) => const PieceScanScreen()));
+          },
+        );
+      }
+      // where the next count is needed: the pieces by place and category, each its count record (ADR-115 م1ب)
+      if (auth.hasPermission('items.view')) {
+        addDestination(
+          icon: Icons.fact_check_outlined,
+          title: isAr ? 'متابعة الجرد' : 'Count follow-up',
+          keywords: const ['جرد', 'لم تُقرأ', 'ناقصة', 'لم تُرَ', 'قطع'],
+          color: _tone.sectionTeal.fg,
+          onSelected: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => CountFollowScreen(api: api)));
           },
         );
       }

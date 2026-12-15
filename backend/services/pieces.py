@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 
 from sqlalchemy import and_, func, or_
 
@@ -1691,13 +1692,17 @@ NO_MODEL = 'none'      # the filter for the pieces with no model -- or no size (
 
 def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model_id=None, size_id=None,
                 state='in_stock', sort='number', descending=True, page=1, per_page=25, today,
-                untagged=False) -> dict:
+                untagged=False, count=None, seen_before=None) -> dict:
     """The pieces -- searched by number, name or a tag read; filtered by
     category, karat, place and state ('all' for every state); sorted and
     paged -- each with its place, state and receipt; the shop's summary,
     whatever the filter; and what the filter matched, every page of it:
     its count, its grams and those without a tag. *untagged*: only those without an adopted tag -- the
-    labels waiting (ADR-097 ط4). *today*: the caller's clock (ADR-015)."""
+    labels waiting (ADR-097 ط4). *today*: the caller's clock (ADR-015).
+    Each piece with its count record -- the last finished scan that counted it, the last that saw it (ADR-115
+    م1, services/piece_counts); *count*: one of its filters (never counted, never seen, last missing, unread,
+    untagged); *seen_before*: a day -- the pieces not seen on it or since."""
+    from services.piece_counts import COUNT_FILTERS, count_records, matches
     if state not in PIECE_STATES + ('all',):
         raise PiecesFilterInvalid(f'حالة غير معروفة: {state}')
     if sort not in PIECE_SORTS:
@@ -1708,6 +1713,15 @@ def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model
         raise PiecesFilterInvalid('الصفحة وعدد القطع فيها أرقام') from None
     if page < 1 or not 1 <= per_page <= PIECES_PER_PAGE_MAX:
         raise PiecesFilterInvalid(f'الصفحة من 1، والقطع فيها من 1 إلى {PIECES_PER_PAGE_MAX}')
+    if count not in (None, '') + COUNT_FILTERS:
+        raise PiecesFilterInvalid(f'حال جرد غير معروفة: {count}')
+    if isinstance(seen_before, str) and seen_before.strip():
+        try:
+            seen_before = date.fromisoformat(seen_before.strip())
+        except ValueError:
+            raise PiecesFilterInvalid('«لم تُرَ منذ» تاريخ بصيغة سنة-شهر-يوم') from None
+    elif not isinstance(seen_before, date):
+        seen_before = None
 
     query = Item.query.filter(born_a_piece())
     if category_id is not None:
@@ -1763,6 +1777,9 @@ def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model
         chosen = [p for p in chosen if p.id not in adopted]
     if safe_box_id is not None:
         chosen = [p for p in chosen if (place_of(p) is not None and place_of(p).id == int(safe_box_id))]
+    records = count_records()
+    if count or seen_before is not None:
+        chosen = [p for p in chosen if matches(records.get(p.id), count or None, seen_before)]
     key = {'number': lambda p: p.item_code or '', 'weight': lambda p: float(p.weight or 0.0),
            'name': lambda p: (p.name or '', p.item_code or '')}[sort]
     chosen.sort(key=key, reverse=bool(descending))
@@ -1778,7 +1795,9 @@ def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model
         view.update({'state': state_of(piece), 'in_stock': piece.id in in_stock,
                      'location': {'id': where.id, 'name': where.name} if where is not None else None,
                      'left_at': left[0].date().isoformat() if left and left[0] else None,
-                     'received': _received_view(piece)})
+                     'received': _received_view(piece),
+                     'last_counted': (records.get(piece.id) or {}).get('counted'),
+                     'last_seen': (records.get(piece.id) or {}).get('seen')})
         rows.append(view)
 
     tagged_now = {i for (i,) in db.session.query(PieceTag.item_id).filter(PieceTag.stopped_at.is_(None))}

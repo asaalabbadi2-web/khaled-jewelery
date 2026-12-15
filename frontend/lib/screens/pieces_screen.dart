@@ -10,6 +10,7 @@ import '../models/safe_box_model.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_tokens.dart';
+import '../utils/bidi.dart';
 import '../utils/display_date.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
@@ -36,6 +37,16 @@ const pieceStateLabels = <String, String>{
   'out': 'خرجت من المخزون',
 };
 
+/// The count record's filters, as the server names them (services/piece_counts.COUNT_FILTERS; ADR-115 م1) --
+/// the screen adds none of its own.
+const pieceCountFilters = <String, String>{
+  'never_counted': 'لم يشملها جرد',
+  'never_seen': 'لم تُرَ في أي جرد',
+  'missing': 'آخر جرد: ناقصة',
+  'unread': 'آخر جرد: لم تُقرأ',
+  'untagged': 'آخر جرد: بلا رقاقة',
+};
+
 /// The karats the books hold (18, 21, 22, 24): a piece of another is not one.
 const _karats = [18, 21, 22, 24];
 
@@ -48,9 +59,16 @@ const double piecesTableFrom = 900;
 /// category, stones and wage are its receiving's facts; only its name and
 /// description are edited.
 class PiecesScreen extends StatefulWidget {
-  const PiecesScreen({super.key, required this.api});
+  const PiecesScreen(
+      {super.key, required this.api, this.initialCategoryId, this.initialSafeBoxId, this.initialCount});
 
   final ApiService api;
+
+  /// Opened from «متابعة الجرد» (ADR-115 م1ب): a place and category, and the count record asked -- the one list,
+  /// filtered, not a second.
+  final int? initialCategoryId;
+  final int? initialSafeBoxId;
+  final String? initialCount;
 
   @override
   State<PiecesScreen> createState() => _PiecesScreenState();
@@ -71,6 +89,9 @@ class _PiecesScreenState extends State<PiecesScreen> {
   // The labels waiting (ADR-097 ط4): the pieces with no adopted tag, chosen
   // and printed through the station's one engine -- «اطبع المحدد».
   bool _untagged = false;
+  // the count record (ADR-115 م1; the owner, 15 Dec 2026: «أولوية قصوى لدقة سجل الجرد»)
+  String? _countFilter;
+  DateTime? _seenBefore;
   final Set<int> _selected = {};
   final Set<int> _busy = {};
   String? _batch;
@@ -105,6 +126,9 @@ class _PiecesScreenState extends State<PiecesScreen> {
   @override
   void initState() {
     super.initState();
+    _categoryId = widget.initialCategoryId;
+    _safeBoxId = widget.initialSafeBoxId;
+    _countFilter = pieceCountFilters.containsKey(widget.initialCount) ? widget.initialCount : null;
     _load();
     _loadChoices();
   }
@@ -171,7 +195,9 @@ class _PiecesScreenState extends State<PiecesScreen> {
       _safeBoxId != null ||
       _model != null ||
       _size != null ||
-      _untagged;
+      _untagged ||
+      _countFilter != null ||
+      _seenBefore != null;
 
   Future<void> _load() async {
     _request?.cancel();
@@ -189,6 +215,8 @@ class _PiecesScreenState extends State<PiecesScreen> {
         sizeId: _size,
         state: _state,
         untagged: _untagged,
+        count: _countFilter,
+        seenBefore: _seenBefore == null ? null : _isoDay(_seenBefore!),
         sort: _sort,
         ascending: _ascending,
         page: _page,
@@ -539,6 +567,9 @@ class _PiecesScreenState extends State<PiecesScreen> {
         ),
         ('الرقاقة', p['tag'] != null ? 'مربوطة' : 'بلا رقاقة'),
         ('الاستلام', '${_date((p['received'] as Map?)?['date'])} · ${_receivedFrom(p)}'),
+        // the count record (ADR-115 م1): the last count that counted it, the last that saw it
+        ('آخر جرد', isolateLatin(countLine(p['last_counted'] as Map<String, dynamic>?))),
+        ('آخر رؤية', isolateLatin(seenLine(p['last_seen'] as Map<String, dynamic>?))),
         if ((p['received'] as Map?)?['document'] != null) ('مستند الاستلام', '${(p['received'] as Map)['document']}'),
       ],
       onPrint: () {
@@ -757,6 +788,9 @@ class _PiecesScreenState extends State<PiecesScreen> {
             decoration: box('التصنيف'),
             items: [
               const DropdownMenuItem<int?>(value: null, child: Text('الكل')),
+              // a category chosen before the choices came (opened from «متابعة الجرد»): itself, until they do
+              if (_categoryId != null && _categoryOf(_categoryId) == null)
+                DropdownMenuItem<int?>(value: _categoryId, child: const Text('التصنيف المختار')),
               for (final c in _categories)
                 DropdownMenuItem<int?>(
                   value: c['id'] as int?,
@@ -830,6 +864,8 @@ class _PiecesScreenState extends State<PiecesScreen> {
             decoration: box('المكان'),
             items: [
               const DropdownMenuItem<int?>(value: null, child: Text('الكل')),
+              if (_safeBoxId != null && !_places.any((s) => s.id == _safeBoxId))
+                DropdownMenuItem<int?>(value: _safeBoxId, child: const Text('المكان المختار')),
               for (final s in _places)
                 DropdownMenuItem<int?>(
                   value: s.id,
@@ -853,9 +889,74 @@ class _PiecesScreenState extends State<PiecesScreen> {
             onChanged: (v) => _filter(() => _state = v ?? 'in_stock'),
           ),
         ),
+        sized(
+          190,
+          DropdownButtonFormField<String?>(
+            key: const Key('pieces-count'),
+            isExpanded: true,
+            initialValue: _countFilter,
+            decoration: box('الجرد'),
+            items: [
+              const DropdownMenuItem<String?>(value: null, child: Text('الكل')),
+              for (final e in pieceCountFilters.entries)
+                DropdownMenuItem<String?>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (v) => _filter(() => _countFilter = v),
+          ),
+        ),
+        sized(
+          190,
+          InputDecorator(
+            decoration: box('لم تُرَ منذ'),
+            child: Row(children: [
+              Expanded(
+                child: InkWell(
+                  key: const Key('pieces-seen-before'),
+                  onTap: _pickSeenBefore,
+                  child: Text(_seenBefore == null ? 'أي يوم' : displayDate(_seenBefore!),
+                      key: const Key('pieces-seen-before-day')),
+                ),
+              ),
+              if (_seenBefore != null)
+                InkWell(
+                  key: const Key('pieces-seen-before-clear'),
+                  onTap: () => _filter(() => _seenBefore = null),
+                  child: const Icon(Icons.close, size: 18),
+                ),
+            ]),
+          ),
+        ),
       ],
     );
   }
+
+  static String _isoDay(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// «لم تُرَ منذ»: the pieces no finished count has read on that day or since.
+  Future<void> _pickSeenBefore() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _seenBefore ?? DateTime.now(),
+      firstDate: DateTime(2026),
+      lastDate: DateTime(2035),
+      helpText: 'القطع التي لم تُرَ في جرد منذ',
+    );
+    if (picked == null) return;
+    _filter(() => _seenBefore = picked);
+  }
+
+  /// A piece's last count, in a line: «2026-12-15 · موجودة», or none.
+  static String countLine(Map<String, dynamic>? record) =>
+      record == null ? 'لم يشملها جرد' : '${_day(record['date'])} · ${record['verdict_words'] ?? ''}';
+
+  /// A piece's last sighting, in a line: «2026-12-15 · الذهب المعروض», or none.
+  static String seenLine(Map<String, dynamic>? record) => record == null
+      ? 'لم تُرَ في أي جرد'
+      : '${_day(record['date'])} · ${(record['place'] as Map?)?['name'] ?? ''}'
+          '${record['verdict'] == 'elsewhere' ? ' (في غير موقعها)' : ''}';
+
+  static String _day(Object? iso) => displayDate(iso, empty: '');
 
   Widget _empty() {
     final none = ((_data?['summary'] as Map?)?['in_stock_count'] as num? ?? 0) == 0 && _state == 'in_stock';
@@ -878,7 +979,7 @@ class _PiecesScreenState extends State<PiecesScreen> {
       ('الوزن', 'weight'),
       ('الأحجار', null),
       ('المصنعية', null),
-      ('المكان', null),
+      ('المكان وآخر جرد', null),
       ('الحالة', null),
       ('الاستلام', null),
       ('البطاقة', null),
@@ -898,7 +999,8 @@ class _PiecesScreenState extends State<PiecesScreen> {
               sortColumnIndex: sortIndex < 0 ? null : sortIndex,
               sortAscending: _ascending,
               showCheckboxColumn: false,
-              columnSpacing: AppSpace.xl,
+              columnSpacing: AppSpace.lg, // 16 not 24: room for the count record without a wider table
+              dataRowMaxHeight: 72, // its place and its count record, three short lines
               horizontalMargin: AppSpace.lg,
               headingRowColor: WidgetStatePropertyAll(theme.colorScheme.surfaceContainerHigh),
               columns: [
@@ -945,7 +1047,32 @@ class _PiecesScreenState extends State<PiecesScreen> {
                                 ],
                               ),
                       ),
-                      DataCell(Text((p['location'] as Map?)?['name']?.toString() ?? '—')),
+                      // its place, and under it its count record (ADR-115 م1): the table no wider
+                      DataCell(
+                        SizedBox(
+                          width: 140, // the table no wider than it was: a long line ends in «…», the card says it whole
+                          child: Column(
+                            key: Key('piece-count-${p['id']}'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text((p['location'] as Map?)?['name']?.toString() ?? '—',
+                                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                              Text(isolateLatin(countLine(p['last_counted'] as Map<String, dynamic>?)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
+                              Text(
+                                  isolateLatin(p['last_seen'] == null
+                                      ? seenLine(null)
+                                      : 'رُئيت ${seenLine(p['last_seen'] as Map<String, dynamic>?)}'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall),
+                            ],
+                          ),
+                        ),
+                      ),
                       DataCell(_stateChip('${p['state']}')),
                       DataCell(
                         Column(

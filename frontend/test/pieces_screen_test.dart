@@ -19,6 +19,7 @@ import 'package:frontend/providers/settings_provider.dart';
 import 'package:frontend/screens/items_or_pieces_screen.dart';
 import 'package:frontend/screens/items_screen_enhanced.dart';
 import 'package:frontend/screens/pieces_screen.dart';
+import 'package:frontend/utils/bidi.dart';
 import 'package:frontend/theme/app_theme.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
@@ -26,7 +27,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> _piece(String code, String name, double weight,
         {String state = 'in_stock', double? wage, String? tag, double stones = 0, String? place = 'المعرض',
-        Map<String, dynamic>? model, Map<String, dynamic>? size, int? codingId, int? splitPartId}) =>
+        Map<String, dynamic>? model, Map<String, dynamic>? size, int? codingId, int? splitPartId,
+        Map<String, dynamic>? lastCounted, Map<String, dynamic>? lastSeen}) =>
     {
       'coding_id': codingId,
       'split_part_id': splitPartId,
@@ -49,6 +51,8 @@ Map<String, dynamic> _piece(String code, String name, double weight,
       'category_name': 'بنجرة ذهب 21',
       'model': model,
       'size': size,
+      'last_counted': lastCounted,
+      'last_seen': lastSeen,
       'received': {
         'kind': 'receipt',
         'date': '2027-01-03',
@@ -68,6 +72,8 @@ class _FakeApi extends ApiService {
   /// The pieces the filter matched, as the server counts them (none: the server said nothing).
   Map<String, dynamic>? matched;
   final asked = <Map<String, Object?>>[];
+  /// The count record's filters each reading asked (ADR-115 م1).
+  final askedCount = <(String?, String?)>[];
   final edits = <Map<String, dynamic>>[];
   final uncoded = <(int, String)>[];
 
@@ -87,12 +93,15 @@ class _FakeApi extends ApiService {
     String? sizeId,
     String state = 'in_stock',
     bool untagged = false,
+    String? count,
+    String? seenBefore,
     String sort = 'number',
     bool ascending = false,
     int page = 1,
     int perPage = 25,
     ApiCancelToken? cancel,
   }) async {
+    askedCount.add((count, seenBefore));
     asked.add({'q': q, 'category': categoryId, 'karat': karat, 'place': safeBoxId, 'state': state, 'sort': sort,
                'asc': ascending, 'page': page, 'model': modelId, 'size': sizeId, 'untagged': untagged});
     if (hold != null) await hold!.future;
@@ -102,7 +111,10 @@ class _FakeApi extends ApiService {
           _piece('KJ-000241', 'بنجرة حرير', 12.4, wage: 160, tag: 'EPC1',
               model: {'id': 5, 'name': 'بنجرة الشمس'}, size: {'id': 12, 'label': '18'}),
           _piece('KJ-000238', 'طقم شمس بعقد وحلق وتصميم طويل الاسم', 56, wage: 2184, stones: 1.2, tag: 'EPC2'),
-          _piece('KJ-000233', 'خاتم وتر', 4.1),
+          _piece('KJ-000233', 'خاتم وتر', 4.1,
+              lastCounted: {'date': '2026-12-15', 'verdict': 'missing', 'verdict_words': 'ناقصة'},
+              lastSeen: {'date': '2026-12-13', 'verdict': 'elsewhere', 'verdict_words': 'في غير موقعها',
+                         'place': {'id': 7, 'name': 'المعرض'}}),
         ];
     return {
       'pieces': list,
@@ -647,5 +659,49 @@ void main() {
     expect(says(row('KJ-000250'), '1.20 جم'), isTrue);
     expect(says(row('KJ-000251'), '54.80 جم'), isTrue);
     expect(says(row('KJ-000251'), '+1.20 جم'), isTrue, reason: 'priced apart: added to its gold');
+  });
+
+  // ADR-115 م1 (the owner, 15 Dec 2026: «مع إعطاء أولوية قصوى لدقة سجل الجرد»): each piece its last count and its
+  // last sighting, as the server said them; the list filtered by them.
+  testWidgets('each piece its last count and last sighting; a piece never counted said so', (tester) async {
+    final api = _FakeApi();
+    await _mount(tester, PiecesScreen(api: api));
+    final missing = find.byKey(const Key('piece-count-233'));
+    expect(find.descendant(of: missing, matching: find.text(isolateLatin('2026-12-15 · ناقصة'))), findsOneWidget);
+    expect(find.descendant(of: missing, matching: find.text(isolateLatin('رُئيت 2026-12-13 · المعرض (في غير موقعها)'))),
+        findsOneWidget, reason: 'seen where the books held it elsewhere: said so');
+    final never = find.byKey(const Key('piece-count-241'));
+    expect(find.descendant(of: never, matching: find.text('لم يشملها جرد')), findsOneWidget);
+    expect(find.descendant(of: never, matching: find.text('لم تُرَ في أي جرد')), findsOneWidget);
+  });
+
+  testWidgets('«الجرد» and «لم تُرَ منذ» ask the server, from the first page', (tester) async {
+    final api = _FakeApi();
+    await _mount(tester, PiecesScreen(api: api));
+    await tester.tap(find.byKey(const Key('pieces-count')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('لم تُرَ في أي جرد').last);
+    await tester.pumpAndSettle();
+    expect((api.askedCount.last, api.asked.last['page']), (('never_seen', null), 1));
+    await tester.tap(find.byKey(const Key('pieces-seen-before')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(api.askedCount.last.$2, matches(RegExp(r'^\d{4}-\d{2}-01$')), reason: 'the day, as the server reads it');
+    await tester.tap(find.byKey(const Key('pieces-seen-before-clear')));
+    await tester.pumpAndSettle();
+    expect(api.askedCount.last, ('never_seen', null));
+  });
+
+  testWidgets("a piece's card says its last count and last sighting", (tester) async {
+    final api = _FakeApi();
+    await _mount(tester, PiecesScreen(api: api), size: const Size(390, 2000));
+    await tester.tap(find.byKey(const ValueKey('piece-card-KJ-000233')));
+    await tester.pumpAndSettle();
+    final card = find.byKey(const Key('piece-card'));
+    expect(find.descendant(of: card, matching: find.text(isolateLatin('2026-12-15 · ناقصة'))), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text(isolateLatin('2026-12-13 · المعرض (في غير موقعها)'))),
+        findsOneWidget);
   });
 }
