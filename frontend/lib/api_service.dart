@@ -1270,7 +1270,8 @@ class ApiService {
   /// and its receipt, and the shop's summary. [state]: in_stock (unless
   /// asked) | sold | returned_to_supplier | split | uncoded | bought_as_scrap | out | all; [sort]: number |
   /// weight | name.
-  Future<Map<String, dynamic>> getPieces({
+  /// The pieces list's query, as the server reads it -- the list and its export ask the same (ADR-115 م3).
+  static Map<String, String> piecesQuery({
     String? q,
     int? categoryId,
     int? karat,
@@ -1281,16 +1282,17 @@ class ApiService {
     bool untagged = false,
     String? count,
     String? seenBefore,
+    PiecesMoreFilters more = const PiecesMoreFilters(),
     String sort = 'number',
     bool ascending = false,
     int page = 1,
     int perPage = 25,
-    ApiCancelToken? cancel,
-  }) async {
+  }) {
     final query = <String, String>{
       // the count record's filters (ADR-115 م1): never counted, never seen, last missing or unread; not seen since
       if (count != null) 'count': count,
       if (seenBefore != null) 'seen_before': seenBefore,
+      ...more.query,
       if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
       if (categoryId != null) 'category_id': '$categoryId',
       if (karat != null) 'karat': '$karat',
@@ -1304,8 +1306,44 @@ class ApiService {
       'page': '$page',
       'per_page': '$perPage',
     };
+    return query;
+  }
+
+  Future<Map<String, dynamic>> getPieces({
+    String? q,
+    int? categoryId,
+    int? karat,
+    int? safeBoxId,
+    String? modelId,
+    String? sizeId,
+    String state = 'in_stock',
+    bool untagged = false,
+    String? count,
+    String? seenBefore,
+    PiecesMoreFilters more = const PiecesMoreFilters(),
+    String sort = 'number',
+    bool ascending = false,
+    int page = 1,
+    int perPage = 25,
+    ApiCancelToken? cancel,
+  }) async {
+    final query = piecesQuery(
+      q: q, categoryId: categoryId, karat: karat, safeBoxId: safeBoxId, modelId: modelId, sizeId: sizeId,
+      state: state, untagged: untagged, count: count, seenBefore: seenBefore, more: more,
+      sort: sort, ascending: ascending, page: page, perPage: perPage,
+    );
     final uri = Uri.parse('$_baseUrl/pieces').replace(queryParameters: query);
     final response = await _authedGet(uri, cancel: cancel);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(utf8.decode(response.bodyBytes)) as Map);
+    }
+    throw _apiError(response);
+  }
+
+  /// The pieces the filters choose, every one, as a report's contract (ADR-115 م3: «تصدير القائمة المفلترة») --
+  /// the list's own query, no page; the app writes the workbook as it writes a report's.
+  Future<Map<String, dynamic>> exportPieces(Map<String, String> query) async {
+    final response = await _authedGet(Uri.parse('$_baseUrl/pieces/export').replace(queryParameters: query));
     if (response.statusCode == 200) {
       return Map<String, dynamic>.from(json.decode(utf8.decode(response.bodyBytes)) as Map);
     }
@@ -8929,4 +8967,78 @@ class ApiCancelToken {
     _cancelled = true;
     _client.close();
   }
+}
+
+/// The pieces list's other filters (ADR-115 م3): weight from and to, section, the weight's source, origin, supplier,
+/// the days received and the days left -- each as the server names it.
+class PiecesMoreFilters {
+  const PiecesMoreFilters({
+    this.sectionId,
+    this.weightMin,
+    this.weightMax,
+    this.weightSource,
+    this.origin,
+    this.supplierId,
+    this.receivedFrom,
+    this.receivedTo,
+    this.leftFrom,
+    this.leftTo,
+  });
+
+  final int? sectionId;
+  final String? weightMin;
+  final String? weightMax;
+  final String? weightSource;
+  final String? origin;
+  final int? supplierId;
+  final DateTime? receivedFrom;
+  final DateTime? receivedTo;
+  final DateTime? leftFrom;
+  final DateTime? leftTo;
+
+  static String _day(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Map<String, String> get query => {
+        if (sectionId != null) 'section_id': '$sectionId',
+        if ((weightMin ?? '').trim().isNotEmpty) 'weight_min': weightMin!.trim(),
+        if ((weightMax ?? '').trim().isNotEmpty) 'weight_max': weightMax!.trim(),
+        if (weightSource != null) 'weight_source': weightSource!,
+        if (origin != null) 'origin': origin!,
+        if (supplierId != null) 'supplier_id': '$supplierId',
+        if (receivedFrom != null) 'received_from': _day(receivedFrom!),
+        if (receivedTo != null) 'received_to': _day(receivedTo!),
+        if (leftFrom != null) 'left_from': _day(leftFrom!),
+        if (leftTo != null) 'left_to': _day(leftTo!),
+      };
+
+  /// How many of the filters behind «فلاتر أخرى» are set -- origin, supplier, the two periods.
+  int get behind => [origin, supplierId, receivedFrom ?? receivedTo, leftFrom ?? leftTo].where((v) => v != null).length;
+
+  PiecesMoreFilters copyWith({
+    Object? sectionId = _keep,
+    Object? weightMin = _keep,
+    Object? weightMax = _keep,
+    Object? weightSource = _keep,
+    Object? origin = _keep,
+    Object? supplierId = _keep,
+    Object? receivedFrom = _keep,
+    Object? receivedTo = _keep,
+    Object? leftFrom = _keep,
+    Object? leftTo = _keep,
+  }) =>
+      PiecesMoreFilters(
+        sectionId: identical(sectionId, _keep) ? this.sectionId : sectionId as int?,
+        weightMin: identical(weightMin, _keep) ? this.weightMin : weightMin as String?,
+        weightMax: identical(weightMax, _keep) ? this.weightMax : weightMax as String?,
+        weightSource: identical(weightSource, _keep) ? this.weightSource : weightSource as String?,
+        origin: identical(origin, _keep) ? this.origin : origin as String?,
+        supplierId: identical(supplierId, _keep) ? this.supplierId : supplierId as int?,
+        receivedFrom: identical(receivedFrom, _keep) ? this.receivedFrom : receivedFrom as DateTime?,
+        receivedTo: identical(receivedTo, _keep) ? this.receivedTo : receivedTo as DateTime?,
+        leftFrom: identical(leftFrom, _keep) ? this.leftFrom : leftFrom as DateTime?,
+        leftTo: identical(leftTo, _keep) ? this.leftTo : leftTo as DateTime?,
+      );
+
+  static const _keep = Object();
 }

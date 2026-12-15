@@ -1690,44 +1690,130 @@ def _received_view(piece: Item) -> dict | None:
 NO_MODEL = 'none'      # the filter for the pieces with no model -- or no size (ADR-093 §4)
 
 
-def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model_id=None, size_id=None,
-                state='in_stock', sort='number', descending=True, page=1, per_page=25, today,
-                untagged=False, count=None, seen_before=None) -> dict:
-    """The pieces -- searched by number, name or a tag read; filtered by
-    category, karat, place and state ('all' for every state); sorted and
-    paged -- each with its place, state and receipt; the shop's summary,
-    whatever the filter; and what the filter matched, every page of it:
-    its count, its grams and those without a tag. *untagged*: only those without an adopted tag -- the
-    labels waiting (ADR-097 ط4). *today*: the caller's clock (ADR-015).
-    Each piece with its count record -- the last finished scan that counted it, the last that saw it (ADR-115
-    م1, services/piece_counts); *count*: one of its filters (never counted, never seen, last missing, unread,
-    untagged); *seen_before*: a day -- the pieces not seen on it or since."""
+PIECE_WEIGHT_SOURCES = ('scale', 'typed', 'none')     # «مصدر الوزن»: the scale's, typed, or not said (ADR-115 م3)
+PIECE_ORIGINS = ('receipt', 'coding', 'split')        # «المصدر»: a supplier's receipt, a coding, a split's part
+PIECES_EXPORT_MOST = 20000
+
+
+def _a_day(value, words):
+    if value in (None, ''):
+        return None
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value).strip())
+    except ValueError:
+        raise PiecesFilterInvalid(f'{words} تاريخ بصيغة سنة-شهر-يوم') from None
+
+
+def _grams_of(value, words):
+    if value in (None, ''):
+        return None
+    try:
+        grams = float(value)
+    except (TypeError, ValueError):
+        raise PiecesFilterInvalid(f'{words} رقم بالجرام') from None
+    if grams < 0:
+        raise PiecesFilterInvalid(f'{words} لا يكون سالبًا')
+    return grams
+
+
+def _origins(pieces) -> dict:
+    """{piece id: (its origin, its day, its supplier id or None)} -- every piece's birth in a query a kind."""
+    from models import PieceSplit, PieceSplitPart
+    receipts = {p.receipt_item_id for p in pieces if p.receipt_item_id}
+    codings = {p.coding_id for p in pieces if p.coding_id}
+    parts = {p.split_part_id for p in pieces if getattr(p, 'split_part_id', None)}
+    by_line = {i: (d, s) for i, d, s in db.session.query(InvoiceItem.id, Invoice.date, Invoice.supplier_id)
+               .join(Invoice, Invoice.id == InvoiceItem.invoice_id).filter(InvoiceItem.id.in_(receipts))} \
+        if receipts else {}
+    by_coding = dict(db.session.query(StockCoding.id, StockCoding.created_at).filter(StockCoding.id.in_(codings))) \
+        if codings else {}
+    by_part = dict(db.session.query(PieceSplitPart.id, PieceSplit.split_at)
+                   .join(PieceSplit, PieceSplit.id == PieceSplitPart.split_id).filter(PieceSplitPart.id.in_(parts))) \
+        if parts else {}
+    origins = {}
+    for p in pieces:
+        if p.receipt_item_id in by_line:
+            when, supplier = by_line[p.receipt_item_id]
+            origins[p.id] = ('receipt', when, supplier)
+        elif p.coding_id in by_coding:
+            origins[p.id] = ('coding', by_coding[p.coding_id], None)
+        elif getattr(p, 'split_part_id', None) in by_part:
+            origins[p.id] = ('split', by_part[p.split_part_id], None)
+    return origins
+
+
+def _exit_documents(item_ids) -> dict:
+    """{piece id: its last exit's invoice -- number, kind, its customer or supplier} (ADR-115 م3: a sold piece's
+    invoice and customer); a piece out by no invoice is not a key."""
+    from accounting.balances import counted_line_filters
+    from models import Customer, Supplier
+    if not item_ids:
+        return {}
+    rows = (db.session.query(StockLineAllocation.item_id, JournalEntry.reference_type, JournalEntry.reference_id)
+            .join(JournalEntryLine, JournalEntryLine.id == StockLineAllocation.journal_entry_line_id)
+            .join(JournalEntry, JournalEntry.id == JournalEntryLine.journal_entry_id)
+            .filter(StockLineAllocation.item_id.in_(list(item_ids)), StockLineAllocation.grams < -GRAM,
+                    *counted_line_filters())
+            .order_by(JournalEntry.date, StockLineAllocation.id).all())
+    exits = {item_id: (ref_type, ref_id) for item_id, ref_type, ref_id in rows}     # each piece's last exit
+    last = {item_id: ref_id for item_id, (ref_type, ref_id) in exits.items() if ref_type == 'invoice' and ref_id}
+    invoices = {inv.id: inv for inv in Invoice.query.filter(Invoice.id.in_(set(last.values())))} if last else {}
+    customers = {c.id: c.name for c in Customer.query.filter(
+        Customer.id.in_({i.customer_id for i in invoices.values() if i.customer_id}))} if invoices else {}
+    suppliers = {s.id: s.name for s in Supplier.query.filter(
+        Supplier.id.in_({i.supplier_id for i in invoices.values() if i.supplier_id}))} if invoices else {}
+    documents = {}
+    for item_id, invoice_id in last.items():
+        invoice = invoices.get(invoice_id)
+        if invoice is None:
+            continue
+        documents[item_id] = {'invoice_id': invoice.id, 'number': invoice.invoice_number, 'kind': invoice.invoice_type,
+                              'party': customers.get(invoice.customer_id) or suppliers.get(invoice.supplier_id)}
+    return documents
+
+
+def _pieces_chosen(*, q=None, category_id=None, karat=None, safe_box_id=None, model_id=None, size_id=None,
+                   state='in_stock', sort='number', descending=True, untagged=False, count=None, seen_before=None,
+                   section_id=None, weight_min=None, weight_max=None, weight_source=None, origin=None,
+                   supplier_id=None, received_from=None, received_to=None, left_from=None, left_to=None):
+    """The pieces the filters choose, sorted, and what was read to choose them -- the one filtering of the list
+    and its export (ADR-115 م3)."""
     from services.piece_counts import COUNT_FILTERS, count_records, matches
     if state not in PIECE_STATES + ('all',):
         raise PiecesFilterInvalid(f'حالة غير معروفة: {state}')
     if sort not in PIECE_SORTS:
         raise PiecesFilterInvalid(f'ترتيب غير معروف: {sort}')
-    try:
-        page, per_page = int(page), int(per_page)
-    except (TypeError, ValueError):
-        raise PiecesFilterInvalid('الصفحة وعدد القطع فيها أرقام') from None
-    if page < 1 or not 1 <= per_page <= PIECES_PER_PAGE_MAX:
-        raise PiecesFilterInvalid(f'الصفحة من 1، والقطع فيها من 1 إلى {PIECES_PER_PAGE_MAX}')
     if count not in (None, '') + COUNT_FILTERS:
         raise PiecesFilterInvalid(f'حال جرد غير معروفة: {count}')
-    if isinstance(seen_before, str) and seen_before.strip():
-        try:
-            seen_before = date.fromisoformat(seen_before.strip())
-        except ValueError:
-            raise PiecesFilterInvalid('«لم تُرَ منذ» تاريخ بصيغة سنة-شهر-يوم') from None
-    elif not isinstance(seen_before, date):
-        seen_before = None
+    if weight_source not in (None, '') + PIECE_WEIGHT_SOURCES:
+        raise PiecesFilterInvalid(f'مصدر وزن غير معروف: {weight_source}')
+    if origin not in (None, '') + PIECE_ORIGINS:
+        raise PiecesFilterInvalid(f'مصدر غير معروف: {origin}')
+    seen_before = _a_day(seen_before, '«لم تُرَ منذ»')
+    received_from, received_to = _a_day(received_from, 'بداية الاستلام'), _a_day(received_to, 'نهاية الاستلام')
+    left_from, left_to = _a_day(left_from, 'بداية الخروج'), _a_day(left_to, 'نهاية الخروج')
+    weight_min, weight_max = _grams_of(weight_min, 'أقل وزن'), _grams_of(weight_max, 'أكثر وزن')
+    if weight_min is not None and weight_max is not None and weight_min > weight_max:
+        raise PiecesFilterInvalid('أقل وزن أكبر من أكثر وزن')
 
     query = Item.query.filter(born_a_piece())
     if category_id is not None:
         query = query.filter(Item.category_id == int(category_id))
+    if section_id is not None:
+        query = query.filter(Item.category_id.in_(
+            db.session.query(Category.id).filter(Category.section_id == int(section_id))))
     if karat is not None:
         query = query.filter(Item.karat == str(int(karat)))
+    if weight_min is not None:
+        query = query.filter(Item.weight >= weight_min - 0.0005)
+    if weight_max is not None:
+        query = query.filter(Item.weight <= weight_max + 0.0005)
+    if weight_source == 'none':
+        query = query.filter(or_(Item.weight_source.is_(None), Item.weight_source == ''))
+    elif weight_source:
+        query = query.filter(Item.weight_source == weight_source)
     for column, value in ((Item.model_id, model_id), (Item.size_id, size_id)):
         if value in (None, ''):
             continue
@@ -1771,35 +1857,68 @@ def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model
         accounts = [a for a, grams in held.get(piece.id, {}).items() if grams > GRAM]
         return account_of_safe.get(accounts[0]) if len(accounts) == 1 else None
 
+    def left_of(piece):
+        if piece.id in in_stock:
+            return None
+        if getattr(piece, 'uncoded_at', None) is not None:
+            return (piece.uncoded_at, 'uncoded')
+        return exits.get(piece.id)
+
     chosen = [p for p in every if state == 'all' or state_of(p) == state]
     if untagged:
         adopted = {i for (i,) in db.session.query(PieceTag.item_id).filter(PieceTag.stopped_at.is_(None))}
         chosen = [p for p in chosen if p.id not in adopted]
     if safe_box_id is not None:
         chosen = [p for p in chosen if (place_of(p) is not None and place_of(p).id == int(safe_box_id))]
+    origins = _origins(chosen)
+    if origin:
+        chosen = [p for p in chosen if (origins.get(p.id) or (None,))[0] == origin]
+    if supplier_id is not None:
+        chosen = [p for p in chosen if (origins.get(p.id) or (None, None, None))[2] == int(supplier_id)]
+    if received_from is not None or received_to is not None:
+        def received_in(p):
+            when = (origins.get(p.id) or (None, None))[1]
+            day = when.date() if when is not None else None
+            return day is not None and (received_from is None or day >= received_from) \
+                and (received_to is None or day <= received_to)
+        chosen = [p for p in chosen if received_in(p)]
+    if left_from is not None or left_to is not None:
+        def left_in(p):
+            left = left_of(p)
+            day = left[0].date() if left and left[0] else None
+            return day is not None and (left_from is None or day >= left_from) and (left_to is None or day <= left_to)
+        chosen = [p for p in chosen if left_in(p)]
     records = count_records()
     if count or seen_before is not None:
         chosen = [p for p in chosen if matches(records.get(p.id), count or None, seen_before)]
     key = {'number': lambda p: p.item_code or '', 'weight': lambda p: float(p.weight or 0.0),
            'name': lambda p: (p.name or '', p.item_code or '')}[sort]
     chosen.sort(key=key, reverse=bool(descending))
+    return chosen, {'in_stock': in_stock, 'exits': exits, 'every_piece': every_piece, 'records': records,
+                    'state_of': state_of, 'place_of': place_of, 'left_of': left_of}
+
+
+def pieces_list(*, page=1, per_page=25, today, **filters) -> dict:
+    """The pieces -- searched by number, name or a tag read; filtered by
+    category, section, karat, place, state ('all' for every state), weight range and source, origin, supplier,
+    received and left periods (ADR-115 م3); sorted and paged -- each with its place, state and receipt, its exit's
+    invoice and customer; the shop's summary, whatever the filter; and what the filter matched, every page of it:
+    its count, its grams and those without a tag. *untagged*: only those without an adopted tag -- the
+    labels waiting (ADR-097 ط4). *today*: the caller's clock (ADR-015).
+    Each piece with its count record -- the last finished scan that counted it, the last that saw it (ADR-115
+    م1, services/piece_counts); *count*: one of its filters (never counted, never seen, last missing, unread,
+    untagged); *seen_before*: a day -- the pieces not seen on it or since."""
+    try:
+        page, per_page = int(page), int(per_page)
+    except (TypeError, ValueError):
+        raise PiecesFilterInvalid('الصفحة وعدد القطع فيها أرقام') from None
+    if page < 1 or not 1 <= per_page <= PIECES_PER_PAGE_MAX:
+        raise PiecesFilterInvalid(f'الصفحة من 1، والقطع فيها من 1 إلى {PIECES_PER_PAGE_MAX}')
+    chosen, ctx = _pieces_chosen(**filters)
     shown = chosen[(page - 1) * per_page: page * per_page]
+    rows = _rows(shown, ctx)
 
-    rows = []
-    for piece in shown:
-        view = piece_view(piece)
-        where = place_of(piece)
-        left = exits.get(piece.id) if piece.id not in in_stock else None
-        if piece.id not in in_stock and getattr(piece, 'uncoded_at', None) is not None:
-            left = (piece.uncoded_at, 'uncoded')
-        view.update({'state': state_of(piece), 'in_stock': piece.id in in_stock,
-                     'location': {'id': where.id, 'name': where.name} if where is not None else None,
-                     'left_at': left[0].date().isoformat() if left and left[0] else None,
-                     'received': _received_view(piece),
-                     'last_counted': (records.get(piece.id) or {}).get('counted'),
-                     'last_seen': (records.get(piece.id) or {}).get('seen')})
-        rows.append(view)
-
+    in_stock, exits, every_piece = ctx['in_stock'], ctx['exits'], ctx['every_piece']
     tagged_now = {i for (i,) in db.session.query(PieceTag.item_id).filter(PieceTag.stopped_at.is_(None))}
     month = today.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     weights = {p.id: float(p.weight or 0.0) for p in every_piece}
@@ -1817,3 +1936,67 @@ def pieces_list(*, q=None, category_id=None, karat=None, safe_box_id=None, model
     }
     return {'pieces': rows, 'total': len(chosen), 'page': page, 'per_page': per_page, 'summary': summary,
             'matched': matched}
+
+
+def _rows(pieces, ctx) -> list:
+    """Each piece as the list shows it: its view, place, state, receipt, exit's invoice, count record."""
+    in_stock, records = ctx['in_stock'], ctx['records']
+    documents = _exit_documents([p.id for p in pieces if p.id not in in_stock])
+    rows = []
+    for piece, view in zip(pieces, piece_views(pieces)):
+        where = ctx['place_of'](piece)
+        left = ctx['left_of'](piece)
+        view.update({'state': ctx['state_of'](piece), 'in_stock': piece.id in in_stock,
+                     'location': {'id': where.id, 'name': where.name} if where is not None else None,
+                     'left_at': left[0].date().isoformat() if left and left[0] else None,
+                     'left_document': documents.get(piece.id),
+                     'received': _received_view(piece),
+                     'last_counted': (records.get(piece.id) or {}).get('counted'),
+                     'last_seen': (records.get(piece.id) or {}).get('seen')})
+        rows.append(view)
+    return rows
+
+
+_WEIGHT_SOURCE_WORDS = {'scale': 'الميزان', 'typed': 'مكتوب'}
+_STATE_WORDS = {'in_stock': 'في المخزون', 'sold': 'بيعت', 'returned_to_supplier': 'رُدّت إلى المورد',
+                'split': 'فُكِّكت', 'uncoded': 'أُلغي ترميزها', 'bought_as_scrap': 'اشتُريت كسرًا',
+                'out': 'خرجت من المخزون'}
+
+
+def pieces_export(*, today, **filters) -> dict:
+    """The pieces the filters choose, every one, as a report's contract (ADR-083 ت1; the app writes the workbook
+    from it as it writes a report's) -- ADR-115 م3: «تصدير القائمة المفلترة». At most [PIECES_EXPORT_MOST]."""
+    chosen, ctx = _pieces_chosen(**filters)
+    if len(chosen) > PIECES_EXPORT_MOST:
+        raise PiecesFilterInvalid(f'التصدير {PIECES_EXPORT_MOST} قطعة على الأكثر: ضيّق التصفية')
+    columns = [('item_code', 'رقم القطعة', 'text'), ('name', 'الاسم', 'text'), ('category', 'التصنيف', 'text'),
+               ('karat', 'العيار', 'text'), ('weight', 'الوزن', 'grams'), ('stones', 'الأحجار', 'grams'),
+               ('weight_source', 'مصدر الوزن', 'text'), ('wage', 'المصنعية', 'money'), ('place', 'المكان', 'text'),
+               ('state', 'الحالة', 'text'), ('left_at', 'تاريخ الخروج', 'text'), ('left_document', 'مستند الخروج', 'text'),
+               ('party', 'العميل أو المورد', 'text'), ('received_at', 'الاستلام', 'text'),
+               ('received_from', 'مصدر الاستلام', 'text'), ('last_counted', 'آخر جرد', 'text'),
+               ('last_counted_verdict', 'نتيجته', 'text'), ('last_seen', 'آخر رؤية', 'text'),
+               ('last_seen_place', 'مكان الرؤية', 'text')]
+    rows = []
+    for r in _rows(chosen, ctx):
+        received, document = r.get('received') or {}, r.get('left_document') or {}
+        counted, seen = r.get('last_counted') or {}, r.get('last_seen') or {}
+        source = (received.get('supplier_name') if received.get('kind') == 'receipt'
+                  else ('ترميز' if received.get('kind') == 'coding' else ('تفكيك' if received.get('kind') == 'split'
+                                                                       else None)))
+        rows.append({'item_code': r['item_code'], 'name': r.get('name'), 'category': r.get('category_name'),
+                     'karat': r.get('karat'), 'weight': round(float(r.get('weight') or 0.0), 3),
+                     'stones': round(float(r.get('stones_weight') or 0.0), 3),
+                     'weight_source': _WEIGHT_SOURCE_WORDS.get(r.get('weight_source') or '', 'غير مذكور'),
+                     'wage': r.get('wage'), 'place': (r.get('location') or {}).get('name'),
+                     'state': _STATE_WORDS.get(r['state'], r['state']), 'left_at': r.get('left_at'),
+                     'left_document': document.get('number'), 'party': document.get('party'),
+                     'received_at': received.get('date'), 'received_from': source,
+                     'last_counted': counted.get('date'), 'last_counted_verdict': counted.get('verdict_words'),
+                     'last_seen': seen.get('date'), 'last_seen_place': (seen.get('place') or {}).get('name')})
+    return {'id': 'pieces', 'title': 'القطع', 'basis': 'documents',
+            'columns': [{'key': k, 'label': label, 'kind': kind} for k, label, kind in columns],
+            'rows': rows,
+            'totals': {'weight': round(sum(r['weight'] for r in rows), 3),
+                       'stones': round(sum(r['stones'] for r in rows), 3)},
+            'checks': [], 'read_at': today.isoformat()}

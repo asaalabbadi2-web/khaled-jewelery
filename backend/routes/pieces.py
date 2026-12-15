@@ -250,26 +250,44 @@ def station_wage_check():
     return jsonify(wage_check(source, model))
 
 
+def _pieces_filters(args) -> dict:
+    """The list's filters as the request says them -- the list and its export read the same (ADR-115 م3)."""
+    def number(name):
+        value = (args.get(name) or '').strip()
+        return int(value) if value else None
+    return {'q': args.get('q'), 'category_id': number('category_id'), 'section_id': number('section_id'),
+            'karat': number('karat'), 'safe_box_id': number('safe_box_id'), 'model_id': args.get('model_id'),
+            'size_id': args.get('size_id'), 'state': args.get('state') or 'in_stock',
+            'sort': args.get('sort') or 'number', 'descending': (args.get('dir') or 'desc') != 'asc',
+            'untagged': args.get('untagged') in ('1', 'true'), 'count': args.get('count') or None,
+            'seen_before': args.get('seen_before') or None, 'weight_min': args.get('weight_min') or None,
+            'weight_max': args.get('weight_max') or None, 'weight_source': args.get('weight_source') or None,
+            'origin': args.get('origin') or None, 'supplier_id': number('supplier_id'),
+            'received_from': args.get('received_from') or None, 'received_to': args.get('received_to') or None,
+            'left_from': args.get('left_from') or None, 'left_to': args.get('left_to') or None}
+
+
 @pieces_bp.route('/pieces', methods=['GET'])
 @require_permission('items.view')
 def pieces_index():
     from services.pieces import PiecesFilterInvalid, pieces_list
-    args = request.args
-
-    def number(name):
-        value = (args.get(name) or '').strip()
-        return int(value) if value else None
     try:
-        listed = pieces_list(q=args.get('q'), category_id=number('category_id'), karat=number('karat'),
-                             safe_box_id=number('safe_box_id'), model_id=args.get('model_id'),
-                             size_id=args.get('size_id'), state=args.get('state') or 'in_stock',
-                             sort=args.get('sort') or 'number', descending=(args.get('dir') or 'desc') != 'asc',
-                             page=args.get('page') or 1, per_page=args.get('per_page') or 25,
-                             today=datetime.now(), untagged=args.get('untagged') in ('1', 'true'),
-                             count=args.get('count') or None, seen_before=args.get('seen_before') or None)
+        listed = pieces_list(page=request.args.get('page') or 1, per_page=request.args.get('per_page') or 25,
+                             today=datetime.now(), **_pieces_filters(request.args))
     except (PiecesFilterInvalid, ValueError) as refused:
         return jsonify({'error': 'pieces_filter_invalid', 'message': str(refused)}), 400
     return jsonify(listed), 200
+
+
+@pieces_bp.route('/pieces/export', methods=['GET'])
+@require_permission('items.view')
+def pieces_export_get():
+    """The filtered pieces, every one, as a report's contract -- the app writes the workbook (ADR-115 م3)."""
+    from services.pieces import PiecesFilterInvalid, pieces_export
+    try:
+        return jsonify(pieces_export(today=datetime.now(), **_pieces_filters(request.args))), 200
+    except (PiecesFilterInvalid, ValueError) as refused:
+        return jsonify({'error': 'pieces_filter_invalid', 'message': str(refused)}), 400
 
 
 @pieces_bp.route('/pieces/count-overview', methods=['GET'])

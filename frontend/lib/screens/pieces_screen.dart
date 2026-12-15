@@ -19,6 +19,9 @@ import '../widgets/piece_edit_dialog.dart';
 import '../widgets/piece_history_view.dart';
 import '../widgets/piece_label_actions.dart';
 import '../widgets/piece_split_dialog.dart';
+import '../widgets/pieces_more_filters_dialog.dart';
+import '../models/report_contract.dart';
+import '../utils/report_export.dart';
 import 'items_screen_enhanced.dart' show showCategoriesManagement;
 import 'piece_models_screen.dart';
 import 'piece_splits_screen.dart';
@@ -48,6 +51,9 @@ const pieceCountFilters = <String, String>{
   'untagged': 'آخر جرد: بلا رقاقة',
 };
 
+/// The weight's sources as the server names them (services/pieces.PIECE_WEIGHT_SOURCES).
+const pieceWeightSourceLabels = <String, String>{'scale': 'الميزان', 'typed': 'مكتوب باليد', 'none': 'غير مذكور'};
+
 /// The karats the books hold (18, 21, 22, 24): a piece of another is not one.
 const _karats = [18, 21, 22, 24];
 
@@ -61,9 +67,17 @@ const double piecesTableFrom = 900;
 /// description are edited.
 class PiecesScreen extends StatefulWidget {
   const PiecesScreen(
-      {super.key, required this.api, this.initialCategoryId, this.initialSafeBoxId, this.initialCount});
+      {super.key,
+      required this.api,
+      this.initialCategoryId,
+      this.initialSafeBoxId,
+      this.initialCount,
+      this.saveFile});
 
   final ApiService api;
+
+  /// Where an exported workbook goes -- the platform's own unless given (a test's).
+  final Future<void> Function(String name, List<int> bytes)? saveFile;
 
   /// Opened from «متابعة الجرد» (ADR-115 م1ب): a place and category, and the count record asked -- the one list,
   /// filtered, not a second.
@@ -93,6 +107,13 @@ class _PiecesScreenState extends State<PiecesScreen> {
   // the count record (ADR-115 م1; the owner, 15 Dec 2026: «أولوية قصوى لدقة سجل الجرد»)
   String? _countFilter;
   DateTime? _seenBefore;
+  // the other filters (ADR-115 م3): weight from and to, section, the weight's source, and «فلاتر أخرى»
+  PiecesMoreFilters _more = const PiecesMoreFilters();
+  final _weightMin = TextEditingController();
+  final _weightMax = TextEditingController();
+  List<Map<String, dynamic>> _sections = const [];
+  List<Map<String, dynamic>> _suppliers = const [];
+  bool _exporting = false;
   final Set<int> _selected = {};
   final Set<int> _busy = {};
   String? _batch;
@@ -140,6 +161,8 @@ class _PiecesScreenState extends State<PiecesScreen> {
     _request?.cancel();
     _search.dispose();
     _searchFocus.dispose();
+    _weightMin.dispose();
+    _weightMax.dispose();
     super.dispose();
   }
 
@@ -158,6 +181,20 @@ class _PiecesScreenState extends State<PiecesScreen> {
       });
     } catch (_) {
       // The filters stay at «الكل»; the list itself says if it cannot load.
+    }
+    try {
+      final sections = await widget.api.itemSections();
+      final suppliers = await widget.api.getSuppliers();
+      if (!mounted) return;
+      setState(() {
+        _sections = ((sections['sections'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>()
+            .where((s) => s['is_active'] != false)
+            .toList();
+        _suppliers = suppliers.whereType<Map>().map((s) => Map<String, dynamic>.from(s)).toList();
+      });
+    } catch (_) {
+      // without them, the section and supplier filters offer none
     }
     try {
       final models = await widget.api.getPieceModels(includeInactive: true);
@@ -198,7 +235,8 @@ class _PiecesScreenState extends State<PiecesScreen> {
       _size != null ||
       _untagged ||
       _countFilter != null ||
-      _seenBefore != null;
+      _seenBefore != null ||
+      _more.query.isNotEmpty;
 
   Future<void> _load() async {
     _request?.cancel();
@@ -218,6 +256,7 @@ class _PiecesScreenState extends State<PiecesScreen> {
         untagged: _untagged,
         count: _countFilter,
         seenBefore: _seenBefore == null ? null : _isoDay(_seenBefore!),
+        more: _more,
         sort: _sort,
         ascending: _ascending,
         page: _page,
@@ -271,6 +310,44 @@ class _PiecesScreenState extends State<PiecesScreen> {
   void _onSearch(String _) {
     _searchPause?.cancel();
     _searchPause = Timer(const Duration(milliseconds: 350), () => _filter(() {}));
+  }
+
+  /// The weight from and to, asked once the typing pauses, as the search is.
+  void _onWeight(String _) {
+    _searchPause?.cancel();
+    _searchPause = Timer(const Duration(milliseconds: 350),
+        () => _filter(() => _more = _more.copyWith(weightMin: _weightMin.text, weightMax: _weightMax.text)));
+  }
+
+  Future<void> _moreFilters() async {
+    final chosen = await showDialog<PiecesMoreFilters>(
+      context: context,
+      builder: (_) => PiecesMoreFiltersDialog(filters: _more, suppliers: _suppliers),
+    );
+    if (chosen != null) _filter(() => _more = chosen);
+  }
+
+  /// «تصدير Excel» (ADR-115 م3): every piece the filters choose -- the list's own query, no page -- written as a
+  /// report's workbook is.
+  Future<void> _export() async {
+    setState(() => _exporting = true);
+    try {
+      final query = ApiService.piecesQuery(
+        q: _search.text, categoryId: _categoryId, karat: _karat, safeBoxId: _safeBoxId, modelId: _model,
+        sizeId: _size, state: _state, untagged: _untagged, count: _countFilter,
+        seenBefore: _seenBefore == null ? null : _isoDay(_seenBefore!), more: _more, sort: _sort,
+        ascending: _ascending,
+      );
+      final report = ReportData.fromJson(await widget.api.exportPieces(query));
+      final bytes = reportXlsx(report);
+      final name = 'pieces_${_isoDay(report.readAt ?? DateTime.now()).replaceAll('-', '')}.xlsx';
+      await (widget.saveFile ?? (n, b) => saveReportFile(n, b, xlsxMime))(name, bytes);
+      if (mounted) AppFeedback.success(context, 'صُدِّرت ${_count.format(report.rows.length)} قطعة');
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e, title: 'لم يُصدَّر');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   void _sortBy(String key) {
@@ -573,7 +650,9 @@ class _PiecesScreenState extends State<PiecesScreen> {
               '${pieceStateLabels[p['state']] ?? ''} ${_date(p['left_at'])}',
         ),
         ('الرقاقة', p['tag'] != null ? 'مربوطة' : 'بلا رقاقة'),
+        ('مصدر الوزن', pieceWeightSourceLabels[p['weight_source'] ?? 'none'] ?? '${p['weight_source']}'),
         ('الاستلام', '${_date((p['received'] as Map?)?['date'])} · ${_receivedFrom(p)}'),
+        if (p['left_document'] != null) ('مستند الخروج', isolateLatin(leftDocumentLine(p['left_document'] as Map))),
         // the count record (ADR-115 م1): the last count that counted it, the last that saw it
         ('آخر جرد', isolateLatin(countLine(p['last_counted'] as Map<String, dynamic>?))),
         ('آخر رؤية', isolateLatin(seenLine(p['last_seen'] as Map<String, dynamic>?))),
@@ -937,6 +1016,81 @@ class _PiecesScreenState extends State<PiecesScreen> {
             ]),
           ),
         ),
+        // the other filters (ADR-115 م3)
+        sized(
+          190,
+          DropdownButtonFormField<int?>(
+            key: const Key('pieces-section'),
+            isExpanded: true,
+            initialValue: _sections.any((x) => x['id'] == _more.sectionId) ? _more.sectionId : null,
+            decoration: box('القسم'),
+            items: [
+              const DropdownMenuItem<int?>(value: null, child: Text('الكل')),
+              for (final x in _sections)
+                DropdownMenuItem<int?>(
+                    value: x['id'] as int?, child: Text('${x['name']}', overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (v) => _filter(() => _more = _more.copyWith(sectionId: v)),
+          ),
+        ),
+        sized(
+          90,
+          TextField(
+            key: const Key('pieces-weight-min'),
+            controller: _weightMin,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textDirection: TextDirection.ltr,
+            onChanged: _onWeight,
+            decoration: box('الوزن من'),
+          ),
+        ),
+        sized(
+          90,
+          TextField(
+            key: const Key('pieces-weight-max'),
+            controller: _weightMax,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textDirection: TextDirection.ltr,
+            onChanged: _onWeight,
+            decoration: box('إلى'),
+          ),
+        ),
+        sized(
+          190,
+          DropdownButtonFormField<String?>(
+            key: const Key('pieces-weight-source'),
+            isExpanded: true,
+            initialValue: _more.weightSource,
+            decoration: box('مصدر الوزن'),
+            items: [
+              const DropdownMenuItem<String?>(value: null, child: Text('الكل')),
+              for (final e in pieceWeightSourceLabels.entries)
+                DropdownMenuItem<String?>(value: e.key, child: Text(e.value)),
+            ],
+            onChanged: (v) => _filter(() => _more = _more.copyWith(weightSource: v)),
+          ),
+        ),
+        sized(
+          190,
+          OutlinedButton.icon(
+            key: const Key('pieces-more'),
+            onPressed: _moreFilters,
+            icon: const Icon(Icons.tune),
+            label: Text(_more.behind == 0 ? 'فلاتر أخرى' : 'فلاتر أخرى (${_more.behind})'),
+          ),
+        ),
+        // what the filters show, every page of it -- beside them, not in the bar: a phone's bar keeps its title
+        sized(
+          190,
+          OutlinedButton.icon(
+            key: const Key('pieces-export'),
+            onPressed: _exporting ? null : _export,
+            icon: _exporting
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.file_download_outlined),
+            label: const Text('تصدير Excel'),
+          ),
+        ),
       ],
     );
   }
@@ -956,6 +1110,10 @@ class _PiecesScreenState extends State<PiecesScreen> {
     if (picked == null) return;
     _filter(() => _seenBefore = picked);
   }
+
+  /// A piece's exit by an invoice, in a line: «SELL-2026-2194 — عميل نقدي».
+  static String leftDocumentLine(Map document) =>
+      [document['number'], document['party']].where((v) => v != null && '$v'.isNotEmpty).join(' — ');
 
   /// A piece's last count, in a line: «2026-12-15 · موجودة», or none.
   static String countLine(Map<String, dynamic>? record) =>
@@ -1067,8 +1225,13 @@ class _PiecesScreenState extends State<PiecesScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text((p['location'] as Map?)?['name']?.toString() ?? '—',
-                                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                              // out by an invoice: its number and customer where its place was
+                              Text(
+                                  p['left_document'] != null
+                                      ? isolateLatin(leftDocumentLine(p['left_document'] as Map))
+                                      : (p['location'] as Map?)?['name']?.toString() ?? '—',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis),
                               Text(isolateLatin(countLine(p['last_counted'] as Map<String, dynamic>?)),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

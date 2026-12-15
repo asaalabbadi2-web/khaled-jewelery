@@ -28,7 +28,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 Map<String, dynamic> _piece(String code, String name, double weight,
         {String state = 'in_stock', double? wage, String? tag, double stones = 0, String? place = 'المعرض',
         Map<String, dynamic>? model, Map<String, dynamic>? size, int? codingId, int? splitPartId,
-        Map<String, dynamic>? lastCounted, Map<String, dynamic>? lastSeen}) =>
+        Map<String, dynamic>? lastCounted, Map<String, dynamic>? lastSeen, String? weightSource,
+        Map<String, dynamic>? leftDocument}) =>
     {
       'coding_id': codingId,
       'split_part_id': splitPartId,
@@ -53,6 +54,8 @@ Map<String, dynamic> _piece(String code, String name, double weight,
       'size': size,
       'last_counted': lastCounted,
       'last_seen': lastSeen,
+      'weight_source': weightSource,
+      'left_document': leftDocument,
       'received': {
         'kind': 'receipt',
         'date': '2027-01-03',
@@ -74,6 +77,32 @@ class _FakeApi extends ApiService {
   final asked = <Map<String, Object?>>[];
   /// The count record's filters each reading asked (ADR-115 م1).
   final askedCount = <(String?, String?)>[];
+  /// The other filters each reading asked (ADR-115 م3), as the server reads them.
+  final askedMore = <Map<String, String>>[];
+  final exported = <Map<String, String>>[];
+
+  @override
+  Future<Map<String, dynamic>> itemSections() async => {
+        'sections': [
+          {'id': 4, 'name': 'أساور', 'is_active': true},
+        ],
+      };
+
+  @override
+  Future<List<dynamic>> getSuppliers() async => [
+        {'id': 9, 'name': 'المورد أ'},
+      ];
+
+  @override
+  Future<Map<String, dynamic>> exportPieces(Map<String, String> query) async {
+    exported.add(query);
+    return {
+      'id': 'pieces', 'title': 'القطع', 'basis': 'documents', 'read_at': '2026-12-15T18:00:00',
+      'columns': [{'key': 'item_code', 'label': 'رقم القطعة', 'kind': 'text'}, {'key': 'weight', 'label': 'الوزن', 'kind': 'grams'}],
+      'rows': [{'item_code': 'KJ-000241', 'weight': 12.4}, {'item_code': 'KJ-000233', 'weight': 4.1}],
+      'totals': {'weight': 16.5}, 'checks': [],
+    };
+  }
   final edits = <Map<String, dynamic>>[];
   final uncoded = <(int, String)>[];
 
@@ -95,6 +124,7 @@ class _FakeApi extends ApiService {
     bool untagged = false,
     String? count,
     String? seenBefore,
+    PiecesMoreFilters more = const PiecesMoreFilters(),
     String sort = 'number',
     bool ascending = false,
     int page = 1,
@@ -102,6 +132,7 @@ class _FakeApi extends ApiService {
     ApiCancelToken? cancel,
   }) async {
     askedCount.add((count, seenBefore));
+    askedMore.add(more.query);
     asked.add({'q': q, 'category': categoryId, 'karat': karat, 'place': safeBoxId, 'state': state, 'sort': sort,
                'asc': ascending, 'page': page, 'model': modelId, 'size': sizeId, 'untagged': untagged});
     if (hold != null) await hold!.future;
@@ -111,7 +142,7 @@ class _FakeApi extends ApiService {
           _piece('KJ-000241', 'بنجرة حرير', 12.4, wage: 160, tag: 'EPC1',
               model: {'id': 5, 'name': 'بنجرة الشمس'}, size: {'id': 12, 'label': '18'}),
           _piece('KJ-000238', 'طقم شمس بعقد وحلق وتصميم طويل الاسم', 56, wage: 2184, stones: 1.2, tag: 'EPC2'),
-          _piece('KJ-000233', 'خاتم وتر', 4.1,
+          _piece('KJ-000233', 'خاتم وتر', 4.1, weightSource: 'typed',
               lastCounted: {'date': '2026-12-15', 'verdict': 'missing', 'verdict_words': 'ناقصة'},
               lastSeen: {'date': '2026-12-13', 'verdict': 'elsewhere', 'verdict_words': 'في غير موقعها',
                          'place': {'id': 7, 'name': 'المعرض'}}),
@@ -757,5 +788,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.historyAsked, [241]);
     expect(find.byKey(const Key('piece-history')), findsOneWidget);
+  });
+
+  // ADR-115 م3: the other filters, a sold piece's invoice and customer, and the export
+  testWidgets('weight from and to, the section and the weight\'s source ask the server, from the first page',
+      (tester) async {
+    final api = _FakeApi();
+    await _mount(tester, PiecesScreen(api: api));
+    await tester.enterText(find.byKey(const Key('pieces-weight-min')), '3');
+    await tester.enterText(find.byKey(const Key('pieces-weight-max')), '5.5');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(api.askedMore.last, {'weight_min': '3', 'weight_max': '5.5'});
+    await tester.tap(find.byKey(const Key('pieces-section')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('أساور').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pieces-weight-source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مكتوب باليد').last);
+    await tester.pumpAndSettle();
+    expect(api.askedMore.last, {'section_id': '4', 'weight_min': '3', 'weight_max': '5.5', 'weight_source': 'typed'});
+    expect(api.asked.last['page'], 1);
+  });
+
+  testWidgets('«فلاتر أخرى»: origin, supplier and the days received, said on its button', (tester) async {
+    final api = _FakeApi();
+    await _mount(tester, PiecesScreen(api: api));
+    await tester.tap(find.byKey(const Key('pieces-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('more-origin')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('استلام من مورد').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('more-supplier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المورد أ').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('more-apply')));
+    await tester.pumpAndSettle();
+    expect(api.askedMore.last, {'origin': 'receipt', 'supplier_id': '9'});
+    expect(find.text('فلاتر أخرى (2)'), findsOneWidget);
+  });
+
+  testWidgets("a sold piece says its invoice and customer; every piece its weight's source", (tester) async {
+    final api = _FakeApi(pieces: [
+      _piece('KJ-000301', 'خاتم', 3.0, state: 'sold', place: null, weightSource: 'scale',
+          leftDocument: {'invoice_id': 70, 'number': 'SELL-2026-2194', 'kind': 'بيع', 'party': 'عميل نقدي'}),
+    ]);
+    await _mount(tester, PiecesScreen(api: api));
+    final cell = find.byKey(const Key('piece-count-301'));
+    expect(find.descendant(of: cell, matching: find.text(isolateLatin('SELL-2026-2194 — عميل نقدي'))), findsOneWidget,
+        reason: 'where its place was');
+    await _mount(tester, PiecesScreen(api: api), size: const Size(390, 2000));
+    await tester.tap(find.byKey(const ValueKey('piece-card-KJ-000301')));
+    await tester.pumpAndSettle();
+    final card = find.byKey(const Key('piece-card'));
+    expect(find.descendant(of: card, matching: find.text('الميزان')), findsOneWidget, reason: "its weight's source");
+    expect(find.descendant(of: card, matching: find.text(isolateLatin('SELL-2026-2194 — عميل نقدي'))), findsOneWidget);
+  });
+
+  testWidgets("«تصدير Excel»: the list's own query, every piece, written as a workbook", (tester) async {
+    final api = _FakeApi();
+    final saved = <(String, List<int>)>[];
+    await _mount(tester, PiecesScreen(api: api, saveFile: (name, bytes) async => saved.add((name, bytes))));
+    await tester.tap(find.byKey(const Key('pieces-count')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('لم تُرَ في أي جرد').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pieces-export')));
+    await tester.pumpAndSettle();
+    expect(api.exported.single['count'], 'never_seen', reason: 'the filters the list shows, no other');
+    expect(api.exported.single['state'], 'in_stock');
+    expect(saved.single.$1, 'pieces_20261215.xlsx');
+    expect(saved.single.$2.take(2).toList(), [0x50, 0x4B], reason: 'a workbook: a zip file');
   });
 }

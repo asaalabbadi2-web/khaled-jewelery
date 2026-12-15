@@ -58,6 +58,7 @@ class _Api extends ApiService {
     bool untagged = false,
     String? count,
     String? seenBefore,
+    PiecesMoreFilters more = const PiecesMoreFilters(),
     String sort = 'number',
     bool ascending = false,
     int page = 1,
