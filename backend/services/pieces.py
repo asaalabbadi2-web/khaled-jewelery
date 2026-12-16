@@ -1000,7 +1000,33 @@ def pending_lines() -> list[dict]:
     views = [line_view(line) for line in rows]
     views += [coding_view(c) for c in StockCoding.query.filter(StockCoding.ended_at.is_(None))
               .order_by(StockCoding.id).all()]
-    return [v for v in views if v['rest'] > GRAM]
+    views = [v for v in views if v['rest'] > GRAM]
+    # each its labels failed or awaiting a word -- what «معالجة الفشل» lists, by its line or batch (the owner,
+    # 16 Dec 2026: «الأسطر متشابهة ويصعب مسحها بصرياً بسرعة» -- «ابدأ مع شارة البطاقات الفاشلة»)
+    failed_by_line, failed_by_batch = _failed_labels()
+    for v in views:
+        v['failed_labels'] = (failed_by_batch.get(v['coding_id'], 0) if v.get('coding_id')
+                              else failed_by_line.get(v['line_id'], 0))
+    # a supplier's lines first, then the batches of the stock; in each, by karat, then by category's name
+    views.sort(key=lambda v: (v.get('kind') == 'stock', int(v.get('karat') or 0), v.get('category_name') or '',
+                              v.get('date') or ''))
+    return views
+
+
+def _failed_labels() -> tuple[dict, dict]:
+    """({receipt line id: its pieces' labels failed}, {coding batch id: the same}) -- the jobs «معالجة الفشل»
+    lists: failed, or awaiting a word (routes/pieces.print_jobs_open)."""
+    rows = (db.session.query(Item.receipt_item_id, Item.coding_id, func.count(PrintJob.id))
+            .join(PrintJob, PrintJob.item_id == Item.id)
+            .filter(PrintJob.status.in_(('failed', 'needs_attention')))
+            .group_by(Item.receipt_item_id, Item.coding_id).all())
+    by_line, by_batch = {}, {}
+    for line_id, coding_id, n in rows:
+        if coding_id:
+            by_batch[coding_id] = by_batch.get(coding_id, 0) + int(n)
+        elif line_id:
+            by_line[line_id] = by_line.get(line_id, 0) + int(n)
+    return by_line, by_batch
 
 
 # ── «ترميز من المخزون الموجود» (R3.5) ───────────────────────────────────────

@@ -23,6 +23,7 @@ import '../utils/local_draft_store.dart';
 import '../utils/currency_utils.dart' show formatAmount, formatGrams;
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
+import '../widgets/station_line_card.dart';
 import '../widgets/coding_plan_dialog.dart';
 import '../widgets/inline_number_cell.dart' show readTypedNumber;
 import '../widgets/label_preview.dart';
@@ -1486,17 +1487,12 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
             ),
           ),
           const SizedBox(height: 8),
+          // each line read at a glance: karat, name, figures, whence, state (the owner, 16 Dec 2026)
           for (final l in pending)
-            Card(
-              child: ListTile(
-                key: Key(_isBatch(l) ? 'station-coding-${l['coding_id']}' : 'station-line-${l['line_id']}'),
-                leading: Icon(_isBatch(l) ? Icons.inventory_outlined : Icons.qr_code_2),
-                title: Text('${l['category_name'] ?? '-'} — ${_whence(l)}'),
-                subtitle: Text('${l['invoice_number'] ?? ''}\n${_counter(l)}'),
-                isThreeLine: true,
-                trailing: const Icon(Icons.chevron_left),
-                onTap: () => _open(l),
-              ),
+            StationLineCard(
+              key: Key(_isBatch(l) ? 'station-coding-${l['coding_id']}' : 'station-line-${l['line_id']}'),
+              line: l,
+              onTap: () => _open(l),
             ),
         ],
       ),
@@ -1573,10 +1569,6 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
 
   /// A receipt line's supplier, or a batch's location.
   static String _whence(Map<String, dynamic> l) => '${(_isBatch(l) ? l['safe_name'] : l['supplier_name']) ?? '-'}';
-
-  String _counter(Map<String, dynamic> l) => l['open_batch'] == true
-      ? 'قطعة قطعة · رُمّز ${l['pieces']} قطعة (${_g(l['pieces_weight'])} جم)'
-      : 'الوزن ${_g(l['weight'])} جم · رُمّز ${l['pieces']} قطعة · الباقي ${_g(l['rest'])} جم';
 
   static String _g(Object? v) => formatGrams((v as num? ?? 0).toDouble(), decimals: 2);
 
