@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../widgets/scale_strip.dart';
 import '../widgets/card_header_row.dart';
 import '../widgets/invoice_bar_actions.dart';
 import '../widgets/invoice_price_strip.dart';
@@ -1887,7 +1888,7 @@ class _ScrapPurchaseInvoiceScreenState
                   alt: true,
                 ): () => _payWithShortcut(n),
             },
-            extraHelp: const [(keys: 'Alt+1 … Alt+9', what: 'الدفع بوسيلة')],
+            extraHelp: const [(keys: 'Alt+1 … Alt+9', what: 'الدفع بوسيلة'), ...ScaleStrip.help],
             child: scaffold,
           ),
         );

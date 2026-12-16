@@ -23,6 +23,16 @@ class ScaleService extends ChangeNotifier {
       _words = unsupportedWords;
     }
     ready = _readKnown();
+    _pluggedSub = _link.plugged.listen((_) => _pluggedIn());
+  }
+
+  StreamSubscription<void>? _pluggedSub;
+
+  /// A port picked before plugged in again: connected by itself, with the settings it had (the owner, 16 Dec
+  /// 2026) -- unless a scale is connected, or connecting, already.
+  void _pluggedIn() {
+    if (_disposed || connected || _state == ScaleState.connecting) return;
+    unawaited(connect(_settings, choose: false));
   }
 
   /// Whether a scale was ever connected on this device -- kept on it (the owner, 14 Dec 2026: «تختفي بطاقته
@@ -134,7 +144,9 @@ class ScaleService extends ChangeNotifier {
     } on ScaleOpenException catch (e) {
       return switch (e.failure) {
         ScaleOpenFailure.cancelled || ScaleOpenFailure.none => _set(ScaleState.idle, idleWords),
-        ScaleOpenFailure.busy => _set(ScaleState.failed, 'منفذ الميزان مفتوح في نافذة أخرى: أغلقها ثم أعد الاتصال'),
+        // never ours: the port is closed before every open (_closePort) -- another program or tab holds it
+        ScaleOpenFailure.busy =>
+          _set(ScaleState.failed, 'منفذ الميزان مفتوح في برنامج أو نافذة أخرى: أغلقها ثم أعد الاتصال'),
         ScaleOpenFailure.failed => _set(ScaleState.failed, 'تعذّر فتح منفذ الميزان${e.detail == null ? '' : ': ${e.detail}'}'),
       };
     }
@@ -188,15 +200,22 @@ class ScaleService extends ChangeNotifier {
     _quiet?.cancel();
     _quiet = Timer(silence, () {
       if (_state == ScaleState.connected) {
+        // its last figure is not what the pan holds now: dropped -- nothing stands to be taken (the owner,
+        // 16 Dec 2026); the next line reads it again
+        _weight = null;
+        _heldGrams = null;
         _set(ScaleState.silent, 'لا يصل شيء من الميزان: تحقّق من الكابل، ومن أن إعداد الاتصال ($_settings) يطابق قائمة الميزان');
       }
     });
   }
 
+  /// The reading ended -- the cable pulled, or a read error: the port is closed at once, so connecting
+  /// again opens it (the owner, 16 Dec 2026: left open, Chrome refused it, said «في نافذة أخرى»).
   void _unplugged() {
     _quiet?.cancel();
     _sub = null;
     _weight = null;
+    unawaited(_link.close());
     if (_state != ScaleState.idle) _set(ScaleState.idle, 'انقطع الميزان: أعد الاتصال');
   }
 
@@ -227,8 +246,9 @@ class ScaleService extends ChangeNotifier {
       try {
         await _link.write(MtSics.stop);
       } catch (_) {}
-      await _link.close();
     }
+    // closed whether or not it was read: a port left open is refused by the next open
+    await _link.close();
     _weight = null;
     _refusal = null;
   }
@@ -238,6 +258,7 @@ class ScaleService extends ChangeNotifier {
     _disposed = true;
     _quiet?.cancel();
     _sub?.cancel();
+    _pluggedSub?.cancel();
     _answers.close();
     super.dispose();
   }

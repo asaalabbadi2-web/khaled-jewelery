@@ -72,5 +72,10 @@ abstract class ScaleLink {
 
   Future<void> write(String text);
 
+  /// A port picked before on this computer, plugged in again (Chrome's «connect» event): the app
+  /// connects to it by itself.
+  Stream<void> get plugged;
+
+  /// Closes the port -- always safe: a port already closed, or never opened, is left so.
   Future<void> close();
 }

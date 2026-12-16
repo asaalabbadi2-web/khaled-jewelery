@@ -1396,10 +1396,11 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
           const SingleActivator(LogicalKeyboardKey.keyF, control: true): _modelKey,
           const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _modelKey,
         },
-        extraHelp: const [
+        extraHelp: [
           (keys: 'Enter', what: 'تسجيل القطعة (كما Ctrl+S)'),
           (keys: 'Ctrl+F', what: 'اختيار الموديل أو إضافته'),
           (keys: 'Esc', what: 'إيقاف التسجيل التلقائي المنتظر'),
+          ...ScaleStrip.help,
         ],
         child: Directionality(
         textDirection: TextDirection.rtl,
@@ -2316,6 +2317,8 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                   keyPrefix: 'station',
                   canTake: !_saving,
                   onTake: _scaleField.take,
+                  // the weight is the work here: a scale not connected said as a red card (the owner, 16 Dec 2026)
+                  prominentOff: true,
                 ),
               if (_scale != null) _autoRow(context),
               // the wage's kind right above the entry its wage field is in

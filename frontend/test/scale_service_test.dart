@@ -130,7 +130,7 @@ void main() {
     final scale = ScaleService(link: link);
     await scale.connect(settings, choose: true);
     expect(scale.state, ScaleState.failed);
-    expect(scale.words, contains('مفتوح في نافذة أخرى'));
+    expect(scale.words, contains('مفتوح في برنامج أو نافذة أخرى'));
     link.failNext = ScaleOpenFailure.cancelled;
     await scale.connect(settings, choose: true);
     expect(scale.state, ScaleState.idle, reason: 'the user closed the picker: nothing failed');
@@ -140,6 +140,74 @@ void main() {
     await tester.pump();
     expect(scale.state, ScaleState.idle);
     expect(scale.words, 'انقطع الميزان: أعد الاتصال');
+    scale.dispose();
+  });
+
+  // the owner, 16 Dec 2026: «عند فقدان الاتصال بالميزان لا يعود الاتصال بسهوله ويعطي ملاحظة ان الميزان متصل
+  // بشاشه اخرى رغم انه لا يوجد شاشه اخرى» -- the port was ours, left open when the reading was lost
+  testWidgets('the reading lost, the port left open: closed at once, and connecting again connects', (tester) async {
+    final link = FakeScaleLink();
+    final scale = ScaleService(link: link);
+    await scale.connect(settings, choose: true);
+    await tester.pump();
+    expect(scale.state, ScaleState.connected);
+    await link.readFails();
+    await tester.pump();
+    expect(scale.state, ScaleState.idle);
+    expect(link.isOpen, isFalse, reason: 'the port closed when its reading was lost -- never left held by us');
+    await scale.connect(settings, choose: false);
+    await tester.pump();
+    expect(scale.state, ScaleState.connected, reason: 'not «مفتوح في نافذة أخرى»: no other window held it');
+    scale.dispose();
+  });
+
+  testWidgets('the cable put back: connected again by itself, with the settings it had', (tester) async {
+    final link = FakeScaleLink();
+    final scale = ScaleService(link: link);
+    const theirs = ScalePortSettings(baudRate: 4800);
+    await scale.connect(theirs, choose: true);
+    await tester.pump();
+    await link.unplug();
+    await tester.pump();
+    expect(scale.state, ScaleState.idle);
+    link.plugIn();
+    await tester.pump();
+    await tester.pump();
+    expect(scale.state, ScaleState.connected);
+    expect(link.opened.last.$1.baudRate, 4800);
+    expect(link.opened.last.$2, isFalse, reason: 'the port picked before: no picker asked');
+    scale.dispose();
+  });
+
+  testWidgets('a scale already connected is not opened again when a port is plugged', (tester) async {
+    final link = FakeScaleLink();
+    final scale = ScaleService(link: link);
+    await scale.connect(settings, choose: true);
+    await tester.pump();
+    link.plugIn();
+    await tester.pump();
+    expect(link.opened, hasLength(1));
+    expect(scale.state, ScaleState.connected);
+    scale.dispose();
+  });
+
+  // a weight from a scale that went silent is no weight: «4.12 مستقر» shown on and taken for the next piece
+  testWidgets('the scale silent: its last weight dropped -- nothing stands to be taken', (tester) async {
+    final link = FakeScaleLink();
+    final scale = ScaleService(link: link, silence: const Duration(seconds: 3));
+    await scale.connect(settings, choose: true);
+    await tester.pump();
+    link.weighs(4.12);
+    await tester.pump(const Duration(milliseconds: 1200));
+    link.weighs(4.12);
+    await tester.pump();
+    expect(scale.weight?.held, isTrue, reason: 'stood a second: takeable');
+    await tester.pump(const Duration(seconds: 4));
+    expect(scale.state, ScaleState.silent);
+    expect(scale.weight, isNull, reason: 'the last figure is not what the pan holds now');
+    link.weighs(5.5);
+    await tester.pump();
+    expect(scale.weight?.grams, 5.5, reason: 'a line again: its weight read');
     scale.dispose();
   });
 }

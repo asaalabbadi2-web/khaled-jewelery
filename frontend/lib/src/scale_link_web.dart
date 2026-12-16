@@ -40,10 +40,27 @@ class _WebSerialLink implements ScaleLink {
   @override
   Stream<String> get chunks => _out?.stream ?? const Stream.empty();
 
+  /// Chrome's «connect»: a port this page was granted, plugged in again.
+  StreamController<void>? _plugged;
+
+  @override
+  Stream<void> get plugged {
+    final made = _plugged;
+    if (made != null) return made.stream;
+    final ctrl = _plugged = StreamController<void>.broadcast();
+    final serial = _serial;
+    if (serial != null) {
+      (serial as web.EventTarget).addEventListener('connect', ((web.Event _) => ctrl.add(null)).toJS);
+    }
+    return ctrl.stream;
+  }
+
   @override
   Future<void> open(ScalePortSettings settings, {required bool choose}) async {
     final serial = _serial;
     if (serial == null) throw const ScaleOpenException(ScaleOpenFailure.none);
+    // a port of ours left open is refused by Chrome (InvalidStateError): closed first, always
+    await close();
     _SerialPort port;
     try {
       if (choose) {
@@ -68,39 +85,66 @@ class _WebSerialLink implements ScaleLink {
     try {
       await port.open(options).toDart;
     } catch (e) {
-      // a port already open (InvalidStateError) or held by another program (NetworkError)
-      final said = e.toString();
-      final busy = said.contains('InvalidStateError') || said.contains('NetworkError');
-      throw ScaleOpenException(busy ? ScaleOpenFailure.busy : ScaleOpenFailure.failed, said);
+      var said = e.toString();
+      if (said.contains('InvalidStateError')) {
+        // this port object open still -- from this page: closed, and opened once more
+        try {
+          await port.close().toDart;
+          await port.open(options).toDart;
+          said = '';
+        } catch (again) {
+          said = again.toString();
+        }
+      }
+      if (said.isNotEmpty) {
+        // held by another program or tab (NetworkError), or open still
+        final busy = said.contains('InvalidStateError') || said.contains('NetworkError');
+        throw ScaleOpenException(busy ? ScaleOpenFailure.busy : ScaleOpenFailure.failed, said);
+      }
     }
     _port = port;
     final out = _out = StreamController<String>.broadcast();
     unawaited(_read(port, out));
   }
 
+  /// Reads until the port is closed or gone. A read error the port lives through (a framing, parity,
+  /// overrun or break error) gives the port a new readable: read on from it -- never taken for the cable
+  /// pulled (the owner, 16 Dec 2026: the connection lost and hard to get back). The cable pulled leaves
+  /// no readable: the stream ends.
   Future<void> _read(_SerialPort port, StreamController<String> out) async {
-    final readable = port.readable;
-    if (readable == null) return out.close();
-    final reader = _reader = readable.getReader() as web.ReadableStreamDefaultReader;
     final decoder = web.TextDecoder();
+    var errorsInRow = 0;
     try {
-      while (true) {
-        final result = await reader.read().toDart;
-        if (result.done) break;
-        final value = result.value;
-        if (value != null) {
-          out.add(decoder.decode(value as JSObject, web.TextDecodeOptions(stream: true)));
+      while (identical(_port, port) && errorsInRow < _errorsKept) {
+        final readable = port.readable;
+        if (readable == null) break;
+        final reader = _reader = readable.getReader() as web.ReadableStreamDefaultReader;
+        try {
+          while (true) {
+            final result = await reader.read().toDart;
+            if (result.done) break;
+            final value = result.value;
+            if (value != null) {
+              errorsInRow = 0;
+              out.add(decoder.decode(value as JSObject, web.TextDecodeOptions(stream: true)));
+            }
+          }
+          break; // done: closed by us (close) -- not an error
+        } catch (_) {
+          errorsInRow++;
+        } finally {
+          try {
+            reader.releaseLock();
+          } catch (_) {}
         }
       }
-    } catch (_) {
-      // the cable pulled or the port closed: the stream ends
     } finally {
-      try {
-        reader.releaseLock();
-      } catch (_) {}
       if (!out.isClosed) await out.close();
     }
   }
+
+  /// Read errors in a row, with nothing read between, before the reading is given up.
+  static const _errorsKept = 5;
 
   @override
   Future<void> write(String text) async {
@@ -116,13 +160,14 @@ class _WebSerialLink implements ScaleLink {
 
   @override
   Future<void> close() async {
+    // the port let go first: the reading loop sees it and stops (_read)
+    final port = _port;
+    _port = null;
     final reader = _reader;
     _reader = null;
     try {
       await reader?.cancel().toDart;
     } catch (_) {}
-    final port = _port;
-    _port = null;
     try {
       await port?.close().toDart;
     } catch (_) {}

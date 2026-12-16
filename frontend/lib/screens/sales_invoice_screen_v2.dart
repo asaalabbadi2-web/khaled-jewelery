@@ -16,6 +16,7 @@ import '../models/permissions_model.dart' show PermissionCodes;
 import '../providers/auth_provider.dart';
 import '../providers/sales_race_refresh_provider.dart';
 import 'add_customer_screen.dart';
+import '../widgets/scale_strip.dart';
 import '../widgets/app_state_views.dart';
 import '../widgets/card_header_row.dart';
 import '../widgets/invoice_bar_actions.dart';
@@ -3269,7 +3270,7 @@ class _SalesInvoiceScreenV2State extends State<SalesInvoiceScreenV2>
                   alt: true,
                 ): () => _payWithShortcut(n),
             },
-            extraHelp: const [(keys: 'Alt+1 … Alt+9', what: 'الدفع بوسيلة')],
+            extraHelp: const [(keys: 'Alt+1 … Alt+9', what: 'الدفع بوسيلة'), ...ScaleStrip.help],
             child: scaffold,
           ),
         );

@@ -32,6 +32,8 @@ class FakeScaleLink implements ScaleLink {
     failNext = null;
     if (fail != null) throw ScaleOpenException(fail);
     if (!choose && !granted) throw const ScaleOpenException(ScaleOpenFailure.none);
+    // as Chrome: a port still open is refused (InvalidStateError) -- closed first, or not opened again
+    if (isOpen) throw const ScaleOpenException(ScaleOpenFailure.busy, 'InvalidStateError: The port is already open.');
     granted = true;
     if (_out.isClosed) _out = StreamController<String>.broadcast();
     isOpen = true;
@@ -60,6 +62,24 @@ class FakeScaleLink implements ScaleLink {
   Future<void> unplug() async {
     isOpen = false;
     await _out.close();
+  }
+
+  /// The reading lost, the port still open (a read error): the stream ends, the port is not closed --
+  /// as Chrome leaves it until close() is called.
+  Future<void> readFails() async {
+    await _out.close();
+  }
+
+  /// A port picked before on this computer, plugged in again (Chrome's «connect»).
+  final _plugged = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get plugged => _plugged.stream;
+
+  /// The cable put back.
+  void plugIn() {
+    granted = true;
+    _plugged.add(null);
   }
 
   @override
