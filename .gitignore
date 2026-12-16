@@ -84,3 +84,10 @@ backend/media_data/
 
 # The Cloudflare token for the shop name's certificate (ADR-098): a file on the server, never in Git
 secrets/
+
+# Local tool output, never source (the owner, 16 Dec 2026): VS Code's Git stopped at 45,761 untracked files --
+# pnpm's package store made inside the repository (45,366 files, 973 MB), the web build, test results, a local dump
+.pnpm-store/
+apps/web/.next/
+apps/web/test-results/
+backend/.pg_backups/
