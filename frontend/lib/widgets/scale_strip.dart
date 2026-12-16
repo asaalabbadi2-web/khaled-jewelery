@@ -30,6 +30,7 @@ class ScaleStrip extends StatefulWidget {
     required this.keyPrefix,
     this.canTake = true,
     this.prominentOff = false,
+    this.large = false,
   });
 
   final ScaleService scale;
@@ -46,6 +47,10 @@ class ScaleStrip extends StatefulWidget {
   /// where the weight is the work (the coding station); a line elsewhere,
   /// where the scale is a help (a sale's, a scrap's row).
   final bool prominentOff;
+
+  /// The weight's figure large, as the scale's own screen shows it -- where the weight is the work (the
+  /// coding station); smaller in a row.
+  final bool large;
 
   /// How F1 says the strip's keys.
   static const help = <ShortcutHelp>[
@@ -166,8 +171,13 @@ class _ScaleStripState extends State<ScaleStrip> {
           formatGrams(weight.grams, decimals: 2),
           key: Key('$prefix-scale-live'),
           textDirection: TextDirection.ltr,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w800,
+          // the figure as the scale's screen shows it (the owner, 16 Dec 2026): large, clean, black once it
+          // holds, grey while it moves or settles
+          style: theme.textTheme.displaySmall?.copyWith(
+            fontSize: widget.large ? 52 : 30,
+            height: 1.15,
+            fontWeight: FontWeight.w600,
+            color: weight.held ? theme.colorScheme.onSurface : theme.colorScheme.onSurfaceVariant,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),

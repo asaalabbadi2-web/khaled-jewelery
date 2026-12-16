@@ -2319,6 +2319,7 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
                   onTake: _scaleField.take,
                   // the weight is the work here: a scale not connected said as a red card (the owner, 16 Dec 2026)
                   prominentOff: true,
+                  large: true,
                 ),
               if (_scale != null) _autoRow(context),
               // the wage's kind right above the entry its wage field is in

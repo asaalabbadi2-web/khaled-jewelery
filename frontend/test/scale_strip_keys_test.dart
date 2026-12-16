@@ -124,4 +124,25 @@ void main() {
     expect(find.byKey(const Key('row-scale-off-words')), findsNothing, reason: 'a row keeps its slim line');
     scale.dispose();
   });
+
+  // the figure as the scale's screen shows it (the owner, 16 Dec 2026: «استخدم فقط شكل الارقام وحجمها»): large
+  // where the weight is the work, smaller in a row; its ink says it -- full once held, grey until then
+  testWidgets('the figure: large in the station, smaller in a row; full ink once held, grey until', (tester) async {
+    final (link, scale) = await _connected(tester);
+    await tester.pumpWidget(_app(Column(children: [
+      ScaleStrip(scale: scale, settings: const {}, keyPrefix: 'station', onTake: (_) {}, large: true),
+      ScaleStrip(scale: scale, settings: const {}, keyPrefix: 'row', onTake: (_) {}),
+    ])));
+    final theme = Theme.of(tester.element(find.byType(Scaffold)));
+    TextStyle style(String k) => tester.widget<Text>(find.byKey(Key('$k-scale-live'))).style!;
+    link.weighs(3.87, stable: false);
+    await tester.pump();
+    await tester.pump();
+    expect(style('station').color, theme.colorScheme.onSurfaceVariant, reason: 'moving: grey');
+    await _hold(tester, link, 4.12);
+    expect(style('station').color, theme.colorScheme.onSurface, reason: 'held: full ink');
+    expect(style('station').fontSize, greaterThan(style('row').fontSize!), reason: 'the station\'s figure the larger');
+    expect(style('row').fontSize, greaterThan(theme.textTheme.titleLarge!.fontSize!), reason: 'a row\'s larger than before');
+    scale.dispose();
+  });
 }
