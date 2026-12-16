@@ -235,4 +235,22 @@ void main() {
     expect(approved.session.lines, hasLength(1));
     expect(approved.session.status, 'approved');
   });
+
+  // the owner, 16 Dec 2026: «تعذر اعتماد الجرد ب other يتطلب ملاحظه توضيحية» -- a classification approved with a
+  // confirm alone sent «OTHER», which asks a note
+  test('a count approved with a confirm alone sends no reason: the server says it', () async {
+    final api = _FakeApi()
+      ..reply = {
+        'session': {..._session(safeBoxId: 30), 'status': 'approved'},
+        'entry': null,
+      }
+      ..getReply = {..._session(safeBoxId: 30), 'status': 'approved'};
+    await InventoryService(api).approveSession(7);
+    final (_, path, body) = api.calls.firstWhere((c) => c.$1 == 'POST');
+    expect(path, '/inventory/count/7/approve');
+    expect(body, isEmpty, reason: 'no «OTHER» of the client\'s own');
+    await InventoryService(api).approveSession(7, reasonCode: 'LOSS', note: 'سقطت');
+    expect(api.calls.where((c) => c.$1 == 'POST').last.$3, {'reason_code': 'LOSS', 'note': 'سقطت'},
+        reason: 'a periodic count: the counter\'s reason and note');
+  });
 }

@@ -407,18 +407,23 @@ def approve_count_session(session_id: int):
     note     = (data.get('note') or '').strip()
 
     reason_code = _resolve_reason(raw_code)
-    is_periodic = getattr(s, 'session_type', 'periodic') == 'periodic'
+    session_type = getattr(s, 'session_type', None) or 'periodic'
+    is_periodic = session_type == 'periodic'
 
-    if is_periodic and reason_code is None:
-        valid = '، '.join(f'{r["label"]} ({r["code"]})' for r in ADJUSTMENT_REASONS)
-        return _err(f'reason_code مطلوب ومقبول: {valid}')
-
-    if reason_code and _REASON_REQUIRES_NOTE.get(reason_code) and not note:
-        return _err(f'سبب "{reason_code}" يتطلب ملاحظة توضيحية (note)')
-
-    if reason_code is None:
-        # a classification moves grams between categories: its reason is itself (19 Nov 2026)
-        reason_code = CLASSIFICATION_REASON if getattr(s, 'session_type', '') == 'classify' else 'OTHER'
+    if session_type == 'classify':
+        # a classification moves grams between categories: its reason is itself (19 Nov 2026), whatever is sent --
+        # the screen approves it with a confirm alone, and sent «OTHER», which asked a note: «تعذر اعتماد الجرد ب
+        # other يتطلب ملاحظه توضيحية» (the owner, 16 Dec 2026)
+        reason_code = CLASSIFICATION_REASON
+    elif is_periodic:
+        if reason_code is None:
+            valid = '، '.join(f'{r["label"]} ({r["code"]})' for r in ADJUSTMENT_REASONS)
+            return _err(f'reason_code مطلوب ومقبول: {valid}')
+        # the reason is the counter's choice here: the one that needs a note has it
+        if _REASON_REQUIRES_NOTE.get(reason_code) and not note:
+            return _err(f'سبب "{reason_code}" يتطلب ملاحظة توضيحية (note)')
+    elif reason_code is None:
+        reason_code = 'OTHER'
 
     try:
         session, entry = InventoryCountService.approve_session(

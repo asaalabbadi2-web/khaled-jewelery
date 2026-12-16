@@ -171,12 +171,15 @@ class InventoryService {
 
   /// Approves the session; its differences are a posted entry in the books
   /// ([entryNumber] null: nothing differed).
+  /// [reasonCode]: a periodic count's, the counter's choice; none for a classification or an opening count,
+  /// approved with a confirm alone -- the server says their reason (the owner, 16 Dec 2026: «تعذر اعتماد الجرد ب
+  /// other يتطلب ملاحظه توضيحية»: «OTHER» was sent for them, and it asks a note).
   Future<({CountSession session, String? entryNumber})> approveSession(
     int sessionId, {
-    String reasonCode = 'OTHER',
+    String? reasonCode,
     String note = '',
   }) async {
-    final body = <String, dynamic>{'reason_code': reasonCode};
+    final body = <String, dynamic>{if (reasonCode != null) 'reason_code': reasonCode};
     if (note.isNotEmpty) body['note'] = note;
     final resp = await _api.authedPost(
       '/inventory/count/$sessionId/approve',
