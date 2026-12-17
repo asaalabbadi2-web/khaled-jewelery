@@ -5,8 +5,11 @@ stock when the period began, what came in, what went out by which document,
 and what is left -- in pieces, and the grams left. From the books alone: a
 piece's allocations on counted lines (ADR-045), read entry by entry -- an
 entry moving it between two safes nets to nothing and is no movement. A
-piece that comes into the stock for the first time is received; one that
-comes back (a sale returned) came back; one that leaves is sold (a sale),
+piece that comes into the stock for the first time is received (a receipt's),
+coded (coded from the stock) or split (a split's part) -- a piece no receipt
+brought comes at its birth, not at the dates of the lines its gold was taken
+from (_entries; the owner, 18 Dec 2026: tests/test_model_movement_birth.py);
+one that comes back (a sale returned) came back; one that leaves is sold (a sale),
 returned to its supplier, or out (any other document). So what was, plus
 what came in, less what went out, is what is left -- and the report checks
 it, and that what is left at the end is the pieces its stock holds.
@@ -22,7 +25,34 @@ GRAM = 0.0005
 BY = ('model', 'model_size')
 SALE, SUPPLIER_RETURN = 'بيع', 'مرتجع شراء (مورد)'
 NO_MODEL, NO_SIZE = 'بلا موديل', 'بلا مقاس'
-MOVES = ('received', 'came_back', 'sold', 'returned', 'out')
+MOVES = ('received', 'coded', 'split', 'came_back', 'sold', 'returned', 'out')
+# how a piece first comes into the stock, by its source (services.pieces.piece_source)
+FIRST = {'receipt': 'received', 'coding': 'coded', 'split': 'split', None: 'received'}
+
+
+def source_kind(piece) -> str | None:
+    """'receipt', 'coding', 'split' -- or None: a piece carried into a new year, its documents in the archive."""
+    if piece.receipt_item_id is not None:
+        return 'receipt'
+    if piece.split_part_id is not None:
+        return 'split'
+    return 'coding' if piece.coding_id is not None else None
+
+
+def _at_birth(events, born):
+    """A piece no receipt brought: the lines its gold was taken from, dated before its birth, and its first
+    coming are its birth -- before it, it is no piece of the stock."""
+    out, held, first = [], 0.0, True
+    for when, entry_id, grams, kind in events:
+        was = held > GRAM
+        held += grams
+        if when < born or (first and held > GRAM and not was):
+            when = born
+        if held > GRAM and not was:
+            first = False
+        out.append((when, entry_id, grams, kind))
+    out.sort(key=lambda e: (e[0], e[1]))
+    return out
 
 
 def _entries(category_id=None) -> dict:
@@ -49,11 +79,16 @@ def _entries(category_id=None) -> dict:
             out[item_id].append((date, entry_id, float(grams), kinds.get(ref_id) if ref_type == 'invoice' else None))
     for events in out.values():
         events.sort(key=lambda e: (e[0], e[1]))
+    from services.piece_history import born_at
+    for piece in Item.query.filter(Item.id.in_(list(out) or [-1])):
+        born = born_at(piece) if source_kind(piece) != 'receipt' else None
+        if born is not None:
+            out[piece.id] = _at_birth(out[piece.id], born)
     return out
 
 
-def _walk(events, lo: dt.datetime, hi: dt.datetime) -> dict:
-    """A piece's period: held at its start and end, and each move in it."""
+def _walk(events, lo: dt.datetime, hi: dt.datetime, first: str = 'received') -> dict:
+    """A piece's period: held at its start and end, and each move in it -- *first*: its first coming's name."""
     held = sum(g for when, _, g, _ in events if when < lo)
     opening = held > GRAM
     moves = collections.Counter()
@@ -65,7 +100,7 @@ def _walk(events, lo: dt.datetime, hi: dt.datetime) -> dict:
         held += grams
         now_in = held > GRAM
         if now_in and not state:
-            moves['came_back' if ever else 'received'] += 1
+            moves['came_back' if ever else first] += 1
         elif state and not now_in:
             moves['sold' if kind == SALE else 'returned' if kind == SUPPLIER_RETURN else 'out'] += 1
         ever = True
@@ -93,7 +128,7 @@ def model_movement(*, now: dt.datetime, start: dt.date, end: dt.date, category_i
         piece = pieces.get(piece_id)
         if piece is None:
             continue
-        walk = _walk(piece_events, lo, hi)
+        walk = _walk(piece_events, lo, hi, FIRST[source_kind(piece)])
         if not (walk['opening'] or walk['closing'] or walk['moves']):
             continue
         size_id = piece.size_id if by == 'model_size' else None
@@ -122,7 +157,8 @@ def model_movement(*, now: dt.datetime, start: dt.date, end: dt.date, category_i
         return sum(r[key] for r in rows)
     totals = {k: total(k) for k in ('opening', *MOVES, 'closing')}
     totals['closing_weight'] = round(total('closing_weight'), 3)
-    balanced = all(r['opening'] + r['received'] + r['came_back'] - r['sold'] - r['returned'] - r['out']
+    balanced = all(r['opening'] + r['received'] + r['coded'] + r['split'] + r['came_back']
+                   - r['sold'] - r['returned'] - r['out']
                    == r['closing'] for r in rows)
     checks = [Check('balance', 'أول الفترة + ما دخل − ما خرج = آخر الفترة', balanced)]
     if end >= now.date():
@@ -134,6 +170,7 @@ def model_movement(*, now: dt.datetime, start: dt.date, end: dt.date, category_i
     if by == 'model_size':
         columns.append(Column('size', 'المقاس'))
     columns += [Column('opening', 'أول الفترة', 'count'), Column('received', 'استُلم', 'count'),
+                Column('coded', 'رُمّز', 'count'), Column('split', 'من تفكيك', 'count'),
                 Column('came_back', 'عاد', 'count'), Column('sold', 'بيع', 'count'),
                 Column('returned', 'أُرجع للمورد', 'count'), Column('out', 'خرج', 'count'),
                 Column('closing', 'آخر الفترة', 'count'), Column('closing_weight', 'وزنه', 'grams')]

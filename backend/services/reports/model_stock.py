@@ -8,8 +8,9 @@ entry by entry, a transfer no move):
     those past the days asked, by piece or by model. A piece no receipt
     brought -- coded from the stock, carried into a new year -- comes the
     first time at its birth (piece_history.born_at), not at the dates of the
-    lines its gold was taken from: its coming is unknown, and the report says
-    so (the owner, 18 Dec 2026; tests/test_slow_pieces_birth.py);
+    lines its gold was taken from (model_movement._entries, the one reading):
+    its coming is unknown, and the report says so (the owner, 18 Dec 2026;
+    tests/test_slow_pieces_birth.py);
   - model_reorder: each model and size -- the sizes the model names, those
     held, those sold -- its pieces in the stock that day, those sold in the
     days before (less those come back), and how many days its stock lasts at
@@ -23,7 +24,7 @@ import collections
 import datetime as dt
 
 from services.reports.contract import Column, Report
-from services.reports.model_movement import GRAM, NO_MODEL, NO_SIZE, _entries, _walk
+from services.reports.model_movement import GRAM, NO_MODEL, NO_SIZE, _entries, _walk, source_kind
 
 SLOW_BY = ('piece', 'model')
 RUN_OUT, SHORT, ENOUGH = 'نفد', 'قليل', 'يكفي'
@@ -33,33 +34,27 @@ def _end_of(day: dt.date) -> dt.datetime:
     return dt.datetime.combine(day + dt.timedelta(days=1), dt.time.min)
 
 
-def _entered(events, hi: dt.datetime, born: dt.datetime | None = None):
-    """When the piece last came into the stock before *hi* -- None if not held then.
-    *born*: a piece no receipt brought -- its first coming is its birth, and before it, it is no piece."""
-    if born is not None and born >= hi:
-        return None
-    held, entered, first = 0.0, None, True
+def _entered(events, hi: dt.datetime):
+    """When the piece last came into the stock before *hi* -- None if not held then."""
+    held, entered = 0.0, None
     for when, _, grams, _ in events:
         if when >= hi:
             break
         was = held > GRAM
         held += grams
         if held > GRAM and not was:
-            entered = born if first and born is not None else when
-            first = False
+            entered = when
     return entered if held > GRAM else None
 
 
-RECEIPT, CODING, SPLIT, CARRIED = 'استلام', 'ترميز — وصولها غير معروف', 'تفكيك قطعة', 'تسجيل — وصولها غير معروف'
+# how it came, in words: only a receipt says when it arrived
+WHENCE = {'receipt': 'استلام', 'coding': 'ترميز — وصولها غير معروف', 'split': 'تفكيك قطعة',
+          None: 'تسجيل — وصولها غير معروف'}
 
 
-def _whence(piece):
-    """(how it came, its birth if its first coming is its birth) -- a receipt's pieces come with their receipt."""
-    from services.piece_history import born_at
-    if piece.receipt_item_id is not None:
-        return RECEIPT, None
-    kind = SPLIT if piece.split_part_id is not None else CODING if piece.coding_id is not None else CARRIED
-    return kind, born_at(piece)
+def _whence(piece) -> str:
+    """How the piece came, in words (model_movement.source_kind)."""
+    return WHENCE[source_kind(piece)]
 
 
 def _names(pieces):
@@ -90,8 +85,8 @@ def slow_pieces(*, now: dt.datetime, as_of: dt.date, min_days: int = 90, by: str
         piece = pieces.get(piece_id)
         if piece is None:
             continue
-        whence, born = _whence(piece)
-        entered = _entered(piece_events, hi, born)
+        whence = _whence(piece)
+        entered = _entered(piece_events, hi)
         if entered is None:
             continue
         days = (as_of - entered.date()).days
