@@ -16,6 +16,7 @@ import '../../utils/live_gold_prices.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_state_views.dart';
 import '../../widgets/weight_position_summary_card.dart';
+import '../../widgets/pieces_alert_card.dart';
 import '../safe_boxes_screen.dart';
 import 'gold_price_history_report_screen.dart';
 import 'safe_box_hero_details_screen.dart';
@@ -434,6 +435,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with LiveGo
         api: widget.api,
         isArabic: isArabic,
       ),
+      // a category short, or a year's stock: the summary of the pieces a tap away (18 Dec 2026)
+      PiecesAlertCard(key: ValueKey('pieces-alert-$_positionEpoch'), api: widget.api),
       if (waiting)
         const DashboardPanelSkeleton(lines: 5)
       else if (positions.isNotEmpty)

@@ -56,16 +56,17 @@ Map<String, dynamic> get _uncoded => {
 class _Server extends ApiService {
   final asked = <String>[];
   bool fail = false;
+  bool empty = false;
 
   @override
   Future<Map<String, dynamic>> getPiecesSummary({int pace = 90, int year = 365, int slowDays = 90}) async {
     asked.add('summary $pace $year $slowDays');
     if (fail) throw Exception('down');
-    return _summary(pace);
+    return empty ? (_summary(pace)..['rows'] = []) : _summary(pace);
   }
 
   @override
-  Future<Map<String, dynamic>> getUncodedGold() async => _uncoded;
+  Future<Map<String, dynamic>> getUncodedGold() async => empty ? (_uncoded..['rows'] = []) : _uncoded;
 
   @override
   Future<Map<String, dynamic>> getSalesAnalysis({
@@ -154,5 +155,20 @@ void main() {
     await _settle(tester);
     expect(server.asked.length, 2);
     expect(find.byKey(const ValueKey('pieces-summary-table')), findsOneWidget);
+  });
+
+  testWidgets('nothing in the showroom yet: said, no empty table', (tester) async {
+    final server = _Server()..empty = true;
+    tester.view.physicalSize = const Size(1400, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: LightTheme.theme,
+      home: Directionality(textDirection: TextDirection.rtl, child: PiecesSummaryScreen(api: server)),
+    ));
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('لا تصنيفات في المعروض بعد'), findsOneWidget);
+    expect(find.text('لا ذهب في المعروض بلا رقم قطعة'), findsOneWidget);
   });
 }

@@ -158,6 +158,14 @@ class _Api extends ApiService {
   @override
   Future<Map<String, dynamic>?> getWeightPositionSummary() async => null;
 
+  // «القطع والمخزون» too (pieces_alert_card_test.dart): nothing to say here.
+  @override
+  Future<Map<String, dynamic>> getPiecesSummary({int pace = 90, int year = 365, int slowDays = 90}) async => {
+        'id': 'pieces_summary', 'title': 'تحليل القطع والمخزون', 'basis': 'posted_entries',
+        'period': {'start': null, 'end': null}, 'columns': [], 'rows': [],
+        'totals': {'a_year': 0, 'short': 0}, 'checks': [], 'read_at': null,
+      };
+
   @override
   Future<Map<String, dynamic>> getAdminDashboard() async =>
       jsonDecode(jsonEncode(_dashboard)) as Map<String, dynamic>;
