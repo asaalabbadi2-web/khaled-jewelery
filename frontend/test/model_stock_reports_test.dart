@@ -20,7 +20,12 @@ class _Server extends ApiService {
   final asked = <String>[];
 
   @override
-  Future<Map<String, dynamic>> getSlowPieces({required String asOf, int minDays = 90, String by = 'piece'}) async {
+  Future<Map<String, dynamic>> getSlowPieces({
+    required String asOf,
+    int minDays = 90,
+    String by = 'piece',
+    int? categoryId,
+  }) async {
     asked.add('slow $asOf $minDays $by');
     return _report('slow_pieces', [
       {'key': 'item_code', 'label': 'رقم القطعة', 'kind': 'text'},
@@ -31,7 +36,7 @@ class _Server extends ApiService {
   }
 
   @override
-  Future<Map<String, dynamic>> getModelReorder({required String asOf, int days = 30}) async {
+  Future<Map<String, dynamic>> getModelReorder({required String asOf, int days = 30, int? categoryId}) async {
     asked.add('reorder $asOf $days');
     return _report('model_reorder', [
       {'key': 'state', 'label': 'الحال', 'kind': 'text'},

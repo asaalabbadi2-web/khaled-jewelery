@@ -21,6 +21,7 @@ class _Server extends ApiService {
     String? endDate,
     String by = 'employee',
     bool compare = false,
+    int? categoryId,
   }) async {
     asked.add((start: startDate, end: endDate, by: by, compare: compare));
     final employee = by == 'employee';

@@ -9,9 +9,23 @@ import '../../widgets/report_shell.dart';
 /// in the days before, and how many days its stock lasts at that pace: run
 /// out, short (less than the days read), or enough. The server judges it.
 class ModelReorderReportScreen extends StatelessWidget {
-  const ModelReorderReportScreen({super.key, required this.api, this.now, this.saver, this.printer});
+  const ModelReorderReportScreen({
+    super.key,
+    required this.api,
+    this.now,
+    this.saver,
+    this.printer,
+    this.filters = const [],
+    this.initialChoices = const {},
+    this.initialRange,
+  });
 
   final ApiService api;
+  /// What it opens on when another screen opens it (the summary of the pieces):
+  /// the filters, the choices' options, the day; its own otherwise.
+  final List<ReportFilter> filters;
+  final Map<String, String> initialChoices;
+  final DateTimeRange? initialRange;
   final DateTime Function()? now;
   final ReportSaver? saver;
   final Future<void> Function(Future<List<int>> Function() pdf)? printer;
@@ -24,6 +38,9 @@ class ModelReorderReportScreen extends StatelessWidget {
       title: 'ما يُطلب من المورد',
       subtitle: 'كل موديل ومقاس: ما في المخزون، وما بيع، وكم يكفي',
       singleDay: true,
+      initialRange: initialRange,
+      filters: filters,
+      initialChoices: initialChoices,
       now: now,
       saver: saver,
       printer: printer,
@@ -35,6 +52,7 @@ class ModelReorderReportScreen extends StatelessWidget {
         await api.getModelReorder(
           asOf: range!.end.toIso8601String().substring(0, 10),
           days: int.parse(chosen[days] ?? '30'),
+          categoryId: int.tryParse(chosen[ReportFilter.categoryKey] ?? ''),
         ),
       ),
     );

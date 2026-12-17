@@ -11,9 +11,23 @@ import '../../widgets/report_shell.dart';
 /// left. The server reads it from the books and checks that what was, plus
 /// what came in, less what went out, is what is left.
 class ModelMovementReportScreen extends StatelessWidget {
-  const ModelMovementReportScreen({super.key, required this.api, this.now, this.saver, this.printer});
+  const ModelMovementReportScreen({
+    super.key,
+    required this.api,
+    this.now,
+    this.saver,
+    this.printer,
+    this.filters = const [],
+    this.initialChoices = const {},
+    this.initialRange,
+  });
 
   final ApiService api;
+  /// What it opens on when another screen opens it (the summary of the pieces):
+  /// the filters, the choices' options, the period or day; its own otherwise.
+  final List<ReportFilter> filters;
+  final Map<String, String> initialChoices;
+  final DateTimeRange? initialRange;
 
   /// Today, for tests.
   final DateTime Function()? now;
@@ -35,10 +49,13 @@ class ModelMovementReportScreen extends StatelessWidget {
       now: now,
       saver: saver,
       printer: printer,
-      initialRange: DateTimeRange(
-        start: DateTime(today.year, today.month, 1),
-        end: DateTime(today.year, today.month, today.day),
-      ),
+      initialRange: initialRange ??
+          DateTimeRange(
+            start: DateTime(today.year, today.month, 1),
+            end: DateTime(today.year, today.month, today.day),
+          ),
+      filters: filters,
+      initialChoices: initialChoices,
       choices: const [
         ReportChoice(by, 'حسب', [
           ('model_size', 'الموديل والمقاس'),
@@ -51,6 +68,7 @@ class ModelMovementReportScreen extends StatelessWidget {
           startDate: day(range!.start),
           endDate: day(range.end),
           by: chosen[by] ?? 'model_size',
+          categoryId: int.tryParse(chosen[ReportFilter.categoryKey] ?? ''),
         ),
       ),
     );

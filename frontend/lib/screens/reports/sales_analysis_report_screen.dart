@@ -19,9 +19,17 @@ class SalesAnalysisReportScreen extends StatelessWidget {
     this.now,
     this.saver,
     this.printer,
+    this.filters = const [],
+    this.initialChoices = const {},
+    this.initialRange,
   });
 
   final ApiService api;
+  /// What it opens on when another screen opens it (the summary of the pieces):
+  /// the filters, the choices' options, the period or day; its own otherwise.
+  final List<ReportFilter> filters;
+  final Map<String, String> initialChoices;
+  final DateTimeRange? initialRange;
 
   /// Today, for tests.
   final DateTime Function()? now;
@@ -44,10 +52,13 @@ class SalesAnalysisReportScreen extends StatelessWidget {
       saver: saver,
       printer: printer,
       // a month at a time: the question the shop asks of its sales
-      initialRange: DateTimeRange(
-        start: DateTime(today.year, today.month, 1),
-        end: DateTime(today.year, today.month, today.day),
-      ),
+      initialRange: initialRange ??
+          DateTimeRange(
+            start: DateTime(today.year, today.month, 1),
+            end: DateTime(today.year, today.month, today.day),
+          ),
+      filters: filters,
+      initialChoices: initialChoices,
       choices: const [
         ReportChoice(by, 'حسب', [
           ('employee', 'الموظف'),
@@ -71,6 +82,7 @@ class SalesAnalysisReportScreen extends StatelessWidget {
           endDate: range == null ? null : day.format(range.end),
           by: chosen[by] ?? 'employee',
           compare: on.contains(compare),
+          categoryId: int.tryParse(chosen[ReportFilter.categoryKey] ?? ''),
         ),
       ),
       onDrill: (context, drill, row, _) {

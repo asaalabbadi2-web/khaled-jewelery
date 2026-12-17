@@ -133,15 +133,19 @@ def _line_group(line, by: str, names: dict) -> tuple:
     return karat, f'عيار {karat}' if karat else 'عيار غير محدد', None
 
 
-def _parts(documents, by: str, names: dict):
+def _parts(documents, by: str, names: dict, category_id=None):
     """(document, sign, group id, label, drill, value, grams): a document whole, or
     -- by category or karat -- shared on its lines by their net (by their weight
-    when they carry none), each line's grams in the main karat."""
+    when they carry none), each line's grams in the main karat. *category_id*:
+    that category's lines alone, each its share -- by a document's own too."""
     from pricing.gold_price_service import get_main_karat
-    main = float(get_main_karat()) if by in LINES else None
+    split = by in LINES or category_id is not None
+    main = float(get_main_karat()) if split else None
     for inv, sign, value, grams in documents:
-        lines = list(inv.items or []) if by in LINES else []
+        lines = list(inv.items or []) if split else []
         if not lines:
+            if category_id is not None:
+                continue
             group = (_group(inv, by, names) if by not in LINES
                      else (None, {'category': NO_CATEGORY, 'item': NO_ITEM, 'model': NO_MODEL,
                                   'size': NO_SIZE}.get(by, 'عيار غير محدد'), None))
@@ -152,13 +156,16 @@ def _parts(documents, by: str, names: dict):
         basis = nets if abs(sum(nets)) > 0.005 else weights
         whole = sum(basis)
         for line, share, line_grams in zip(lines, basis, weights):
+            if category_id is not None and line.category_id != int(category_id):
+                continue
             part = share / whole if whole else 1.0 / len(lines)
-            yield (inv, sign, *_line_group(line, by, names), value * part, sign * line_grams, line)
+            group = _line_group(line, by, names) if by in LINES else _group(inv, by, names)
+            yield (inv, sign, *group, value * part, sign * line_grams, line)
 
 
-def _sums(documents, by, names) -> dict:
+def _sums(documents, by, names, category_id=None) -> dict:
     sums = collections.OrderedDict()
-    for inv, sign, group_id, label, drill, value, grams, line in _parts(documents, by, names):
+    for inv, sign, group_id, label, drill, value, grams, line in _parts(documents, by, names, category_id):
         s = sums.setdefault(group_id, {'group_id': group_id, 'group': label, 'drill': drill, 'sales': set(),
                                        'return_docs': set(), 'value': 0.0, 'weight': 0.0, 'last': None,
                                        'pieces': 0})
@@ -213,19 +220,23 @@ def previous_period(start: dt.date, end: dt.date) -> tuple[dt.date, dt.date]:
 
 
 def sales_analysis(*, now: dt.datetime, start: dt.date | None = None, end: dt.date | None = None,
-                   by: str = 'employee', compare: bool = False) -> Report:
+                   by: str = 'employee', compare: bool = False, category_id=None) -> Report:
     """*now*: the caller's clock (ADR-015). *compare* needs a period: the one
-    before it (previous_period)."""
+    before it (previous_period). *category_id*: that category's lines alone --
+    its row of the analysis by category, read by any grouping (the owner, 18 Dec
+    2026: tests/test_report_sales_analysis_category.py)."""
     if by not in BY:
         raise ValueError(f'by is {"|".join(BY)}, not {by!r}')
     documents = _documents(start, end)
-    sums = _sums(documents, by, _names(documents))
+    if category_id is not None:
+        documents = [d for d in documents if any(line.category_id == int(category_id) for line in d[0].items or [])]
+    sums = _sums(documents, by, _names(documents), category_id)
     total_value = sum(s['value'] for s in sums.values())
     compared = compare and start is not None and end is not None
     previous = {}
     if compared:
         before = _documents(*previous_period(start, end))
-        previous = {k: s['value'] for k, s in _sums(before, by, _names(before)).items()}
+        previous = {k: s['value'] for k, s in _sums(before, by, _names(before), category_id).items()}
 
     rows = []
     order = sorted(sums.values(), key=lambda s: s['group'] if by in ('day', 'month') else -s['value'])
@@ -272,8 +283,9 @@ def sales_analysis(*, now: dt.datetime, start: dt.date | None = None, end: dt.da
                     Column('change', 'التغيّر', 'percent', signed=True)]
     if by in LAST:
         columns.append(Column('last', 'آخر بيع', 'date'))
-    books = _books(start, end)
-    checks = [Check('books_agree', 'مطابق لإيراد المبيعات في الدفاتر', abs(round(total_value - books, 2)) < 0.01)]
+    # a category's part of the sales is not the books' sales revenue: nothing to match it with
+    checks = [] if category_id is not None else [
+        Check('books_agree', 'مطابق لإيراد المبيعات في الدفاتر', abs(round(total_value - _books(start, end), 2)) < 0.01)]
     return Report(id='sales_analysis', title='تحليل المبيعات', basis='documents', columns=columns, rows=rows,
                   totals=totals, checks=checks, start=start, end=end, read_at=now,
                   chart=Chart('group', 'value') if by in ('day', 'month') else None)

@@ -47,6 +47,24 @@ class ReportChoice {
   final List<(String, String)> options;
 }
 
+/// A filter the report was opened with (the owner, 18 Dec 2026: «تحليل القطع
+/// والمخزون» opens each report on its category): shown above the report as
+/// a chip -- its words -- and removed with its x; the loader reads its value
+/// under its key beside the choices (`chosen['category_id']`).
+@immutable
+class ReportFilter {
+  const ReportFilter(this.key, this.label, this.value);
+
+  /// The category the report reads (`category_id`, the server's): its name in the chip.
+  static ReportFilter category(int id, String name) => ReportFilter(categoryKey, 'التصنيف: $name', '$id');
+
+  static const categoryKey = 'category_id';
+
+  final String key;
+  final String label;
+  final String value;
+}
+
 typedef ReportLoader =
     Future<ReportData> Function(
       DateTimeRange? range,
@@ -64,6 +82,8 @@ class ReportShell extends StatefulWidget {
     this.subtitle,
     this.toggles = const [],
     this.choices = const [],
+    this.initialChoices = const {},
+    this.filters = const [],
     this.initialRange,
     this.singleDay = false,
     this.onDrill,
@@ -78,6 +98,12 @@ class ReportShell extends StatefulWidget {
   final ReportLoader load;
   final List<ReportToggle> toggles;
   final List<ReportChoice> choices;
+
+  /// A choice's option it opens on (`{'by': 'model'}`), the first otherwise.
+  final Map<String, String> initialChoices;
+
+  /// The filters it opens with -- each a chip the user may remove.
+  final List<ReportFilter> filters;
 
   /// The period it opens on; null: all periods.
   final DateTimeRange? initialRange;
@@ -135,8 +161,12 @@ class _ReportShellState extends State<ReportShell> {
 
   final Set<String> _on = {};
   late final Map<String, String> _chosen = {
-    for (final c in widget.choices) c.key: c.options.first.$1,
+    for (final c in widget.choices)
+      c.key: c.options.any((o) => o.$1 == widget.initialChoices[c.key])
+          ? widget.initialChoices[c.key]!
+          : c.options.first.$1,
   };
+  late final List<ReportFilter> _filters = List.of(widget.filters);
   ReportData? _report;
   Object? _error;
   bool _loading = true;
@@ -155,7 +185,10 @@ class _ReportShellState extends State<ReportShell> {
       _error = null;
     });
     try {
-      final report = await widget.load(_range, Set.of(_on), Map.of(_chosen));
+      final report = await widget.load(_range, Set.of(_on), {
+        ..._chosen,
+        for (final f in _filters) f.key: f.value,
+      });
       if (!mounted || ask != _ask) return;
       setState(() {
         _report = report;
@@ -183,11 +216,14 @@ class _ReportShellState extends State<ReportShell> {
   Future<List<int>> _pdf(ReportData report) => buildReportPdf(
     report,
     companyName: _companyName(),
-    period: _range == null
-        ? 'كل الفترات'
-        : widget.singleDay
-        ? 'في ${DateFormat('yyyy-MM-dd').format(_range!.end)}'
-        : _period,
+    period: [
+      _range == null
+          ? 'كل الفترات'
+          : widget.singleDay
+          ? 'في ${DateFormat('yyyy-MM-dd').format(_range!.end)}'
+          : _period,
+      for (final f in _filters) f.label,
+    ].join(' · '),
   );
 
   Future<void> _export(String kind) async {
@@ -312,6 +348,16 @@ class _ReportShellState extends State<ReportShell> {
                         _load();
                       },
                     ),
+                  ),
+                for (final f in _filters)
+                  InputChip(
+                    key: ValueKey('report-filter-${f.key}'),
+                    label: Text(f.label),
+                    deleteButtonTooltipMessage: 'أزل الفلتر',
+                    onDeleted: () {
+                      setState(() => _filters.remove(f));
+                      _load();
+                    },
                   ),
                 for (final t in widget.toggles)
                   FilterChip(

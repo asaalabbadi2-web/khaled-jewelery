@@ -1015,12 +1015,22 @@ def get_purchases_analysis():
                                       now=datetime.now()).to_dict())
 
 
+def _category_ok(category) -> bool:
+    """A report's category_id: absent, or a category's number -- never a 500 on anything else."""
+    return category is None or category == '' or category.isdigit()
+
+
+def _category_refused():
+    return jsonify({'error': 'invalid_category', 'message': 'category_id رقم تصنيف'}), 400
+
+
 @reports_bp.route('/reports/sales-analysis', methods=['GET'])
 @require_permission('reports.financial')
 def get_sales_analysis():
     """Sales analysis in the reports' contract (services/reports/sales_analysis.py,
     REPORTS ت1-2): start_date / end_date (the end day whole), by (employee,
-    customer, day, month), compare (the period before, of the same length)."""
+    customer, day, month), compare (the period before, of the same length),
+    category_id (that category's lines alone)."""
     from services.reports.sales_analysis import BY, sales_analysis
     try:
         start, end = _report_date('start_date'), _report_date('end_date')
@@ -1030,7 +1040,11 @@ def get_sales_analysis():
     if by not in BY:
         return jsonify({'error': 'invalid_by', 'message': f'by: {" | ".join(BY)}'}), 400
     compare = request.args.get('compare', 'false').lower() == 'true'
-    return jsonify(sales_analysis(start=start, end=end, by=by, compare=compare, now=datetime.now()).to_dict())
+    category = request.args.get('category_id')
+    if not _category_ok(category):
+        return _category_refused()
+    return jsonify(sales_analysis(start=start, end=end, by=by, compare=compare, now=datetime.now(),
+                                  category_id=int(category) if category else None).to_dict())
 
 
 @reports_bp.route('/reports/model-movement', methods=['GET'])
@@ -1050,6 +1064,8 @@ def get_model_movement():
     if by not in BY:
         return jsonify({'error': 'invalid_by', 'message': f'by: {" | ".join(BY)}'}), 400
     category = request.args.get('category_id')
+    if not _category_ok(category):
+        return _category_refused()
     return jsonify(model_movement(start=start, end=end, by=by, now=datetime.now(),
                                   category_id=int(category) if category else None).to_dict())
 
@@ -1076,6 +1092,8 @@ def get_slow_pieces():
     if by not in SLOW_BY:
         return jsonify({'error': 'invalid_by', 'message': f'by: {" | ".join(SLOW_BY)}'}), 400
     category = request.args.get('category_id')
+    if not _category_ok(category):
+        return _category_refused()
     return jsonify(slow_pieces(now=datetime.now(), as_of=as_of, min_days=min_days, by=by,
                                category_id=int(category) if category else None).to_dict())
 
@@ -1093,6 +1111,8 @@ def get_model_reorder():
     except ValueError as e:
         return jsonify({'error': 'invalid_request', 'message': str(e)}), 400
     category = request.args.get('category_id')
+    if not _category_ok(category):
+        return _category_refused()
     return jsonify(model_reorder(now=datetime.now(), as_of=as_of, days=days,
                                  category_id=int(category) if category else None).to_dict())
 
