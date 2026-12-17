@@ -11,6 +11,7 @@ import '../../providers/auth_provider.dart';
 import '../../models/report_catalog.dart';
 import '../../models/report_models.dart';
 import '../../theme/app_tokens.dart';
+import '../../widgets/pieces_hub_banner.dart';
 import '../../widgets/report_category_section.dart';
 import '../accounts_screen.dart';
 import '../general_ledger_screen_v2.dart';
@@ -212,11 +213,19 @@ class _ReportsMainScreenState extends State<ReportsMainScreen> {
                     _buildEmptyState(context, isArabic)
                   else
                     for (final category in filtered) ...[
-                      ReportCategorySection(
-                        category: category,
-                        isArabic: isArabic,
-                        onReportSelected: _openReport,
-                      ),
+                      // the analysis's door: its figures and «افتح التحليل»,
+                      // as approved (18 Dec 2026); a search lists it as a card
+                      if (category.id == 'pieces_analysis' && _searchQuery.isEmpty)
+                        PiecesHubBanner(
+                          api: widget.api,
+                          onOpen: () => _openReport(category.reports.first),
+                        )
+                      else
+                        ReportCategorySection(
+                          category: category,
+                          isArabic: isArabic,
+                          onReportSelected: _openReport,
+                        ),
                       const SizedBox(height: AppSpace.xl),
                     ],
                 ],

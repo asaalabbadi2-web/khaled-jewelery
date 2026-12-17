@@ -8,6 +8,7 @@ import '../../theme/app_tokens.dart';
 import '../../utils/bidi.dart';
 import '../../utils/currency_utils.dart';
 import '../../utils/display_date.dart';
+import '../../widgets/summary_figure.dart';
 import '../../widgets/app_state_views.dart';
 import '../../widgets/report_shell.dart';
 import '../pieces_screen.dart';
@@ -41,6 +42,9 @@ class _PiecesSummaryScreenState extends State<PiecesSummaryScreen> {
   static const _slowDays = 90;
 
   int _pace = 90;
+
+  /// Where the uncoded gold's parts are drawn: its figure scrolls there.
+  final _uncodedKey = GlobalKey();
   ReportData? _summary;
   ReportData? _uncoded;
   Object? _error;
@@ -243,39 +247,49 @@ class _PiecesSummaryScreenState extends State<PiecesSummaryScreen> {
       spacing: AppSpace.md,
       runSpacing: AppSpace.md,
       children: [
-        _Figure(
+        SummaryFigure(
           label: 'قطع مرمّزة في المخزون',
           value: formatAmount(n(t['pieces']), decimals: 0),
           note:
               '${ltrIsolate(formatGrams(n(t['weight']), decimals: 2))} جم في المعروض',
         ),
-        _Figure(
+        SummaryFigure(
           label: 'بِيع في 30 يومًا',
           value: formatGrams(n(t['sold_30']), decimals: 2),
           note: 'جم',
         ),
-        _Figure(
+        SummaryFigure(
           key: const ValueKey('pieces-summary-short'),
           label: 'مخزون قليل',
           tone: tones.warning,
           value: formatAmount(n(t['short']), decimals: 0),
           note: 'يكفي أقل من $_pace يومًا',
         ),
-        _Figure(
+        SummaryFigure(
           label: 'يكفي أكثر من سنة',
           tone: tones.info,
           value: formatAmount(n(t['a_year']), decimals: 0),
           note: 'تصنيفًا بإيقاع $_pace يومًا',
         ),
-        _Figure(
+        SummaryFigure(
           label: 'راكدة أكثر من $_slowDays يومًا',
           value: formatAmount(n(t['slow']), decimals: 0),
           note: 'قطعة',
         ),
-        _Figure(
+        SummaryFigure(
+          key: const ValueKey('pieces-summary-uncoded-figure'),
           label: 'ذهب المعروض بلا رقم قطعة',
           value: formatGrams(n(uncoded.totals['uncoded']), decimals: 2),
-          note: 'جم = الدفاتر − القطع المرمّزة',
+          note: 'جم — ممَّ يتكوّن؟',
+          onTap: () {
+            final at = _uncodedKey.currentContext;
+            if (at != null) {
+              Scrollable.ensureVisible(
+                at,
+                duration: const Duration(milliseconds: 300),
+              );
+            }
+          },
         ),
       ],
     );
@@ -351,11 +365,22 @@ class _PiecesSummaryScreenState extends State<PiecesSummaryScreen> {
     'slow',
   };
 
+  /// A table as wide as the page, and scrolled sideways only when the page
+  /// is narrower than its columns -- a wide screen left half of it empty.
+  Widget _full(Widget table) => LayoutBuilder(
+    builder: (context, box) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: box.maxWidth),
+        child: table,
+      ),
+    ),
+  );
+
   Widget _table(BuildContext context, ReportData summary) {
     final columns = summary.columns;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: DataTable(
+    return _full(
+      DataTable(
         key: const ValueKey('pieces-summary-table'),
         columns: [
           for (final c in columns)
@@ -454,66 +479,152 @@ class _PiecesSummaryScreenState extends State<PiecesSummaryScreen> {
 
   Widget _uncodedSection(BuildContext context, ReportData uncoded) {
     final text = Theme.of(context).textTheme;
+    final places = {for (final r in uncoded.rows) r['place']}.length;
     return Column(
-      key: const ValueKey('pieces-summary-uncoded'),
+      key: _uncodedKey,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('ممَّ يتكوّن ذهب المعروض بلا رقم قطعة', style: text.titleMedium),
+        Text(
+          'ممَّ يتكوّن ذهب المعروض بلا رقم قطعة',
+          key: const ValueKey('pieces-summary-uncoded'),
+          style: text.titleMedium,
+        ),
         const SizedBox(height: AppSpace.xs),
         Text(
-          'بلا رقم = ما في الدفاتر ولم يُرمَّز قطعًا. منه ما لا تصنيف له، ومنه ما على تصنيف ولا قطعة له، '
-          'ومنه السالب: تصنيف خرج منه أكثر مما دخله، ويصحّحه الجرد. لا يشمل الكسر والعُهد.',
+          'بلا رقم = رصيد الدفاتر ناقص وزن القطع المرمّزة، لكل عيار. لا يشمل الكسر والعُهد.',
           style: text.bodySmall,
         ),
         const SizedBox(height: AppSpace.sm),
-        if (uncoded.rows.isEmpty || uncoded.columns.isEmpty)
+        if (uncoded.rows.isEmpty)
           const Text('لا ذهب في المعروض بلا رقم قطعة')
         else
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              columns: [
-                for (final c in uncoded.columns)
-                  DataColumn(label: Text(c.label), numeric: c.isFigure),
-              ],
-              rows: [
-                for (final row in uncoded.rows)
-                  DataRow(
-                    cells: [
-                      for (final c in uncoded.columns)
-                        DataCell(
-                          Text(
-                            c.key == 'place'
-                                ? '${row[c.key]}'
-                                : c.key == 'karat'
-                                ? ltrIsolate('${row[c.key]}')
-                                : ltrIsolate(
-                                    formatGrams(
-                                      (row[c.key] as num?) ?? 0,
-                                      decimals: 2,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                    ],
-                  ),
-              ],
-            ),
+          Wrap(
+            spacing: AppSpace.md,
+            runSpacing: AppSpace.md,
+            children: [
+              for (final row in uncoded.rows)
+                _uncodedCard(context, row, withPlace: places > 1),
+            ],
           ),
-        for (final row in uncoded.rows)
-          for (final (key, words) in [
-            ('on_category_by', 'على تصنيف بلا قطعة'),
-            ('below_zero_by', 'سالب'),
-          ])
-            if ((row[key] as List? ?? const []).isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.xs),
+      ],
+    );
+  }
+
+  /// One karat's gold without a piece number: the books, the coded pieces,
+  /// what is left, and the three parts it is made of -- each part's
+  /// categories named, all of them.
+  Widget _uncodedCard(
+    BuildContext context,
+    ReportRow row, {
+    required bool withPlace,
+  }) {
+    final text = Theme.of(context).textTheme;
+    String g(Object? v) =>
+        ltrIsolate(formatGrams((v as num?) ?? 0, decimals: 2));
+    List<Map> by(String key) => [
+      for (final c in (row[key] as List? ?? const [])) c as Map,
+    ];
+    Widget part(
+      String words,
+      Object? grams,
+      List<Map> categories, {
+      String? hint,
+      Color? color,
+    }) => Padding(
+      padding: const EdgeInsets.only(top: AppSpace.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
                 child: Text(
-                  '${row['place']} عيار ${ltrIsolate('${row['karat']}')} — $words: ${[for (final c in (row[key] as List).take(3)) '«${(c as Map)['category']}» ${ltrIsolate(formatGrams(c['grams'] as num, decimals: 2))}'].join('، ')}',
-                  style: text.bodySmall,
+                  words,
+                  style: text.bodyMedium?.copyWith(color: color),
                 ),
               ),
-      ],
+              Text(
+                '${g(grams)} جم',
+                style: text.bodyMedium?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          if (hint != null) Text(hint, style: text.bodySmall),
+          for (final c in categories)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: AppSpace.md),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('${c['category']}', style: text.bodySmall),
+                  ),
+                  Text(g(c['grams']), style: text.bodySmall),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 380),
+      child: Card(
+        key: ValueKey('pieces-summary-uncoded-${row['karat']}'),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${withPlace ? '${row['place']} — ' : ''}عيار ${ltrIsolate('${row['karat']}')}',
+                      style: text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${g(row['uncoded'])} جم بلا رقم',
+                    style: text.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                'الدفاتر ${g(row['books'])} − القطع المرمّزة ${g(row['coded'])}',
+                style: text.bodySmall,
+              ),
+              const Divider(height: AppSpace.lg),
+              part(
+                'بلا تصنيف',
+                row['unclassified'],
+                const [],
+                hint: 'ذهب العيار الذي لم يُسجَّل على تصنيف بعد',
+              ),
+              part(
+                'على تصنيف ولا قطعة له',
+                row['on_category'],
+                by('on_category_by'),
+                hint: 'وزن على تصنيف أكثر من قطعه المرمّزة',
+              ),
+              part(
+                'سالب',
+                row['below_zero'],
+                by('below_zero_by'),
+                hint: 'تصنيف خرج منه أكثر مما دخله — يصحّحه الجرد',
+                color: ((row['below_zero'] as num?) ?? 0) < 0
+                    ? Theme.of(context).colorScheme.error
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -567,50 +678,6 @@ class _PiecesSummaryScreenState extends State<PiecesSummaryScreen> {
             onTap: () => _open(screen()),
           ),
       ],
-    );
-  }
-}
-
-class _Figure extends StatelessWidget {
-  const _Figure({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.note,
-    this.tone,
-  });
-
-  final String label;
-  final String value;
-  final String note;
-  final SemanticTone? tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final fg = tone?.onContainer;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 200, maxWidth: 280),
-      child: Card(
-        color: tone?.container,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpace.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: text.bodySmall?.copyWith(color: fg)),
-              Text(
-                ltrIsolate(value),
-                style: text.headlineSmall?.copyWith(
-                  color: fg,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(note, style: text.bodySmall?.copyWith(color: fg)),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

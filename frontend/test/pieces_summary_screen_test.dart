@@ -47,8 +47,13 @@ Map<String, dynamic> get _uncoded => {
         {'key': 'uncoded', 'label': 'بلا رقم', 'kind': 'grams'},
       ],
       'rows': [
-        {'place': 'الذهب المعروض', 'karat': 21, 'books': 14113.68, 'uncoded': 1456.86,
-         'on_category_by': [{'category': 'عقد ذهب 21', 'grams': 1178.59}], 'below_zero_by': []},
+        {'place': 'الذهب المعروض', 'karat': 21, 'books': 14113.68, 'coded': 12656.82, 'uncoded': 1456.86,
+         'unclassified': 2.13, 'on_category': 1506.1, 'below_zero': -51.37,
+         'on_category_by': [
+           {'category': 'عقد ذهب 21', 'grams': 1178.59}, {'category': 'سلسال 21', 'grams': 270.47},
+           {'category': 'بنجرة ذهب 21', 'grams': 55.34}, {'category': 'دبلة ذهب 21', 'grams': 1.7},
+         ],
+         'below_zero_by': [{'category': 'تعليقة ذهب 21', 'grams': -8.23}]},
       ],
       'totals': {'uncoded': 1456.86}, 'checks': [], 'read_at': '2026-12-17T23:00:00',
     };
@@ -140,11 +145,17 @@ void main() {
     expect(server.asked.last, 'summary 30 365 90');
   });
 
-  testWidgets('the gold with no piece, its largest part named', (tester) async {
+  // the owner, 18 Dec 2026: «مما يتكون الذهب المعروض بلا رقم قطعه غير ظاهر» --
+  // its figure opens its parts, each karat a card, every category named
+  testWidgets('the gold with no piece: its figure opens its parts, every category named', (tester) async {
     await _open(tester);
-    final page = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('pieces-summary-uncoded')), 300, scrollable: page);
-    expect(find.textContaining('«عقد ذهب 21»'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('pieces-summary-uncoded-figure')));
+    await _settle(tester);
+    final card = find.byKey(const ValueKey('pieces-summary-uncoded-21'));
+    expect(card.hitTestable(), findsOneWidget, reason: 'the figure scrolls to its parts');
+    for (final words in ['بلا تصنيف', 'على تصنيف ولا قطعة له', 'سالب', 'عقد ذهب 21', 'دبلة ذهب 21', 'تعليقة ذهب 21']) {
+      expect(find.descendant(of: card, matching: find.text(words)), findsOneWidget, reason: words);
+    }
   });
 
   testWidgets('the server down: said, and asked again', (tester) async {
