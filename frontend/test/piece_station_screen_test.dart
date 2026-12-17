@@ -19,6 +19,7 @@ import 'package:frontend/screens/piece_station_screen.dart';
 import 'package:frontend/theme/app_theme.dart';
 import 'package:frontend/utils/bidi.dart';
 import 'package:frontend/widgets/piece_label_actions.dart';
+import 'package:frontend/widgets/uncode_dialog.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -124,15 +125,21 @@ class _Api extends ApiService {
   /// Several undone together (13 Dec 2026): their ids and the one reason, as sent.
   final uncodedTogether = <(List<int>, String)>[];
 
+  /// Sent with their gold to «بلا تصنيف» (17 Dec 2026).
+  final sentToUnclassified = <int>[];
+  final sentToUnclassifiedTogether = <List<int>>[];
+
   @override
-  Future<Map<String, dynamic>> uncodePieces(List<int> pieceIds, String reason) async {
+  Future<Map<String, dynamic>> uncodePieces(List<int> pieceIds, String reason, {bool toUnclassified = false}) async {
+    if (toUnclassified) sentToUnclassifiedTogether.add(pieceIds);
     uncodedTogether.add((pieceIds, reason));
     linePieces = [for (final p in linePieces) if (!pieceIds.contains(p['id'])) p];
     return {'pieces': [for (final id in pieceIds) {'id': id, 'uncoded_at': '2026-12-13T10:16:00'}]};
   }
 
   @override
-  Future<Map<String, dynamic>> uncodePiece(int pieceId, String reason) async {
+  Future<Map<String, dynamic>> uncodePiece(int pieceId, String reason, {bool toUnclassified = false}) async {
+    if (toUnclassified) sentToUnclassified.add(pieceId);
     uncoded.add((pieceId, reason));
     _n--;
     return {'piece': {'id': pieceId, 'uncoded_at': '2026-11-30T10:00:00'}};
@@ -330,10 +337,15 @@ class _Api extends ApiService {
                 if (stones > 0) ...{'stones_kind': 'as_gold', 'standing_weight': w, 'net_weight': w - stones},
                 'wage': null, 'wage_known': false},
       'line': body.containsKey('coding_id')
-          ? _batch(pieces: _n, coded: w, fromPool: fromPool)
+          ? (body['coding_id'] == 6 ? _openBatch(pieces: _n, coded: w) : _batch(pieces: _n, coded: w, fromPool: fromPool))
           : _line(pieces: _n, coded: w),
     };
   }
+
+  /// An open batch read again (after an undoing, 17 Dec 2026).
+  @override
+  Future<Map<String, dynamic>> pieceCoding(int codingId) async =>
+      {'line': _openBatch(), 'pieces': linePieces, 'more': 0, 'marks': linePieces};
 }
 
 Future<void> _open(WidgetTester tester, _Api api, {Size size = const Size(1400, 1800)}) async {
@@ -1467,5 +1479,90 @@ void main() {
     await tester.tap(find.byKey(const Key('station-piece-101')).first);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('piece-details-uncode-101')), findsNothing);
+  });
+
+  // The owner, 17 Dec 2026: sets coded as necklaces, undone, their gold left on «عقد ذهب 21» and taken again
+  // from «بلا تصنيف 21» -- the station refused the sets still to code. An open batch's piece may now send its
+  // gold to the place's «بلا تصنيف»; the dialog says where the gold goes, whichever is chosen.
+  group('the gold of an undone piece', () {
+    Future<void> openBatchAs(WidgetTester tester, _Api api) async {
+      SharedPreferences.setMockInitialValues({
+        'jwt_token': 't',
+        'auth_current_user': jsonEncode(AppUserModel.fromJson({
+          'id': 3, 'username': 'manager', 'full_name': 'المدير', 'role': 'manager', 'is_active': true,
+          'is_admin': false, 'employee_id': 15,
+          'effective_permissions': ['items.view', 'items.create', 'items.uncode'],
+          'permissions': null, 'must_change_password': false,
+        }).toStorageMap()),
+      });
+      tester.view.physicalSize = const Size(1400, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final auth = AuthProvider();
+      await auth.init();
+      await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
+        value: auth,
+        child: MaterialApp(theme: LightTheme.theme, home: PieceStationScreen(api: api)),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('station-from-stock')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('coding-safe')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('المعرض').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('coding-category')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('بنجرة ذهب 21').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('coding-open')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('piece-weight')), '16.29');
+      await tester.enterText(find.byKey(const Key('piece-wage')), '20');
+      await tester.tap(find.byKey(const Key('piece-register')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('station-uncode-101')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an open batch\'s piece: to «بلا تصنيف», its reason written for it, sent so', (tester) async {
+      final api = _Api();
+      await openBatchAs(tester, api);
+      expect(find.textContaining('إلى «بنجرة ذهب 21» في «المعرض» بلا رقم'), findsOneWidget,
+          reason: 'where the gold goes, said by default');
+      await tester.tap(find.byKey(const Key('station-close-rest-to-unclassified')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.byKey(const Key('station-close-rest-grams-to'))).data,
+          contains('«بلا تصنيف» عيار 21 في «المعرض»'));
+      expect(tester.widget<TextField>(find.byKey(const Key('station-close-rest-reason'))).controller!.text,
+          UncodeDialog.wrongCategory);
+      await tester.tap(find.byKey(const Key('station-close-rest-sure')));
+      await tester.pumpAndSettle();
+      expect(api.uncoded, [(101, UncodeDialog.wrongCategory)]);
+      expect(api.sentToUnclassified, [101]);
+    });
+
+    testWidgets('its category by default, as ever', (tester) async {
+      final api = _Api();
+      await openBatchAs(tester, api);
+      await tester.enterText(find.byKey(const Key('station-close-rest-reason')), 'وزن مكتوب خطأ');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('station-close-rest-sure')));
+      await tester.pumpAndSettle();
+      expect(api.uncoded, [(101, 'وزن مكتوب خطأ')]);
+      expect(api.sentToUnclassified, isEmpty);
+    });
+
+    testWidgets('a receipt line\'s piece: no choice, its gold the line\'s rest', (tester) async {
+      final api = _Api();
+      await openAs(tester, api, const ['items.view', 'items.create', 'items.uncode']);
+      await tester.enterText(find.byKey(const Key('piece-weight')), '14.37');
+      await tester.tap(find.byKey(const Key('piece-register')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('station-uncode-101')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('station-close-rest-to-unclassified')), findsNothing);
+      expect(find.textContaining('إلى باقي السطر'), findsOneWidget);
+    });
   });
 }

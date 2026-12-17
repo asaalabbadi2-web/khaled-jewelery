@@ -9,7 +9,7 @@ GET  /api/pieces/codings/<id>     -- a batch of existing stock and its pieces, t
 GET  /api/pieces/lines/<line_id>/pieces?before=<piece id>, /api/pieces/codings/<id>/pieces?before=
      -- the older pieces, 50 in full, and «more».
 POST /api/pieces/uncode           -- several pieces of one line or batch undone for one reason
-     (items.uncode): piece_ids, reason; all or none (services/pieces.uncode_pieces).
+     (items.uncode): piece_ids, reason, to_unclassified; all or none (services/pieces.uncode_pieces).
 POST /api/pieces/models           -- a model added at the station by whoever codes (items.create):
      line_id or coding_id, name, photo_id and thumbnail_id; its category the source's; a name the
      category has, its letters as a search reads them, is that model (services/piece_models.add_at_station).
@@ -55,7 +55,8 @@ POST /api/stock-codings           -- «ترميز من المخزون الموج
 POST /api/stock-codings/<id>/end  -- a batch ended: it takes no piece after.
 POST /api/pieces/<id>/uncode      -- a held piece of a stock batch or a receipt's line, its coding undone --
      reason; its own permission (items.uncode, 30 Nov 2026): its grams back to its category -- a line's,
-     its rest to code again -- its chip stopped (28 Nov 2026).
+     its rest to code again -- its chip stopped (28 Nov 2026); to_unclassified: true, an open batch's piece's
+     grams to the place's unclassified instead, the category the mistake (17 Dec 2026).
 POST /api/stock-codings/<id>/uncode -- a batch undone: each of its pieces still held, the batch ended.
 POST /api/pieces/<id>/split/check -- a split read before it is made (ADR-099):
      parts [{category_id, weight, stones_weight, wage?}] -- each part's wage
@@ -444,8 +445,9 @@ def piece_uncode(piece_id: int):
     if piece is None:
         return jsonify({'error': 'not_found', 'message': 'القطعة غير موجودة'}), 404
     try:
-        piece = uncode_piece(piece, reason=(request.get_json(silent=True) or {}).get('reason'), by=_by(),
-                             now=datetime.now())
+        data = request.get_json(silent=True) or {}
+        piece = uncode_piece(piece, reason=data.get('reason'), by=_by(), now=datetime.now(),
+                             to_unclassified=data.get('to_unclassified') is True)
     except PieceRefused as refused:
         db.session.rollback()
         return jsonify({'error': refused.code, 'message': refused.message}), 400
@@ -461,7 +463,8 @@ def pieces_uncode():
     from services.pieces import uncode_pieces
     data = request.get_json(silent=True) or {}
     try:
-        pieces = uncode_pieces(data.get('piece_ids'), reason=data.get('reason'), by=_by(), now=datetime.now())
+        pieces = uncode_pieces(data.get('piece_ids'), reason=data.get('reason'), by=_by(), now=datetime.now(),
+                               to_unclassified=data.get('to_unclassified') is True)
     except PieceRefused as refused:
         db.session.rollback()
         return jsonify({'error': refused.code, 'message': refused.message}), 400

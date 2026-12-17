@@ -31,6 +31,7 @@ import '../widgets/piece_edit_dialog.dart';
 import '../widgets/piece_label_actions.dart';
 import 'label_printers_screen.dart';
 import '../widgets/scale_strip.dart';
+import '../widgets/uncode_dialog.dart';
 import 'piece_model_form_screen.dart' show ModelImage, PhotoPicker, pickModelPhoto, sendModelPhoto;
 import '../widgets/app_shortcuts.dart';
 import 'package:flutter/services.dart';
@@ -1090,21 +1091,20 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     if (chosen == null || chosen.isEmpty || line == null) return;
     final pieces = [for (final p in _pieces) if (chosen.contains(p['id'])) p];
     final grams = pieces.fold<double>(0, (sum, p) => sum + ((p['weight'] as num?)?.toDouble() ?? 0));
-    final why = await showDialog<String>(
+    final why = await showDialog<UncodeChoice>(
       context: context,
-      builder: (_) => _CloseRestDialog(
+      builder: (_) => _uncodeDialog(
+        line,
         title: 'إلغاء ترميز ${pieces.length} قطعة؟',
-        body: 'مجموع وزنها ${_g(grams)} جم يعود إلى باقي السطر لتُسجَّل من جديد، وتُلغى رقائقها، '
-            'وتبقى أرقامها في السجلّ ولا تُستعمل ثانية. انزع بطاقاتها وأتلفها.\n'
+        body: 'تُلغى رقائقها، وتبقى أرقامها في السجلّ ولا تُستعمل ثانية. انزع بطاقاتها وأتلفها.\n'
             'تُلغى كلها أو لا يُلغى شيء: إن رُفضت قطعة قيل أيّها ولماذا.',
-        reason: '',
-        action: 'ألغِ ترميزها',
+        grams: grams,
       ),
     );
-    final reason = why?.trim() ?? '';
-    if (reason.isEmpty || !mounted) return;
+    final reason = why?.reason ?? '';
+    if (why == null || reason.isEmpty || !mounted) return;
     try {
-      await _api.uncodePieces(chosen.toList()..sort(), reason);
+      await _api.uncodePieces(chosen.toList()..sort(), reason, toUnclassified: why.toUnclassified);
       final body = _isBatch(line)
           ? await _api.pieceCoding(line['coding_id'] as int)
           : await _api.pieceLine(line['line_id'] as int);
@@ -1160,28 +1160,49 @@ class _PieceStationScreenState extends State<PieceStationScreen> {
     );
   }
 
+  /// «إلغاء الترميز»'s question for a piece or pieces of [line]: where their gold goes -- an open batch's to its
+  /// category in its place, or (chosen) the place's «بلا تصنيف»; a weighed batch's or a receipt's to its rest
+  /// (the owner, 17 Dec 2026).
+  Widget _uncodeDialog(Map<String, dynamic> line, {required String title, required String body, required double grams}) {
+    final open = _isBatch(line) && line['open_batch'] == true;
+    final place = line['safe_name'] as String?;
+    return UncodeDialog(
+      title: title,
+      body: body,
+      grams: grams,
+      toCategory: open
+          ? '«${line['category_name'] ?? ''}»${place == null ? '' : ' في «$place»'} بلا رقم'
+          : 'باقي ${_isBatch(line) ? 'الدفعة' : 'السطر'} لتُسجَّل من جديد',
+      mayUnclassified: open,
+      karat: (line['karat'] as num?)?.toInt(),
+      placeName: place,
+      action: 'ألغِ ترميزها',
+      keyPrefix: 'station-close-rest',
+    );
+  }
+
   /// Its coding undone with its reason -- never its weight edited, never deleted: its number lifted off
   /// the line, its weight the line's rest again, its chip stopped; then registered anew.
   Future<void> _uncodePiece(Map<String, dynamic> p) async {
     // its number kept whole in the Arabic words: «إلغاء ترميز KJ-000010؟», never «؟KJ-000010» (the rehearsal)
     final code = ltrIsolate('${p['item_code']}');
-    final why = await showDialog<String>(
+    final line = _line;
+    if (line == null) return;
+    final why = await showDialog<UncodeChoice>(
       context: context,
-      builder: (_) => _CloseRestDialog(
+      builder: (_) => _uncodeDialog(
+        line,
         title: 'إلغاء ترميز $code؟',
-        body: 'يُرفع رقمها عن السطر ويعود وزنها (${_g(p['weight'])} جم) إلى باقيه لتُسجَّل من جديد، '
-            'وتُلغى رقاقتها، ويبقى رقمها في السجلّ ولا يُستعمل ثانية. انزع بطاقتها وأتلفها.\n'
-            'المقاس أو الموديل يُعدَّلان من تفاصيل القطعة دون إلغاء ترميزها.',
+        body: 'يُرفع رقمها عن السطر، وتُلغى رقاقتها، ويبقى رقمها في السجلّ ولا يُستعمل ثانية. انزع بطاقتها '
+            'وأتلفها.\nالمقاس أو الموديل يُعدَّلان من تفاصيل القطعة دون إلغاء ترميزها.',
         // no reason written for it (the owner, 8 Dec 2026: 17 undone «وزن مكتوب خطأ», most of them a size)
-        reason: '',
-        action: 'ألغِ ترميزها',
+        grams: (p['weight'] as num?)?.toDouble() ?? 0,
       ),
     );
-    final reason = why?.trim() ?? '';
-    final line = _line;
-    if (reason.isEmpty || line == null || !mounted) return;
+    final reason = why?.reason ?? '';
+    if (why == null || reason.isEmpty || !mounted) return;
     try {
-      await _api.uncodePiece(p['id'] as int, reason);
+      await _api.uncodePiece(p['id'] as int, reason, toUnclassified: why.toUnclassified);
       final body = _isBatch(line)
           ? await _api.pieceCoding(line['coding_id'] as int)
           : await _api.pieceLine(line['line_id'] as int);

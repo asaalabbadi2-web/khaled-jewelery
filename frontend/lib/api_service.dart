@@ -6160,13 +6160,18 @@ class ApiService {
   Future<Map<String, dynamic>> openStockCoding(Map<String, dynamic> body) =>
       _postJson('/stock-codings', body, fallback: 'تعذّر فتح دفعة الترميز');
 
-  /// A held piece of a stock batch, its coding undone by the manager with its reason (28 Nov 2026).
-  Future<Map<String, dynamic>> uncodePiece(int pieceId, String reason) =>
-      _postJson('/pieces/$pieceId/uncode', {'reason': reason}, fallback: 'تعذّر إلغاء الترميز');
+  /// A held piece of a stock batch, its coding undone by the manager with its reason (28 Nov 2026);
+  /// [toUnclassified]: an open batch's piece's gold to the place's «بلا تصنيف», the category the mistake
+  /// (17 Dec 2026).
+  Future<Map<String, dynamic>> uncodePiece(int pieceId, String reason, {bool toUnclassified = false}) =>
+      _postJson('/pieces/$pieceId/uncode', {'reason': reason, if (toUnclassified) 'to_unclassified': true},
+          fallback: 'تعذّر إلغاء الترميز');
 
   /// Several pieces of one line or batch undone for one reason -- all or none (13 Dec 2026). `{pieces, line}`.
-  Future<Map<String, dynamic>> uncodePieces(List<int> pieceIds, String reason) =>
-      _postJson('/pieces/uncode', {'piece_ids': pieceIds, 'reason': reason}, fallback: 'تعذّر إلغاء الترميز');
+  Future<Map<String, dynamic>> uncodePieces(List<int> pieceIds, String reason, {bool toUnclassified = false}) =>
+      _postJson('/pieces/uncode',
+          {'piece_ids': pieceIds, 'reason': reason, if (toUnclassified) 'to_unclassified': true},
+          fallback: 'تعذّر إلغاء الترميز');
 
   /// A batch undone: each of its pieces still held, its coding undone; the batch ended: `{undone, line}`.
   Future<Map<String, dynamic>> uncodeStockCoding(int codingId, String reason) =>

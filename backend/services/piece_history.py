@@ -182,6 +182,18 @@ def _label_events(piece: Item) -> list:
 _FACTS = {'name': 'الاسم', 'description': 'الوصف', 'model': 'الموديل', 'size': 'المقاس'}
 
 
+def _uncoded_to(piece: Item):
+    """Where its uncoding sent its gold, as its audit row says: 'unclassified' or 'category' (17 Dec 2026);
+    an older row says nothing -- its category's, as every uncoding was then."""
+    log = (AuditLog.query.filter_by(entity_type='Item', entity_id=piece.id, action='piece_uncoded')
+           .order_by(AuditLog.id.desc()).first())
+    try:
+        details = json.loads(log.details or '{}') if log is not None else {}
+    except ValueError:
+        details = {}
+    return details.get('grams_to', 'category') if isinstance(details, dict) else 'category'
+
+
 def _audit_events(piece: Item) -> list:
     events = []
     for log in (AuditLog.query.filter_by(entity_type='Item', entity_id=piece.id, action='piece_words_edited')
@@ -201,8 +213,9 @@ def _audit_events(piece: Item) -> list:
                              by=log.user_name))
     if piece.uncoded_at is not None:
         reason = f': {piece.uncode_reason}' if piece.uncode_reason else ''
+        went = 'إلى «بلا تصنيف» من عياره في مكانه' if _uncoded_to(piece) == 'unclassified' else 'إلى تصنيفه بلا رقم'
         events.append(_event(piece.uncoded_at, 'uncoded',
-                             f'أُلغي ترميزها{reason} — عاد ذهبها إلى تصنيفه بلا رقم، '
+                             f'أُلغي ترميزها{reason} — عاد ذهبها {went}، '
                              'وحركاتها قبل الإلغاء لا تُقرأ من الدفاتر بعده', by=piece.uncoded_by))
     return events
 

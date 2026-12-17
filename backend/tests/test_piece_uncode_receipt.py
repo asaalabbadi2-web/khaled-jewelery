@@ -131,3 +131,13 @@ def test_not_once_it_moved_from_where_its_line_put_it(auth_headers, world, roles
     assert r.status_code == 201, r.get_data(as_text=True)[:400]
     assert _refused(lambda: uncode_piece(piece, reason='x', by='t', now=NOW)) == 'piece_uncode_moved'
     assert piece_held(piece.id) > 0
+
+
+def test_a_receipts_piece_never_to_the_unclassified_its_grams_its_lines(auth_headers, world, roles, showroom,
+                                                                       bangles_by_the_piece):
+    """17 Dec 2026: the unclassified is an open batch's piece's only (tests/test_piece_uncode_to_unclassified.py)."""
+    from services.pieces import uncode_piece
+    piece, line = _received_piece(auth_headers, world, showroom, bangles_by_the_piece)
+    code = _refused(lambda: uncode_piece(piece, reason='تصنيف خطأ', by='coder', now=NOW, to_unclassified=True))
+    assert code == 'uncode_unclassified_open_batch_only'
+    assert piece.uncoded_at is None and line_rest(line) == pytest.approx(5.63)

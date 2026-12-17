@@ -106,8 +106,12 @@ class _FakeApi extends ApiService {
   final edits = <Map<String, dynamic>>[];
   final uncoded = <(int, String)>[];
 
+  /// Sent with its gold to «بلا تصنيف» (17 Dec 2026).
+  final sentToUnclassified = <int>[];
+
   @override
-  Future<Map<String, dynamic>> uncodePiece(int pieceId, String reason) async {
+  Future<Map<String, dynamic>> uncodePiece(int pieceId, String reason, {bool toUnclassified = false}) async {
+    if (toUnclassified) sentToUnclassified.add(pieceId);
     uncoded.add((pieceId, reason));
     return {'piece': {'id': pieceId, 'uncoded_at': '2026-11-28T09:00:00'}};
   }
@@ -521,9 +525,44 @@ void main() {
     await tester.tap(find.text('إلغاء الترميز'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('piece-uncode-reason')), 'رُمّزت بالخطأ');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('piece-uncode-sure')));
     await tester.pumpAndSettle();
     expect(api.uncoded, [(250, 'رُمّزت بالخطأ')]);
+    expect(api.sentToUnclassified, isEmpty, reason: 'its category, as ever');
+  });
+
+  // The owner, 17 Dec 2026: sets coded as necklaces, undone, their gold left on «عقد ذهب 21». An open batch's
+  // piece may send its gold to the place's «بلا تصنيف»; the dialog says where it goes.
+  testWidgets('an open batch\'s piece undone with its gold to «بلا تصنيف»', (tester) async {
+    final api = _FakeApi(pieces: [
+      {..._piece('KJ-004000', 'عقد ذهب 21', 11.69, wage: 300, codingId: 30),
+       'uncode_to_unclassified': true, 'location': {'id': 30, 'name': 'الذهب المعروض'}, 'karat': '21'},
+    ]);
+    await _mount(tester, PiecesScreen(api: api), permissions: const ['items.view', 'items.uncode']);
+    await tester.tap(find.byKey(const Key('piece-actions-KJ-004000')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إلغاء الترميز'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('في «الذهب المعروض» بلا رقم'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('piece-uncode-to-unclassified')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('piece-uncode-grams-to'))).data,
+        contains('«بلا تصنيف» عيار 21 في «الذهب المعروض»'));
+    await tester.tap(find.byKey(const Key('piece-uncode-sure')));
+    await tester.pumpAndSettle();
+    expect(api.uncoded.single.$2, 'تصنيف خطأ');
+    expect(api.sentToUnclassified, [api.uncoded.single.$1]);
+  });
+
+  testWidgets('a piece not of an open batch: no choice of where its gold goes', (tester) async {
+    final api = _FakeApi(pieces: [_piece('KJ-000251', 'بنجرة استلام', 20.0, wage: 800)]);
+    await _mount(tester, PiecesScreen(api: api), permissions: const ['items.view', 'items.uncode']);
+    await tester.tap(find.byKey(const Key('piece-actions-KJ-000251')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إلغاء الترميز'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('piece-uncode-to-unclassified')), findsNothing);
   });
 
   testWidgets('no undoing a coding without its own permission, nor a split\'s part', (tester) async {

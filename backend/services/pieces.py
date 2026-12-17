@@ -894,6 +894,8 @@ def piece_views(pieces) -> list[dict]:
             'weight_source': getattr(piece, 'weight_source', None),
             'line_id': piece.receipt_item_id,
             'coding_id': piece.coding_id, 'split_part_id': piece.split_part_id,
+            # its coding may be undone with its grams to the place's unclassified (uncode_piece)
+            'uncode_to_unclassified': isinstance(source, StockCoding) and open_batch(source),
             'wage': wage, 'wage_known': wage is not None, 'in_stock': held[piece.id] > GRAM,
             'created_at': piece.created_at.isoformat() if piece.created_at else None,
             'created_by': piece.created_by, 'tag': tag.value if tag is not None else None,
@@ -1145,14 +1147,20 @@ def end_coding(batch: StockCoding, *, by: str, now) -> StockCoding:
     return batch
 
 
-def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
+def uncode_piece(piece: Item, *, reason, by: str, now, to_unclassified: bool = False) -> Item:
     """A held piece of a stock batch (the owner, 28 Nov 2026) or of a receipt's line (30 Nov 2026),
     its coding undone -- or PieceRefused, nothing written: its grams back to its category in its
     place under no number (no entry, the place's grams as they were) -- a line's, its rest to code
     again -- its adopted chip stopped, its number kept, said uncoded. Not a sold piece, not a split's
     (its split's entry), not one of a line whose rest was closed or took the count's surplus (its
     entry written on the pieces as they stood), not one whose wage the wages' ledger gave it
-    (ADR-096: an entry moved it)."""
+    (ADR-096: an entry moved it).
+
+    *to_unclassified* (the owner, 17 Dec 2026: sets coded as necklaces, undone, their grams left on «عقد ذهب 21»
+    and taken again from «بلا تصنيف 21» to code them as sets -- «اتفق مع توصيتك»): the category was the
+    mistake, so its grams go back to the place's unclassified of its karat instead -- its allocations lifted
+    off, no entry, the place's grams as they were. Only a piece of an open batch: it was coded from the
+    unclassified; a weighed batch's grams are its rest to code, a receipt's its line's."""
     from models import AuditLog, PieceTag, WageAllocation
     reason = str(reason or '').strip()
     if not reason:
@@ -1162,6 +1170,12 @@ def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
         raise PieceRefused('piece_unknown', 'ليست قطعة مرمَّزة')
     if piece.uncoded_at is not None:
         raise PieceRefused('piece_uncoded', f'القطعة {piece.item_code} أُلغي ترميزها من قبل')
+    if to_unclassified:
+        batch = db.session.get(StockCoding, piece.coding_id) if piece.coding_id else None
+        if batch is None or not open_batch(batch):
+            raise PieceRefused('uncode_unclassified_open_batch_only',
+                               f'القطعة {piece.item_code} ليست من دفعة ترميز مفتوحة من «بلا تصنيف»: يعود ذهبها '
+                               'إلى ' + ('سطر استلامها' if piece.receipt_item_id else 'تصنيفها') + ' فقط')
     if piece.coding_id is None and piece.receipt_item_id is None:
         raise PieceRefused('piece_uncode_split',
                            f'القطعة {piece.item_code} جزء من تفكيك: يُصحَّح التفكيك بمستنده، لا بإلغاء الترميز')
@@ -1196,7 +1210,10 @@ def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
     for job in jobs:
         job.status = 'cancelled'
     for row in StockLineAllocation.query.filter_by(item_id=piece.id).all():
-        row.item_id = None                              # its category's, under no number
+        if to_unclassified:
+            db.session.delete(row)                      # the place's unclassified: its balance less what is allocated
+        else:
+            row.item_id = None                          # its category's, under no number
     tag = PieceTag.query.filter_by(item_id=piece.id, stopped_at=None).first()
     if tag is not None:
         tag.stopped_at, tag.stopped_by, tag.stop_reason = now, by, f'أُلغي ترميز القطعة: {reason}'[:200]
@@ -1206,7 +1223,8 @@ def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
                         entity_number=piece.item_code,
                         details=json.dumps({'reason': reason, 'coding_id': piece.coding_id,
                                             'line_id': piece.receipt_item_id,
-                                            'weight': float(piece.weight or 0), 'at': now.isoformat()},
+                                            'weight': float(piece.weight or 0), 'at': now.isoformat(),
+                                            'grams_to': 'unclassified' if to_unclassified else 'category'},
                                            ensure_ascii=False))
     return piece
 
@@ -1214,7 +1232,7 @@ def uncode_piece(piece: Item, *, reason, by: str, now) -> Item:
 UNCODE_MOST = 200
 
 
-def uncode_pieces(piece_ids, *, reason, by: str, now) -> list:
+def uncode_pieces(piece_ids, *, reason, by: str, now, to_unclassified: bool = False) -> list:
     """Several pieces of one line or batch, their coding undone for one reason -- all, or none: each as
     uncode_piece says it, one refused and none undone, it named (the owner, 13 Dec 2026: 31 undone one by one,
     17 in a row, the same reason typed each time). The caller commits, or rolls back on the refusal."""
@@ -1237,7 +1255,7 @@ def uncode_pieces(piece_ids, *, reason, by: str, now) -> list:
     # all or none, here itself: a refusal takes back what was undone before it
     savepoint = db.session.begin_nested()
     try:
-        done = [uncode_piece(p, reason=reason, by=by, now=now) for p in pieces]
+        done = [uncode_piece(p, reason=reason, by=by, now=now, to_unclassified=to_unclassified) for p in pieces]
     except PieceRefused:
         savepoint.rollback()
         raise
