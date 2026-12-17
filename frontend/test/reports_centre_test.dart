@@ -60,6 +60,7 @@ void main() {
         c.nameAr: [for (final r in c.reports) r.id],
     };
     expect(sections, {
+      'تحليل القطع والمخزون': ['pieces_summary'],
       'أين نقف اليوم؟': ['balance_sheet', 'gold_by_place', 'model_reorder', 'slow_pieces', 'weight_position'],
       'كيف كان أداؤنا؟': [
         'income_statement',

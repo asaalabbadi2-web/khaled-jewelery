@@ -3,6 +3,7 @@ import 'vat_returns_screen.dart';
 import 'model_movement_report_screen.dart';
 import 'model_reorder_report_screen.dart';
 import 'slow_pieces_report_screen.dart';
+import 'pieces_summary_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../api_service.dart';
@@ -53,6 +54,8 @@ Widget? reportDestination(String route, ApiService api, bool isArabic) {
       return BalanceSheetReportScreen(api: api);
     case 'supplier_aging':
       return SupplierAgingReportScreen(api: api);
+    case 'pieces_summary':
+      return PiecesSummaryScreen(api: api);
     case 'sales_analysis':
       return SalesAnalysisReportScreen(api: api);
     case 'model_movement':

@@ -1117,6 +1117,29 @@ def get_model_reorder():
                                  category_id=int(category) if category else None).to_dict())
 
 
+@reports_bp.route('/reports/pieces-summary', methods=['GET'])
+@require_permission('reports.financial')
+def get_pieces_summary():
+    """«تحليل القطع والمخزون» (services/reports/pieces_summary.py; the owner, 18 Dec 2026): the showroom's
+    categories today -- pace (30 | 60 | 90), year (180 | 365 | 730), slow_days (30 | 60 | 90 | 180)."""
+    from services.reports.pieces_summary import PACES, SITS, YEARS, pieces_summary
+    try:
+        pace = _whole('pace', 90, PACES)
+        year = _whole('year', 365, YEARS)
+        slow_days = _whole('slow_days', 90, SITS)
+    except ValueError as e:
+        return jsonify({'error': 'invalid_request', 'message': str(e)}), 400
+    return jsonify(pieces_summary(now=datetime.now(), pace=pace, year=year, slow_days=slow_days).to_dict())
+
+
+@reports_bp.route('/reports/uncoded-gold', methods=['GET'])
+@require_permission('reports.financial')
+def get_uncoded_gold():
+    """The showroom's gold with no piece, by place and karat, in its parts (services/reports/pieces_summary.py)."""
+    from services.reports.pieces_summary import uncoded_gold
+    return jsonify(uncoded_gold(now=datetime.now()).to_dict())
+
+
 @reports_bp.route('/reports/weight-position', methods=['GET'])
 @require_permission('reports.financial')
 def get_weight_position():

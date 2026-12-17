@@ -134,7 +134,7 @@ def _line_group(line, by: str, names: dict) -> tuple:
 
 
 def _parts(documents, by: str, names: dict, category_id=None):
-    """(document, sign, group id, label, drill, value, grams): a document whole, or
+    """(document, sign, group id, label, drill, value, grams, line, its own grams): a document whole, or
     -- by category or karat -- shared on its lines by their net (by their weight
     when they carry none), each line's grams in the main karat. *category_id*:
     that category's lines alone, each its share -- by a document's own too."""
@@ -149,7 +149,7 @@ def _parts(documents, by: str, names: dict, category_id=None):
             group = (_group(inv, by, names) if by not in LINES
                      else (None, {'category': NO_CATEGORY, 'item': NO_ITEM, 'model': NO_MODEL,
                                   'size': NO_SIZE}.get(by, 'عيار غير محدد'), None))
-            yield (inv, sign, *group, value, grams, None)
+            yield (inv, sign, *group, value, grams, None, grams)
             continue
         nets = [float(line.net or 0.0) for line in lines]
         weights = [float(line.weight or 0.0) * float(line.karat or main) / main for line in lines]
@@ -160,20 +160,21 @@ def _parts(documents, by: str, names: dict, category_id=None):
                 continue
             part = share / whole if whole else 1.0 / len(lines)
             group = _line_group(line, by, names) if by in LINES else _group(inv, by, names)
-            yield (inv, sign, *group, value * part, sign * line_grams, line)
+            yield (inv, sign, *group, value * part, sign * line_grams, line, sign * float(line.weight or 0.0))
 
 
 def _sums(documents, by, names, category_id=None) -> dict:
     sums = collections.OrderedDict()
-    for inv, sign, group_id, label, drill, value, grams, line in _parts(documents, by, names, category_id):
+    for inv, sign, group_id, label, drill, value, grams, line, own in _parts(documents, by, names, category_id):
         s = sums.setdefault(group_id, {'group_id': group_id, 'group': label, 'drill': drill, 'sales': set(),
-                                       'return_docs': set(), 'value': 0.0, 'weight': 0.0, 'last': None,
-                                       'pieces': 0})
+                                       'return_docs': set(), 'value': 0.0, 'weight': 0.0, 'grams': 0.0,
+                                       'last': None, 'pieces': 0})
         s['sales' if sign > 0 else 'return_docs'].add(inv.id)
         if line is not None and line.item_id and line.item_id in names['piece']:
             s['pieces'] += 1 if sign > 0 else -1           # sold less returned
         s['value'] += value
         s['weight'] += grams
+        s['grams'] += own
         if sign > 0:
             s['last'] = max(s['last'] or inv.date, inv.date)
     for s in sums.values():
@@ -246,6 +247,9 @@ def sales_analysis(*, now: dt.datetime, start: dt.date | None = None, end: dt.da
                'average': round(s['value'] / s['invoices'], 2) if s['invoices'] else None,
                'share': round(s['value'] / total_value * 100, 2) if total_value else None,
                'drill': s['drill']}
+        if by in LINES:
+            # the lines' own grams, not in the main karat: a category's stock is read in its own (pieces_summary)
+            row['grams'] = round(s['grams'], 3)
         if by in ('gold_type', *LINES):
             row['per_gram'] = round(s['value'] / s['weight'], 2) if abs(s['weight']) > 0.0005 else None
         if by in PIECES:

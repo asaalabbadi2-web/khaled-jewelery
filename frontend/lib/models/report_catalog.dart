@@ -8,6 +8,26 @@ import 'report_models.dart';
 class ReportCatalog {
   static List<ReportCategory> buildDefaultCatalog() {
     return [
+      // one door to the analysis of the pieces (the owner, 18 Dec 2026): the
+      // summary leads to the reports, which stay in their sections below
+      ReportCategory(
+        id: 'pieces_analysis',
+        icon: Icons.insights,
+        nameAr: 'تحليل القطع والمخزون',
+        nameEn: 'Pieces & stock analysis',
+        reports: const [
+          ReportDescriptor(
+            id: 'pieces_summary',
+            icon: Icons.inventory_2_outlined,
+            titleAr: 'تحليل القطع والمخزون',
+            titleEn: 'Pieces & stock analysis',
+            descriptionAr: 'كل تصنيف: مخزونه ومبيعه وكم يكفي وما ركد، ومنه إلى تقريره',
+            descriptionEn: 'Each category: stock, sales, cover, what sits -- and on to its report',
+            route: 'pieces_summary',
+            keywords: ['تحليل', 'قطع', 'مخزون', 'راكد', 'الأكثر مبيعا', 'يكفي', 'بلا ترميز'],
+          ),
+        ],
+      ),
       ReportCategory(
         id: 'today',
         icon: Icons.today,

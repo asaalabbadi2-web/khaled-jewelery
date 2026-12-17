@@ -3021,6 +3021,23 @@ class ApiService {
     throw _apiError(response);
   }
 
+  /// «تحليل القطع والمخزون» (the owner, 18 Dec 2026): the showroom's categories
+  /// today -- pieces, grams, sales, how long each lasts at the [pace], what sits.
+  Future<Map<String, dynamic>> getPiecesSummary({int pace = 90, int year = 365, int slowDays = 90}) async {
+    final uri = Uri.parse('$_baseUrl/reports/pieces-summary')
+        .replace(queryParameters: {'pace': '$pace', 'year': '$year', 'slow_days': '$slowDays'});
+    final response = await _authedGet(uri);
+    if (response.statusCode == 200) return json.decode(utf8.decode(response.bodyBytes));
+    throw _apiError(response);
+  }
+
+  /// The showroom's gold with no piece, by place and karat, in its parts.
+  Future<Map<String, dynamic>> getUncodedGold() async {
+    final response = await _authedGet(Uri.parse('$_baseUrl/reports/uncoded-gold'));
+    if (response.statusCode == 200) return json.decode(utf8.decode(response.bodyBytes));
+    throw _apiError(response);
+  }
+
   /// The models' movement in a period (ADR-093): each model and size -- what
   /// was, came in, went out by which document, and what is left.
   Future<Map<String, dynamic>> getModelMovement({
