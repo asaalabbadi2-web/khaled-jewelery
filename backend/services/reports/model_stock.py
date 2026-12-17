@@ -5,7 +5,11 @@ as the models' movement (model_movement._entries: a piece's allocations
 entry by entry, a transfer no move):
   - slow_pieces: each piece in the stock that day and how long it has sat --
     from the last time it came into the stock (received, or come back);
-    those past the days asked, by piece or by model;
+    those past the days asked, by piece or by model. A piece no receipt
+    brought -- coded from the stock, carried into a new year -- comes the
+    first time at its birth (piece_history.born_at), not at the dates of the
+    lines its gold was taken from: its coming is unknown, and the report says
+    so (the owner, 18 Dec 2026; tests/test_slow_pieces_birth.py);
   - model_reorder: each model and size -- the sizes the model names, those
     held, those sold -- its pieces in the stock that day, those sold in the
     days before (less those come back), and how many days its stock lasts at
@@ -29,17 +33,33 @@ def _end_of(day: dt.date) -> dt.datetime:
     return dt.datetime.combine(day + dt.timedelta(days=1), dt.time.min)
 
 
-def _entered(events, hi: dt.datetime):
-    """When the piece last came into the stock before *hi* -- None if not held then."""
-    held, entered = 0.0, None
+def _entered(events, hi: dt.datetime, born: dt.datetime | None = None):
+    """When the piece last came into the stock before *hi* -- None if not held then.
+    *born*: a piece no receipt brought -- its first coming is its birth, and before it, it is no piece."""
+    if born is not None and born >= hi:
+        return None
+    held, entered, first = 0.0, None, True
     for when, _, grams, _ in events:
         if when >= hi:
             break
         was = held > GRAM
         held += grams
         if held > GRAM and not was:
-            entered = when
+            entered = born if first and born is not None else when
+            first = False
     return entered if held > GRAM else None
+
+
+RECEIPT, CODING, SPLIT, CARRIED = 'استلام', 'ترميز — وصولها غير معروف', 'تفكيك قطعة', 'تسجيل — وصولها غير معروف'
+
+
+def _whence(piece):
+    """(how it came, its birth if its first coming is its birth) -- a receipt's pieces come with their receipt."""
+    from services.piece_history import born_at
+    if piece.receipt_item_id is not None:
+        return RECEIPT, None
+    kind = SPLIT if piece.split_part_id is not None else CODING if piece.coding_id is not None else CARRIED
+    return kind, born_at(piece)
 
 
 def _names(pieces):
@@ -68,25 +88,30 @@ def slow_pieces(*, now: dt.datetime, as_of: dt.date, min_days: int = 90, by: str
     sitting = []
     for piece_id, piece_events in events.items():
         piece = pieces.get(piece_id)
-        entered = _entered(piece_events, hi) if piece else None
+        if piece is None:
+            continue
+        whence, born = _whence(piece)
+        entered = _entered(piece_events, hi, born)
         if entered is None:
             continue
         days = (as_of - entered.date()).days
         if days >= int(min_days):
-            sitting.append((piece, entered, days))
+            sitting.append((piece, entered, days, whence))
     sitting.sort(key=lambda s: (-s[2], s[0].item_code or ''))
 
     if by == 'piece':
         rows = [{'item_code': p.item_code, 'model': models.get(p.model_id, NO_MODEL),
                  'size': sizes[p.size_id][0] if p.size_id in sizes else NO_SIZE,
                  'category': categories.get(p.category_id), 'weight': round(float(p.weight or 0.0), 3),
-                 'entered': entered.date().isoformat(), 'days': days} for p, entered, days in sitting]
+                 'entered': entered.date().isoformat(), 'days': days, 'whence': whence}
+                for p, entered, days, whence in sitting]
         columns = [Column('item_code', 'رقم القطعة'), Column('model', 'الموديل'), Column('size', 'المقاس'),
                    Column('category', 'التصنيف'), Column('weight', 'الوزن', 'grams'),
-                   Column('entered', 'دخلت المخزون', 'date'), Column('days', 'الأيام', 'count')]
+                   Column('entered', 'دخلت المخزون', 'date'), Column('days', 'الأيام', 'count'),
+                   Column('whence', 'من أين')]
     else:
         groups = collections.OrderedDict()
-        for p, entered, days in sitting:
+        for p, entered, days, _ in sitting:
             g = groups.setdefault(p.model_id, {'model': models.get(p.model_id, NO_MODEL), 'pieces': 0,
                                                'weight': 0.0, 'days': []})
             g['pieces'] += 1
@@ -98,7 +123,7 @@ def slow_pieces(*, now: dt.datetime, as_of: dt.date, min_days: int = 90, by: str
         columns = [Column('model', 'الموديل'), Column('pieces', 'القطع', 'count'),
                    Column('weight', 'الوزن', 'grams'), Column('oldest', 'أقدمها (يوم)', 'count'),
                    Column('average', 'متوسط الأيام', 'count')]
-    weight = round(sum(float(p.weight or 0.0) for p, _, _ in sitting), 3)
+    weight = round(sum(float(p.weight or 0.0) for p, *_ in sitting), 3)
     totals = {'pieces': len(sitting), 'weight': weight} if by == 'model' else {'weight': weight}
     return Report(id='slow_pieces', title='القطع الراكدة', basis='posted_entries', columns=columns, rows=rows,
                   totals=totals, checks=[], start=None, end=as_of, read_at=now)

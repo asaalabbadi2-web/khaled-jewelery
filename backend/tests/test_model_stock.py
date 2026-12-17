@@ -40,6 +40,7 @@ def test_a_piece_sits_from_its_last_coming_into_the_stock(sized, showroom):
     at = day(100).date()
     ninety = _codes(slow_pieces(now=NOW, as_of=at, min_days=90, category_id=mine))
     assert set(ninety) == {old.item_code} and ninety[old.item_code]['days'] == 100
+    assert ninety[old.item_code]['whence'] == 'استلام', 'a receipt says when it came'
     thirty = _codes(slow_pieces(now=NOW, as_of=at, min_days=30, category_id=mine))
     assert thirty[back.item_code]['days'] == 50, 'from its coming back'
     assert sold.item_code not in thirty

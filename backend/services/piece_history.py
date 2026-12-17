@@ -93,11 +93,21 @@ def _move_words(kind: str, doc: dict, out_of, into) -> tuple[str, str]:
     return 'in', f'دخلت «{into["name"]}» ({kind} {number}{party})'
 
 
+def born_at(piece: Item, source=None):
+    """When the piece was born -- registered from its receipt, coded, split, or carried: its own time, a split
+    part's the split's. The one reading of a piece's birth: its history, and the slow pieces' (model_stock)."""
+    from models import PieceSplitPart
+    if piece.created_at is not None:
+        return piece.created_at
+    source = source if source is not None else piece_source(piece)
+    return source.split.split_at if isinstance(source, PieceSplitPart) else None
+
+
 def _birth(piece: Item, places_of_birth: list) -> dict:
     from models import InvoiceItem, PieceSplitPart, StockCoding
     source = piece_source(piece)
     place = places_of_birth[0] if len(places_of_birth) == 1 else None
-    at = piece.created_at
+    at = born_at(piece, source)
     if isinstance(source, InvoiceItem):
         invoice = db.session.get(Invoice, source.invoice_id)
         supplier = db.session.get(Supplier, invoice.supplier_id) if invoice and invoice.supplier_id else None
@@ -113,7 +123,6 @@ def _birth(piece: Item, places_of_birth: list) -> dict:
         whole = db.session.get(Item, source.split.piece_id)
         words = f'وُلدت من تفكيك القطعة {whole.item_code}'
         doc = {'type': 'piece_split', 'id': source.split.id, 'number': whole.item_code}
-        at = at or source.split.split_at
     else:
         words, doc = 'سُجّلت قطعة', None
     if place is not None:
