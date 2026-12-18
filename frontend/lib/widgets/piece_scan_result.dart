@@ -4,6 +4,7 @@ import '../theme/app_semantic_colors.dart';
 import '../utils/currency_utils.dart' show formatGrams;
 import '../utils/display_date.dart';
 import '../utils/bidi.dart';
+import 'scan_piece_tile.dart';
 
 /// A count by scan's result, frozen at its finish (ADR-085 ت2) -- one view for
 /// the reader's screen and the computer's log: its place, kind and scope, how
@@ -19,7 +20,8 @@ String piecesWord(int n) => switch (n) {
     };
 
 class PieceScanResult extends StatelessWidget {
-  const PieceScanResult({super.key, required this.scan, this.trailing, this.onTransfer, this.onCheckAgain});
+  const PieceScanResult(
+      {super.key, required this.scan, this.trailing, this.onTransfer, this.onCheckAgain, this.onPiece});
   final Map<String, dynamic> scan;
 
   /// What follows it on its screen («جرد جديد» on the reader).
@@ -30,6 +32,9 @@ class PieceScanResult extends StatelessWidget {
   /// another check of the same place and scope. The count itself moves nothing.
   final void Function(int fromId, List<String> pieces)? onTransfer;
   final VoidCallback? onCheckAgain;
+
+  /// A piece not found, tapped: its record.
+  final void Function(Map<String, dynamic> piece)? onPiece;
 
   static const verdicts = {
     'found': 'موجودة', 'missing': 'ناقصة', 'unread': 'لم تُقرأ', 'untagged': 'بلا رقاقة معتمدة',
@@ -102,52 +107,52 @@ class PieceScanResult extends StatelessWidget {
             key: const Key('scan-missing-title'),
             style: theme.textTheme.titleSmall?.copyWith(color: tones.warning.fg, fontWeight: FontWeight.w800),
           ),
+          // the missing first, the heaviest first; then the rest not found -- each said so it can be
+          // looked for (the owner, 18 Dec 2026: «معلومات اكثر حول القطع الناقصه»)
           for (final p in [
-            ...notFound.where((p) => p['verdict'] == 'missing'),
+            ...(notFound.where((p) => p['verdict'] == 'missing').toList()
+              ..sort((a, b) => ((b['weight'] as num?) ?? 0).compareTo((a['weight'] as num?) ?? 0))),
             ...notFound.where((p) => p['verdict'] != 'missing'),
           ])
-            ListTile(
+            ScanPieceTile(
               key: Key('scan-piece-${p['item_id']}'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
+              piece: p,
+              verdict: p['verdict'] == 'missing'
+                  ? null
+                  : isolateLatin([
+                      '${p['verdict_words']}',
+                      if (p['moved'] != null) '${p['moved']}',
+                    ].join(' — ')),
               leading: Icon(_pieceIcon('${p['verdict']}'),
                   color: p['verdict'] == 'missing' ? tones.warning.fg : theme.colorScheme.onSurfaceVariant),
-              // the missing said by what it is, to be looked for (the owner, 27 Nov 2026)
-              title: Text('${ltrIsolate('${p['item_code']}')} · '
-                  '${p['piece_name'] == null ? '' : '${p['piece_name']} · '}'
-                  '${ltrIsolate(formatGrams((p['weight'] as num? ?? 0).toDouble(), decimals: 2))} جم'),
-              subtitle: Text(isolateLatin([
-                '${p['verdict_words']}',
-                if (p['moved'] != null) '${p['moved']}',
-              ].join(' — '))),
+              onTap: onPiece == null || p['item_id'] == null ? null : () => onPiece!(p),
             ),
         ],
         if (alerts.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text('تنبيهات القراءة (${alerts.length})', style: theme.textTheme.titleSmall),
-          // the pieces elsewhere first, the voucher that corrects them right under them (the shots, 27 Nov)
-          for (final r in [
-            ...alerts.where((r) => r['verdict'] == 'elsewhere'),
-            ...alerts.where((r) => r['verdict'] != 'elsewhere'),
-          ]) ...[
-            ListTile(
+          // by their kind, the stopped labels closed; the vouchers that correct the pieces elsewhere
+          // right under them (the shots, 27 Nov 2026)
+          ScanAlertGroups(
+            alerts: alerts,
+            tile: (r) => ListTile(
               key: Key('scan-read-${r['value']}'),
               dense: true,
               contentPadding: EdgeInsets.zero,
-              title: Text('${r['verdict_words'] ?? r['verdict']}',
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
-              subtitle: Text(isolateLatin([
+              title: Text(isolateLatin([
                 '${r['words'] ?? r['value']}',
-                // what it is and its weight, as on the scanning screen
                 if (r['weight'] != null)
                   '${r['piece_name'] ?? ''} ${formatGrams((r['weight'] as num).toDouble(), decimals: 2)} جم'.trim(),
-                if (r['moved'] != null) '${r['moved']}',
-                if (r['resolved_by'] != null) 'اعتمدها ${r['resolved_by_name'] ?? r['resolved_by']}',
               ].join(' — '))),
+              subtitle: r['moved'] == null && r['resolved_by'] == null
+                  ? null
+                  : Text(isolateLatin([
+                      if (r['moved'] != null) '${r['moved']}',
+                      if (r['resolved_by'] != null) 'اعتمدها ${r['resolved_by_name'] ?? r['resolved_by']}',
+                    ].join(' — '))),
             ),
-            if (identical(r, alerts.lastWhere((a) => a['verdict'] == 'elsewhere', orElse: () => const {})))
-              ..._vouchers(alerts),
-          ],
+            after: (verdict) => verdict == 'elsewhere' ? _vouchers(alerts) : const [],
+          ),
         ],
       ],
       ..._again(abandoned),

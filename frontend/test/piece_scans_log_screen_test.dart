@@ -126,7 +126,7 @@ void main() {
     expect(_said(tester, 'scan-result-who'), contains(ltrIsolate('2027-01-04 21:12')), reason: 'its date isolated, never reversed');
     expect(find.textContaining('KJ-000103'), findsOneWidget);
     expect(find.textContaining('KJ-000101'), findsNothing, reason: 'the found counted, not listed');
-    expect(find.text('في غير موقعها'), findsOneWidget);
+    expect(find.text('في غير موقعها (1)'), findsOneWidget);
     // The owner, 22 Nov 2026 (the screens by a designer's eye): the result was a line of plain text. Its
     // figures as the scanning screen's tiles, coloured; the missing -- what a count is for -- first, in
     // the warning's colour, each with its icon; the rest after them.
@@ -139,7 +139,7 @@ void main() {
     expect(find.descendant(of: find.byKey(const Key('scan-piece-3')), matching: find.byIcon(Icons.report_outlined)),
         findsOneWidget, reason: 'each missing piece with its icon, not a colour alone');
     expect(tester.getTopLeft(find.byKey(const Key('scan-missing-title'))).dy,
-        lessThan(tester.getTopLeft(find.text('في غير موقعها')).dy), reason: 'the missing before the alerts');
+        lessThan(tester.getTopLeft(find.text('في غير موقعها (1)')).dy), reason: 'the missing before the alerts');
   });
 
   testWidgets('an open scan from the log says it is open, no verdicts yet', (tester) async {

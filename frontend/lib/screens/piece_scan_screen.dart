@@ -8,7 +8,9 @@ import '../services/reader_broadcast.dart' show ReaderBroadcast, ReaderUse;
 import '../theme/app_semantic_colors.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_state_views.dart';
+import '../widgets/piece_history_view.dart' show showPieceHistory;
 import '../widgets/piece_scan_result.dart';
+import '../widgets/scan_piece_tile.dart';
 import '../widgets/reader_capture.dart';
 import '../widgets/reader_receiver.dart';
 import '../widgets/scan_read_button.dart';
@@ -100,6 +102,9 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
 
   /// Every read the server has said, by its id -- an answer brings the reads after the last held.
   final Map<int, Map<String, dynamic>> _reads = {};
+
+  /// The list shown under the figures: what is left (first), the alerts, the found.
+  String _tab = 'left';
   int get _lastReadId => _reads.keys.fold(0, max);
 
   /// The scan's expected pieces, as the server said them when it was read whole (opened, read again):
@@ -487,6 +492,7 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
       _capture = null;
       _reads.clear();
       _expected = const [];
+      _tab = 'left';
     });
     _loadStart();
   }
@@ -807,68 +813,101 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
           ),
         ),
       const SizedBox(height: 16),
-      if (alerts.isNotEmpty) ...[
-        Text('التنبيهات (${alerts.length})', style: theme.textTheme.titleSmall),
-        for (final r in alerts) _readTile(context, r),
-      ],
-      if (others > 0)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text('من نطاق آخر: $others — خارج حساب هذا الجرد', key: const Key('scan-other-scope'),
-              style: theme.textTheme.bodySmall),
-        ),
-      if (_expected.isNotEmpty) _leftList(context, found),
-      if (found.isNotEmpty)
-        ExpansionTile(
-          key: const Key('scan-found-list'),
-          title: Text('الموجودة (${(counts['found'] as num?)?.toInt() ?? found.length})'),
-          children: [for (final r in found) _readTile(context, r)],
-        ),
+      // what a count is for first: what is left, its alerts and the found a tap away -- no list hiding
+      // another (the owner, 18 Dec 2026: «يصعب الوصول الى القطع الناقصه وهي الاهم»)
+      _lists(context, alerts: alerts, found: found, others: others, foundCount: (counts['found'] as num?)?.toInt()),
     ]);
   }
 
-  /// What is left to read: the expected pieces not found yet -- each one while they are few, by what
-  /// they are when many (how many, and their grams, the most first): a vitrine of thousands is read by
-  /// its kinds, not a list of numbers.
-  Widget _leftList(BuildContext context, List<Map<String, dynamic>> found) {
+  Widget _lists(BuildContext context,
+      {required List<Map<String, dynamic>> alerts,
+      required List<Map<String, dynamic>> found,
+      required int others,
+      int? foundCount}) {
     final foundIds = {for (final r in found) r['item_id']};
-    final left = _expected.where((p) => !foundIds.contains(p['item_id'])).toList();
-    final List<Widget> lines;
+    final notRead = _expected.where((p) => !foundIds.contains(p['item_id'])).toList();
+    // a piece with no tag of ours cannot be read: never «left» to wait for, said apart with its label
+    final left = notRead.where((p) => p['tagged'] != false).toList()
+      ..sort((a, b) => ((b['weight'] as num?) ?? 0).compareTo((a['weight'] as num?) ?? 0));
+    final untagged = notRead.where((p) => p['tagged'] == false).toList();
+    final tab = _tab;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SegmentedButton<String>(
+          key: const Key('scan-tabs'),
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment(value: 'left', label: Text('ما بقي (${left.length})', key: const Key('scan-tab-left'))),
+            ButtonSegment(value: 'alerts', label: Text('التنبيهات (${alerts.length})', key: const Key('scan-tab-alerts'))),
+            ButtonSegment(
+                value: 'found', label: Text('الموجودة (${foundCount ?? found.length})', key: const Key('scan-tab-found'))),
+          ],
+          selected: {tab},
+          onSelectionChanged: (s) => setState(() => _tab = s.first),
+        ),
+      ),
+      const SizedBox(height: 8),
+      if (tab == 'left') ...[
+        if (untagged.isNotEmpty)
+          ExpansionTile(
+            key: const Key('scan-untagged'),
+            tilePadding: EdgeInsets.zero,
+            title: Text('لا تُقرأ: بلا رقاقة (${untagged.length})'),
+            subtitle: const Text('لا يقرؤها القارئ، ولا تُعدّ ناقصة'),
+            children: [for (final p in untagged) _pieceTile(p)],
+          ),
+        if (_expected.isNotEmpty) ..._leftList(context, left),
+      ],
+      if (tab == 'alerts') ...[
+        if (alerts.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('لا تنبيهات')),
+        ScanAlertGroups(alerts: alerts, tile: (r) => _readTile(context, r)),
+        if (others > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('من نطاق آخر: $others — خارج حساب هذا الجرد', key: const Key('scan-other-scope'),
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+      ],
+      if (tab == 'found')
+        Column(key: const Key('scan-found-list'), children: [for (final r in found) _readTile(context, r)]),
+    ]);
+  }
+
+  Widget _pieceTile(Map<String, dynamic> p) => ScanPieceTile(
+        key: Key('scan-left-${p['item_id']}'),
+        piece: p,
+        onTap: p['item_id'] == null
+            ? null
+            : () => showPieceHistory(context,
+                api: _api, pieceId: p['item_id'] as int, code: '${p['item_code']}', wide: false),
+      );
+
+  /// What is left to read: the expected pieces with a tag not found yet, the heaviest first -- each one
+  /// while they are few, by what they are when many (how many, their grams, the most first), each kind
+  /// opened to its pieces: a vitrine of thousands is read by its kinds, not a list of numbers.
+  List<Widget> _leftList(BuildContext context, List<Map<String, dynamic>> left) {
+    if (left.isEmpty) return const [Padding(padding: EdgeInsets.all(8), child: Text('لم يبقَ شيء'))];
     if (left.length <= 30) {
-      lines = [
-        for (final p in left)
-          ListTile(
-            key: Key('scan-left-${p['item_id']}'),
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: Text(isolateLatin('${p['item_code']} · ${p['piece_name'] ?? ''} · '
-                '${formatGrams((p['weight'] as num? ?? 0).toDouble(), decimals: 2)} جم')),
-          ),
-      ];
-    } else {
-      final kinds = <String, ({int n, double grams})>{};
-      for (final p in left) {
-        final name = '${p['piece_name'] ?? 'بلا اسم'}';
-        final was = kinds[name] ?? (n: 0, grams: 0.0);
-        kinds[name] = (n: was.n + 1, grams: was.grams + (p['weight'] as num? ?? 0).toDouble());
-      }
-      final order = kinds.entries.toList()..sort((a, b) => b.value.n.compareTo(a.value.n));
-      lines = [
-        for (final k in order)
-          ListTile(
-            key: Key('scan-left-kind-${k.key}'),
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: Text(isolateLatin(
-                '${k.key}: ${piecesWord(k.value.n)} · ${formatGrams(k.value.grams, decimals: 2)} جم')),
-          ),
-      ];
+      return [Column(key: const Key('scan-remaining'), children: [for (final p in left) _pieceTile(p)])];
     }
-    return ExpansionTile(
-      key: const Key('scan-remaining'),
-      title: Text('ما بقي (${left.length})'),
-      children: lines,
-    );
+    final kinds = <String, List<Map<String, dynamic>>>{};
+    for (final p in left) {
+      kinds.putIfAbsent('${p['model'] ?? p['piece_name'] ?? 'بلا اسم'}', () => []).add(p);
+    }
+    final order = kinds.entries.toList()..sort((a, b) => b.value.length.compareTo(a.value.length));
+    return [
+      Column(key: const Key('scan-remaining'), children: [
+        for (final k in order)
+          ExpansionTile(
+            key: Key('scan-left-kind-${k.key}'),
+            tilePadding: EdgeInsets.zero,
+            title: Text(isolateLatin('${k.key}: ${piecesWord(k.value.length)} · '
+                '${formatGrams(k.value.fold<double>(0, (g, p) => g + ((p['weight'] as num?) ?? 0).toDouble()), decimals: 2)} جم')),
+            children: [for (final p in k.value) _pieceTile(p)],
+          ),
+      ]),
+    ];
   }
 
   Widget _readTile(BuildContext context, Map<String, dynamic> r) {
@@ -960,6 +999,8 @@ class _PieceScanScreenState extends State<PieceScanScreen> {
 
   Widget _resultView(BuildContext context, Map<String, dynamic> scan) => PieceScanResult(
         scan: scan,
+        onPiece: (p) => showPieceHistory(context,
+            api: _api, pieceId: p['item_id'] as int, code: '${p['item_code']}', wide: false),
         onTransfer: (fromId, pieces) => _transfer(scan, fromId, pieces),
         onCheckAgain: () => _checkAgain(scan),
         trailing: OutlinedButton.icon(

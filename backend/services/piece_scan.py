@@ -294,7 +294,13 @@ def completeness(scan: PieceScan, *, found: set | None = None) -> dict:
                  if s['verdict'] == FOUND}
     else:
         found = {r.item_id for r in reads if r.verdict == FOUND}
-    all_found = bool(expected) and expected <= found
+    # a piece with no tag of ours cannot be read by the reader: it is never waited for -- never missing
+    # either (the owner, 18 Dec 2026: KJ-003877, its label never printed, kept «كل القطع» from being found)
+    from models import PieceTag
+    readable = {i for (i,) in db.session.query(PieceTag.item_id)
+                .filter(PieceTag.stopped_at.is_(None), PieceTag.item_id.in_(expected or {-1}))}
+    readable |= expected & found               # an untagged piece read by its printed code is found all the same
+    all_found = bool(readable) and readable <= found
     newest = max(reads, key=lambda r: (r.first_press, r.first_ms))
     quiet_presses = max((scan.presses or 0) - newest.first_press, 0)
     # held, not waited: each press's own span from the newest value on -- the
@@ -495,10 +501,11 @@ def scan_view(scan: PieceScan, *, with_lists=True, since=None) -> dict:
         # goes, a vitrine of thousands): the screen takes the found away as it reads
         if since is None:
             kinds = _piece_names([pieces[i] for i in expected if i in pieces])
+            facts = _piece_facts([pieces[i] for i in expected if i in pieces])
             view['expected_pieces'] = [
                 {'item_id': row.item_id, 'item_code': getattr(pieces.get(row.item_id), 'item_code', None),
                  'weight': float(getattr(pieces.get(row.item_id), 'weight', 0) or 0),
-                 'piece_name': kinds.get(row.item_id),
+                 'piece_name': kinds.get(row.item_id), **facts.get(row.item_id, {}),
                  **({} if open_ else {'verdict': row.verdict, 'verdict_words': WORDS.get(row.verdict),
                                       'moved': row.moved})}
                 for row in expected_rows]
@@ -533,6 +540,48 @@ def _piece_names(pieces) -> dict:
         PieceModel.id.in_({p.model_id for p in pieces if getattr(p, 'model_id', None)} or {-1}))}
     cats = {c.id: c.name for c in Category.query.filter(Category.id.in_({p.category_id for p in pieces} or {-1}))}
     return {p.id: models.get(getattr(p, 'model_id', None)) or cats.get(p.category_id) for p in pieces}
+
+
+def _piece_facts(pieces) -> dict:
+    """{piece id: what a count says of a piece to look for} -- its model and size, karat, category and
+    section, whether a tag of ours is on it and its label's state, the last finished count that saw it
+    (when and where), and the day it came into the stock (the owner, 18 Dec 2026: «معلومات اكثر حول القطع
+    الناقصه»). A list's in a few queries: a vitrine expects thousands."""
+    from models import PieceModel, PieceTag, SizeSystemSize
+    from services.piece_counts import count_records
+    from services.piece_history import born_at
+    from services.pieces import label_states
+    pieces = list(pieces)
+    if not pieces:
+        return {}
+    ids = [p.id for p in pieces]
+    models = {m.id: m.name for m in PieceModel.query.filter(
+        PieceModel.id.in_({p.model_id for p in pieces if p.model_id} or {-1}))}
+    sizes = {z.id: z.label for z in SizeSystemSize.query.filter(
+        SizeSystemSize.id.in_({p.size_id for p in pieces if p.size_id} or {-1}))}
+    cats = {c.id: c for c in Category.query.filter(Category.id.in_({p.category_id for p in pieces} or {-1}))}
+    sections = {x.id: x.name for x in ItemSection.query.filter(
+        ItemSection.id.in_({c.section_id for c in cats.values() if c.section_id} or {-1}))}
+    tagged = {i for (i,) in db.session.query(PieceTag.item_id)
+              .filter(PieceTag.stopped_at.is_(None), PieceTag.item_id.in_(ids))}
+    labels, records = label_states(ids), count_records(ids)
+    out = {}
+    for p in pieces:
+        cat = cats.get(p.category_id)
+        seen = (records.get(p.id) or {}).get('seen')
+        label = labels.get(p.id)
+        born = born_at(p)
+        out[p.id] = {
+            'model': models.get(p.model_id), 'size': sizes.get(p.size_id), 'karat': p.karat,
+            'category': getattr(cat, 'name', None), 'section': sections.get(getattr(cat, 'section_id', None)),
+            'tagged': p.id in tagged,
+            'label_status': label['status'] if label else None,
+            'label_since': (label.get('requested_at') or '')[:10] or None
+            if label and label['status'] != 'completed' else None,
+            'last_seen': {'date': seen['date'], 'place': seen['place']['name']} if seen else None,
+            'born': born.date().isoformat() if born else None,
+        }
+    return out
 
 
 def name_of(username) -> str | None:

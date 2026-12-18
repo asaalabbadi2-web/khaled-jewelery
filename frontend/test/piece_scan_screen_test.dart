@@ -45,6 +45,8 @@ class _Api extends ApiService {
     'id': 3, 'kind_words': 'جرد إغلاق', 'finished_at': '2026-11-26T21:05:00', 'finished_by_name': 'سارة',
     'found': 120, 'expected': 122, 'complete': true, 'missing': 2,
   };
+  /// Stopped labels the reader read, as the server says them (the owner, 18 Dec 2026: many of them).
+  List<Map<String, dynamic>> stoppedReads = [];
   List<Map<String, dynamic>> expectedList = [
     {'item_id': 101, 'item_code': 'KJ-000101', 'weight': 10.0, 'piece_name': 'بنجرة الشمس'},
     {'item_id': 103, 'item_code': 'KJ-000103', 'weight': 12.5, 'piece_name': 'خاتم لؤلؤ'},
@@ -78,6 +80,7 @@ class _Api extends ApiService {
           'moved': null,
         },
     ];
+    reads.addAll(stoppedReads);
     final counts = <String, int>{};
     for (final r in reads) {
       counts['${r['verdict']}'] = (counts['${r['verdict']}'] ?? 0) + 1;
@@ -218,6 +221,14 @@ Future<void> _read(WidgetTester tester, String text) async {
 
 String _said(WidgetTester tester, String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
 
+/// The list under the figures (the owner, 18 Dec 2026): what is left first, the alerts and the found a tap away.
+Future<void> _tab(WidgetTester tester, String tab) async {
+  await tester.ensureVisible(find.byKey(Key('scan-tab-$tab')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(Key('scan-tab-$tab')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('a scan opened with its location, its kind and its scope', (tester) async {
     final api = _Api();
@@ -258,7 +269,8 @@ void main() {
     expect((_said(tester, 'scan-found'), _said(tester, 'scan-found-of'), _said(tester, 'scan-alerts')),
         (isolateLatin('1'), isolateLatin('من 2'), isolateLatin('1')),
         reason: 'the count large, its total small under it: one line each on a reader (the shots, 27 Nov 2026)');
-    expect(find.text('في غير موقعها'), findsOneWidget);
+    await _tab(tester, 'alerts');
+    expect(find.text('في غير موقعها (1)'), findsOneWidget, reason: 'the alerts by their kind');
     expect(find.textContaining('العرض الخارجي'), findsOneWidget);
     expect(find.text('من نطاق آخر: 1 — خارج حساب هذا الجرد'), findsOneWidget, reason: 'not an alert');
     expect(find.text('من نطاق آخر'), findsNothing, reason: 'counted apart, never listed with the alerts');
@@ -290,8 +302,7 @@ void main() {
     expect(_said(tester, 'scan-grams'), isolateLatin('الوزن الموجود: 10.00 من 22.50 جم'),
         reason: 'a line, not a tile: «756.65 / 974.00 جم» broke on three lines in a tile (the shots, 27 Nov 2026)');
     expect(find.byType(ScanFigure), findsNWidgets(2), reason: 'two tiles while scanning: found, and the alerts');
-    await tester.tap(find.byKey(const Key('scan-found-list')));
-    await tester.pumpAndSettle();
+    await _tab(tester, 'found');
     final line = tester.widget<Text>(find.descendant(of: find.byKey(const Key('scan-read-$_a')),
         matching: find.textContaining('بنجرة الشمس'))).data!;
     expect(line.contains('10.00'), isTrue, reason: line);
@@ -523,9 +534,7 @@ void main() {
     final api = _Api();
     await _open(tester, api);
     await _startSection(tester);
-    await tester.tap(find.byKey(const Key('scan-remaining')));
-    await tester.pumpAndSettle();
-    expect(find.text('ما بقي (2)'), findsOneWidget);
+    expect(find.text('ما بقي (2)'), findsOneWidget, reason: 'what is left: the list shown first');
     expect(find.byKey(const Key('scan-left-101')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('scan-left-103')), matching: find.textContaining('خاتم لؤلؤ')),
         findsOneWidget, reason: 'what it is');
@@ -568,12 +577,12 @@ void main() {
     _ms = 2000;
     await _read(tester, '$_a\n$_b\n');
     expect(api.sinces.last, 2, reason: 'the last read held: the second');
-    await tester.tap(find.byKey(const Key('scan-found-list')));
-    await tester.pumpAndSettle();
+    await _tab(tester, 'found');
     expect(find.descendant(of: find.byKey(const Key('scan-found-list')), matching: find.byKey(const Key('scan-read-$_a'))),
         findsOneWidget, reason: 'held from the first answer, not sent again');
     expect(find.text('الموجودة (1)'), findsOneWidget);
-    expect(find.text('في غير موقعها'), findsOneWidget, reason: 'the alert, in the answer that brought it');
+    await _tab(tester, 'alerts');
+    expect(find.text('في غير موقعها (1)'), findsOneWidget, reason: 'the alert, in the answer that brought it');
     expect(find.text('من نطاق آخر: 1 — خارج حساب هذا الجرد'), findsOneWidget, reason: 'the server\'s count');
   });
 
@@ -677,7 +686,8 @@ void main() {
     expect(find.textContaining('KJ-000103'), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('scan-piece-103')), matching: find.textContaining('خاتم لؤلؤ')),
         findsOneWidget, reason: 'the missing said by what it is');
-    expect(find.descendant(of: find.byKey(const Key('scan-piece-103')), matching: find.text('ناقصة')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('scan-piece-103')), matching: find.byIcon(Icons.report_outlined)),
+        findsOneWidget, reason: 'under «الناقصة», marked as missing');
     expect(_said(tester, 'scan-count-missing'), isolateLatin('1'), reason: 'and counted in its tile');
     expect(_said(tester, 'scan-count-found-of'), isolateLatin('من 2'), reason: 'found of how many, as while scanning');
     expect(find.textContaining('KJ-000101'), findsNothing, reason: 'the found are counted, not listed');
@@ -721,6 +731,7 @@ void main() {
     await _open(tester, api);
     await _startSection(tester);
     await _read(tester, '$_attempt\n$_a\n$_b\n');
+    await _tab(tester, 'alerts');
     expect(find.byKey(const Key('scan-read-$_b')), findsOneWidget, reason: 'an alert, shown');
     expect(find.byKey(const Key('scan-settle-$_b')), findsNothing, reason: 'an adopted tag elsewhere: nothing to settle');
     await tester.tap(find.byKey(const Key('scan-settle-$_attempt')));
@@ -974,5 +985,63 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.started.single, {'safe_box_id': expected, 'kind': 'check', 'category_id': 28}, reason: 'from $place');
     }
+  });
+
+  // The owner, 18 Dec 2026: «قطع التنبيهات تاخذ مساحه كبيره في القارئ خاصه ان كانت هناك بطائق ملغاه كثيره
+  // ويصعب الوصول الى القطع الناقصه وهي الاهم» and «معلومات اكثر حول القطع الناقصه».
+  group('what is left first, said so it can be found; the alerts by their kind', () {
+    testWidgets('a piece left says what it is, where it was last seen, and the heaviest comes first', (tester) async {
+      final api = _Api()
+        ..expectedList = [
+          {'item_id': 101, 'item_code': 'KJ-000101', 'weight': 10.0, 'piece_name': 'بنجرة الشمس', 'tagged': true},
+          {'item_id': 103, 'item_code': 'KJ-000103', 'weight': 12.5, 'piece_name': 'خاتم لؤلؤ', 'model': 'خاتم لؤلؤ',
+           'size': '17', 'karat': '18', 'category': 'خاتم ذهب 18', 'section': 'الدبل والخواتم', 'tagged': true,
+           'last_seen': {'date': '2026-12-15', 'place': 'الذهب المعروض'}, 'born': '2026-12-01'},
+        ];
+      await _open(tester, api);
+      await _startSection(tester);
+      final ring = find.byKey(const Key('scan-left-103'));
+      expect(find.descendant(of: ring, matching: find.textContaining(RegExp(r'مقاس\W*17'))), findsOneWidget);
+      expect(find.descendant(of: ring, matching: find.textContaining('الدبل والخواتم')), findsOneWidget);
+      expect(find.descendant(of: ring, matching: find.textContaining('آخر رؤية')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const Key('scan-left-101')), matching: find.textContaining('لم يرها جرد قبل')),
+          findsOneWidget);
+      expect(tester.getTopLeft(ring).dy, lessThan(tester.getTopLeft(find.byKey(const Key('scan-left-101'))).dy),
+          reason: 'the heaviest first');
+    });
+
+    testWidgets('a piece with no tag is not left to wait for: said apart, with its label', (tester) async {
+      final api = _Api()
+        ..expectedList = [
+          {'item_id': 101, 'item_code': 'KJ-000101', 'weight': 10.0, 'piece_name': 'بنجرة الشمس', 'tagged': true},
+          {'item_id': 104, 'item_code': 'KJ-003877', 'weight': 0.65, 'piece_name': 'سوار ذهب 18', 'tagged': false,
+           'label_status': 'pending', 'label_since': '2026-12-16'},
+        ];
+      await _open(tester, api);
+      await _startSection(tester);
+      expect(find.text('ما بقي (1)'), findsOneWidget, reason: 'the reader cannot read it: not waited for');
+      expect(find.text('لا تُقرأ: بلا رقاقة (1)'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('scan-untagged')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('بطاقتها منتظرة منذ'), findsOneWidget);
+    });
+
+    testWidgets('the stopped labels one closed line; what asks for a deed open', (tester) async {
+      final api = _Api()
+        ..stoppedReads = [
+          for (var i = 0; i < 3; i++)
+            {'id': 900 + i, 'value': '4B4A0001000000000000090$i', 'verdict': 'stopped', 'verdict_words': 'بطاقة ملغاة',
+             'words': 'رقاقة ملغاة $i', 'moved': null},
+        ];
+      await _open(tester, api);
+      await _startSection(tester);
+      await _read(tester, '$_b\n');
+      await _tab(tester, 'alerts');
+      expect(find.text('بطاقة ملغاة (3)'), findsOneWidget);
+      expect(find.byKey(const Key('scan-read-4B4A00010000000000000900')), findsNothing, reason: 'closed: not 3 lines');
+      expect(find.byKey(const Key('scan-read-$_b')), findsOneWidget, reason: 'a piece from elsewhere: open');
+      expect(tester.getTopLeft(find.text('في غير موقعها (1)')).dy,
+          lessThan(tester.getTopLeft(find.text('بطاقة ملغاة (3)')).dy), reason: 'the stopped last');
+    });
   });
 }

@@ -21,7 +21,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from models import (JournalEntry, PieceScanEvent, PieceScanExpected, PieceScanRead, Settings, StockLineAllocation,
+from models import (Category, JournalEntry, PieceScanEvent, PieceScanExpected, PieceScanRead, Settings, StockLineAllocation,
                     db)
 from services.piece_scan import ScanRefused, finish_scan, judge, scan_view, start_scan, take_reads
 from services.pieces import epc_of, mount_tag, replace_tag
@@ -710,3 +710,30 @@ def test_the_log_hides_the_left_scans_unless_asked(shop, auth_headers):
 
     assert kept.id in ids() and left.id not in ids(), 'left: hidden'
     assert {kept.id, left.id} <= ids('?include_abandoned=1')
+
+
+def test_a_piece_without_a_tag_is_not_waited_for(shop):
+    """The owner, 18 Dec 2026: KJ-003877, its label never printed, had no tag -- the reader cannot read it,
+    so «وُجدت كل القطع» never came. Every tagged piece read: all found; the untagged is said at the finish."""
+    scan = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW)
+    _read(scan, _tag(shop['a']), _tag(shop['b']), _tag(shop['c']), press=1)
+    assert scan_view(scan)['completeness']['all_found'] is True
+    view = scan_view(finish_scan(scan.id, by='t', now=NOW))
+    verdicts = {p['item_id']: p['verdict'] for p in view['expected_pieces']}
+    assert verdicts[shop['untagged'].id] == 'untagged', 'never missing'
+
+
+def test_each_piece_expected_says_what_to_look_for(shop):
+    """The owner, 18 Dec 2026: «معلومات اكثر حول القطع الناقصه» -- each expected piece with its karat and
+    category, whether a tag of ours is on it, the last count that saw it, and the day it came."""
+    first = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW)
+    _read(first, _tag(shop['a']), press=1)
+    finish_scan(first.id, by='t', now=NOW, early=True, reason='تجربة')
+    scan = start_scan(safe_box_id=shop['showroom'].id, kind='check', by='t', now=NOW + timedelta(days=1))
+    pieces = {p['item_id']: p for p in scan_view(scan)['expected_pieces']}
+    a, untagged = pieces[shop['a'].id], pieces[shop['untagged'].id]
+    assert a['karat'] == shop['a'].karat and a['category'] == db.session.get(Category, shop['a'].category_id).name
+    assert (a['tagged'], untagged['tagged']) == (True, False)
+    assert a['last_seen'] == {'date': NOW.date().isoformat(), 'place': shop['showroom'].name}
+    assert pieces[shop['b'].id]['last_seen'] is None, 'never seen by a finished count'
+    assert a['born'] is not None

@@ -955,6 +955,7 @@ def _label_of(job, attempt):
     if job is None:
         return None
     return {'job_id': job.id, 'kind': job.kind, 'status': job.status,
+            'requested_at': job.requested_at.isoformat() if job.requested_at else None,
             'attempt_id': attempt.id if attempt else None, 'generation': attempt.generation if attempt else None,
             'printed': attempt.printed if attempt else None, 'written': attempt.written if attempt else None,
             'verified': attempt.verified if attempt else None,
